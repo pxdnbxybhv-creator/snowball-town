@@ -1,0 +1,186 @@
+// 装配与主循环。各模块接口见 docs/CONTRACT.md
+import { TICK, MODES, BOT_NAMES } from './config.js';
+import { clamp, lerp, dampAngle, wrapAngle } from './core/util.js';
+import { loadSettings, saveSettings } from './core/settings.js';
+import { SKINS } from './data/skins.js';
+import { LAYOUT } from './map/layout.js';
+import { World } from './sim/world.js';
+import { Match } from './sim/game.js';
+import { Bots } from './sim/bots.js';
+import { Stage } from './render/stage.js';
+import { Town } from './map/town.js';
+import { Characters } from './render/characters.js';
+import { Fx } from './render/fx.js';
+import { GameAudio } from './audio/audio.js';
+import { UI } from './ui/ui.js';
+import { Input } from './control/input.js';
+import { CameraRig } from './control/camera.js';
+
+const Q = new URLSearchParams(location.search);
+const DBG = Q.has('dbg');
+const num = (k, d) => (Q.has(k) ? +Q.get(k) : d);
+
+const settings = loadSettings();
+if (Q.has('q')) settings.quality = Q.get('q');
+const canvas = /** @type {HTMLCanvasElement} */ (document.getElementById('view'));
+
+/** 传给各模块的每帧视图信息 */
+const view = {
+  t: 0, dt: 0, alpha: 1, screen: 'loading',
+  camera: /** @type {any} */ (null), me: /** @type {any} */ (null), meId: -1,
+  camDist: 3, ads: 0, aim: { x: 0, y: 0, z: 0, enemy: -1, dist: 0, blocked: false },
+  inputMode: 'kbm', scores: false, ghost: false,
+};
+
+const game = { settings, view, Q, state: 'boot', match: null, bots: null, lastOpts: null };
+if (DBG) /** @type {any} */ (window).__game = game;
+
+const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r(0)));
+
+async function boot() {
+  const world = new World(LAYOUT);
+  const ui = new UI(document.getElementById('ui'), settings, {
+    start: (o) => startMatch(o), resume: () => resume(), quit: () => toLobby(), rematch: () => startMatch(game.lastOpts),
+    skin: (id) => { settings.skin = id; saveSettings(settings); if (game.state === 'lobby') characters.showLobby(id, LAYOUT.lobby); },
+    settings: () => { saveSettings(settings); stage.setQuality(settings.quality); stage.resize(); audio.applySettings(); },
+    sound: (n) => audio.ui(n),
+  });
+  ui.show('loading');
+  const weights = { stage: 0.35, town: 0.4, characters: 0.15, fx: 0.1 }, got = {};
+  const prog = (k) => (v) => { got[k] = v; let s = 0; for (const i in weights) s += weights[i] * (got[i] || 0); ui.progress(s, '正在布置小镇'); };
+  ui.progress(0, '正在布置小镇');
+  const stage = new Stage(canvas, settings); view.camera = stage.camera; stage.resize();
+  await stage.load(LAYOUT, world, prog('stage')); await nextFrame();
+  const town = new Town(stage, LAYOUT, world); await town.load(prog('town')); await nextFrame();
+  const characters = new Characters(stage, world); await characters.load(prog('characters')); await nextFrame();
+  const fx = new Fx(stage, world); await fx.load(prog('fx'));
+  const audio = new GameAudio(settings);
+  const input = new Input(canvas, settings);
+  const rig = new CameraRig(stage.camera, world, settings);
+  Object.assign(game, { world, ui, stage, town, characters, fx, audio, input, rig, layout: LAYOUT, startMatch, toLobby, resume, pause });
+
+  view.muzzle = (id, out) => (characters.muzzleWorld ? characters.muzzleWorld(id, out) : null);
+  const unlock = () => audio.unlock();
+  for (const e of ['pointerdown', 'touchend', 'keydown', 'click']) window.addEventListener(e, unlock, { passive: true, capture: true });
+  addEventListener('resize', () => stage.resize());
+  addEventListener('orientationchange', () => setTimeout(() => stage.resize(), 250));
+  for (const e of ['gesturestart', 'gesturechange', 'dblclick']) document.addEventListener(e, (x) => x.preventDefault(), { passive: false });
+  input.onMode = (m) => { view.inputMode = m; ui.setInputMode(m); };
+  view.inputMode = input.mode; ui.setInputMode(input.mode);
+  input.onPause = () => pause();
+
+  function startMatch(o) {
+    game.lastOpts = { ...o };
+    if (game.match) game.match.dispose();
+    const mode = o.mode, n = MODES[mode].players, seed = num('seed', (Math.random() * 1e9) | 0);
+    const names = [...BOT_NAMES].sort(() => Math.random() - 0.5), skins = SKINS.map((s) => s.id).filter((i) => i !== settings.skin).sort(() => Math.random() - 0.5);
+    const roster = [{ name: settings.name || '你', team: 0, bot: false, skin: settings.skin }];
+    for (let i = 1; i < n; i++) roster.push({ name: names[i % names.length], team: i % 2, bot: true, skin: skins[(i - 1) % skins.length] });
+    const match = new Match({ world, layout: LAYOUT, mode, roster, seed });
+    if (Q.has('auto')) match.players[0].bot = true;          // 调试：让 AI 代打
+    game.match = match; game.bots = new Bots(match, o.difficulty, seed + 1); game.auto = Q.has('auto');
+    view.me = match.players[0]; view.meId = 0; game.acc = 0; game.overT = 0;
+    for (const p of match.players) { p.rx = p.x; p.ry = p.y; p.rz = p.z; p.ryaw = p.yaw; }
+    fx.reset(); characters.setMatch(match); ui.bindMatch(match, LAYOUT); rig.reset(view.me);
+    setState('match'); ui.show('hud'); input.enable(true); input.lock(); audio.music('match');
+    for (let s = num('skip', 0); s > 0; s -= TICK) { game.bots.update(TICK); match.step(TICK); if (s > 0.6) match.drain(); }
+  }
+
+  function toLobby() {
+    if (game.match) { game.match.dispose(); game.match = null; }
+    view.me = null; view.meId = -1; fx.reset(); input.enable(false);
+    characters.showLobby(settings.skin, LAYOUT.lobby); setState('lobby'); ui.show('menu'); audio.music('menu'); audio.pause(false);
+  }
+
+  function toResults() {
+    const m = game.match, r = m.ranking(), team = m.mode === 'team';
+    const winners = team ? (m.winner < 0 ? r : r.filter((p) => p.team === m.winner)) : r;
+    const top = winners.slice(0, team ? 5 : 3).map((p) => ({ skin: p.skin, team: p.team, name: p.name, me: p.id === 0 }));
+    const won = team ? m.winner === m.players[0].team : m.winner === 0;
+    input.enable(false); fx.reset(); characters.showPodium(top, LAYOUT.podium, won);
+    setState('results'); ui.show('results', { match: m, won, top }); audio.music('results');
+  }
+
+  function pause() { if (game.state !== 'match' || game.paused || game.match.state === 'over') return; game.paused = true; input.enable(false); ui.show('pause'); audio.pause(true); }
+  function resume() { if (!game.paused) return; game.paused = false; ui.show('hud'); input.enable(true); input.lock(); audio.pause(false); }
+  function setState(s) { game.state = s; game.paused = false; view.screen = s; }
+
+  let last = performance.now();
+  const freeze = Q.has('freeze');
+  function frame(now) {
+    requestAnimationFrame(frame);
+    const raw = (now - last) / 1000; last = now;
+    tick(clamp(raw, 0, 0.1));
+  }
+  function tick(dt) {
+    view.dt = dt; view.t += dt;
+    const m = game.match;
+    if (game.state === 'match') matchFrame(game.paused ? 0 : dt, m); else staticCam(game.state === 'results' ? LAYOUT.podium.cam : LAYOUT.lobby.cam);
+    if (Q.has('cam')) { const c = Q.get('cam').split(',').map(Number); stage.camera.position.set(c[0], c[1], c[2]); stage.camera.lookAt(c[3], c[4], c[5]); stage.camera.updateMatrixWorld(); view.camDist = 9; }
+    const live = game.state === 'match' ? m : null, vd = game.paused ? 0 : dt;
+    town.update(vd, view, live); characters.update(vd, view, live); fx.update(vd, view, live); stage.update(vd, view, live);
+    ui.update(dt, view, live); audio.update(dt, view, live);
+    stage.render(dt, view);
+    game.frames = (game.frames || 0) + 1;
+  }
+  game.tick = tick;
+
+  function staticCam(c) {
+    const cam = stage.camera, sway = Math.sin(view.t * 0.25) * 0.12, wide = cam.aspect < 1;
+    // 竖屏时后退，保证角色完整可见
+    const k = wide ? 1.35 : 1, x = c.tx + (c.x - c.tx) * k, y = c.ty + (c.y - c.ty) * k, z = c.tz + (c.z - c.tz) * k;
+    cam.position.set(x + sway, y + Math.sin(view.t * 0.19) * 0.05, z); cam.lookAt(c.tx, c.ty, c.tz);
+    const fov = c.fov || 50; if (cam.fov !== fov) { cam.fov = fov; cam.updateProjectionMatrix(); }
+    cam.updateMatrixWorld(); view.camDist = 9; view.ads = 0;
+  }
+
+  function matchFrame(dt, m) {
+    const me = view.me, act = input.poll(dt, me), lk = input.takeLook(); view.scores = input.scores;
+    if (!game.auto) {
+      if (me.alive) {
+        rig.look(lk.x, lk.y, dt, m, me, input.mode, Math.abs(act.mx) + Math.abs(act.mz) > 0.1);
+        const c = me.cmd, A = rig.aim; c.mx = act.mx; c.mz = act.mz; c.yaw = rig.yaw; c.pitch = rig.pitch; c.ax = A.x; c.ay = A.y; c.az = A.z;
+        c.fire = act.fire; c.jump = act.jump; c.collect = act.collect; c.reload = act.reload; c.upgrade = act.upgrade; if (act.slot >= 0) c.slot = act.slot;
+      }
+    } else if (me.alive) { rig.yaw = dampAngle(rig.yaw, me.yaw, 8, dt); rig.pitch = lerp(rig.pitch, me.pitch - 0.05, 0.1); }
+    if (!freeze) {
+      game.acc += dt * num('speed', 1); let n = 0;
+      while (game.acc >= TICK && n++ < 12) { game.bots.update(TICK); m.step(TICK); me.cmd.slot = -1; game.acc -= TICK; }
+      if (n >= 12) game.acc = 0;
+    }
+    const a = freeze ? 1 : clamp(game.acc / TICK, 0, 1); view.alpha = a;
+    for (const p of m.players) {
+      p.rx = lerp(p.px, p.x, a); p.ry = lerp(p.py, p.y, a); p.rz = lerp(p.pz, p.z, a);
+      p.ryaw = p.id === 0 && !game.auto ? rig.yaw : p.ryaw + wrapAngle(p.yaw - p.ryaw) * (1 - Math.exp(-22 * dt));
+    }
+    const evs = m.drain();
+    for (const e of evs) {
+      if (e.type === 'spawn' && e.p === 0) { rig.reset(me); me.ryaw = me.yaw; }
+      if ((e.type === 'shoot' || e.type === 'throw') && e.p === 0) rig.recoil(e.slot);
+      if (e.type === 'hit' && e.victim === 0) rig.addShake(clamp(e.dmg / 60, 0.12, 0.7));
+      if (e.type === 'explode') rig.addShake(0.75 * (1 - clamp(Math.hypot(e.x - me.x, e.z - me.z) / 22, 0, 1)));
+      if (e.type === 'land' && e.p === 0) rig.addShake(clamp((e.v - 4) / 30, 0, 0.3));
+      town.onEvent(e, m); characters.onEvent(e, m, view); fx.onEvent(e, m, view); ui.onEvent(e, m, view); audio.onEvent(e, m, view);
+      if (e.type === 'overtime') audio.music('overtime');
+    }
+    if (me.alive) rig.update(dt, m, me, act.aim); else rig.death(dt, me.rx, me.ry, me.rz, me.killer > 0 ? m.players[me.killer] : null);
+    view.camDist = rig.dist; view.ads = rig.ads; Object.assign(view.aim, rig.aim);
+    if (m.state === 'over' && !game.paused) { game.overT += dt; if (game.overT > 3.2 && !Q.has('stay')) toResults(); }
+  }
+
+  // 预编译着色器，避免开局卡顿
+  if (stage.warmup) await stage.warmup();
+  ui.progress(1, '准备好了');
+  toLobby();
+  if (Q.has('start')) startMatch({ mode: Q.get('start') || 'ffa', difficulty: Q.get('diff') || 'normal' });
+  if (Q.has('ui') && Q.get('ui') === '0') document.getElementById('ui').style.display = 'none';
+  /** @type {any} */ (window).__ready = true;
+  requestAnimationFrame((t) => { last = t; frame(t); });
+}
+
+boot().catch((e) => {
+  console.error(e);
+  const d = document.createElement('div'); d.className = 'fatal'; d.setAttribute('role', 'alert');
+  d.textContent = /webgl/i.test(String(e)) ? '这个浏览器没有开启 WebGL 2，无法运行游戏。请换用最新版的 Safari、Chrome 或 Edge。' : `载入失败：${e && e.message || e}。请刷新重试。`;
+  document.body.append(d);
+});

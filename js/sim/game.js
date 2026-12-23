@@ -1,0 +1,480 @@
+// 对战模拟：玩家、弹道、雪量经济、道具、计分。固定步长 TICK，纯 JS，可在 Node 里无界面运行。
+// 渲染/音频/界面只读 Match 的状态，并消费 drain() 返回的事件；不要反向修改模拟状态。
+import { TICK, PLAYER, WEAPONS, SNOW, PICKUPS, MODES, OVERTIME, COUNTDOWN } from '../config.js';
+import { clamp, mulberry } from '../core/util.js';
+
+export const emptyCmd = () => ({
+  mx: 0, mz: 0,            // 相对视角的移动：mx 右为正，mz 前为正，长度 ≤ 1
+  yaw: 0, pitch: 0,        // 视角；yaw=0 朝 -Z，向左转为正；pitch 向上为正
+  ax: 0, ay: 0, az: 0,     // 准星指向的世界坐标
+  fire: false, jump: false, collect: false, reload: false, upgrade: false,
+  slot: -1,                // 0..3 切换武器，-1 不变
+});
+
+export class Match {
+  /**
+   * @param {{world:any, layout:any, mode:'ffa'|'team', roster:any[], rules?:any, seed?:number}} o
+   * roster: [{ name, team, bot, skin }]，下标即玩家 id；个人战 team 传 -1
+   */
+  constructor({ world, layout, mode, roster, rules = {}, seed = 1 }) {
+    this.world = world; this.layout = layout; this.mode = mode;
+    this.rules = { ...MODES[mode], ...rules };
+    this.rng = mulberry(seed);
+    this.time = 0;
+    this.timeLeft = this.rules.time;
+    this.state = 'countdown';
+    this.countdown = this.rules.countdown ?? COUNTDOWN;
+    this.overtime = false;
+    this.teamScore = [0, 0];
+    this.winner = null;       // 结束后：玩家 id（个人战）/ 队伍 id（团队战）/ -1 平局
+    this.leader = -1;
+    this.events = [];
+    this.projectiles = [];
+    this._pid = 0;
+    this.players = roster.map((r, i) => this._makePlayer(i, r));
+    this.piles = (layout.piles || []).map((p, i) => ({ id: i, x: p.x, z: p.z, r: p.r, max: p.amount ?? 120, amount: p.amount ?? 120 }));
+    this.pickups = (layout.pickupSpots || []).map((p, i) => ({ id: i, kind: p.kind, x: p.x, y: world.floorAt(p.x, p.z, 0.3, (p.y ?? world.heightAt(p.x, p.z)) + 0.6), z: p.z, active: true, at: 0, spot: true }));
+    this._bagId = 10000;
+    this.props = (layout.destructibles || []).map((d, i) => {
+      const c = world.add({ type: 'box', x: d.x, z: d.z, hx: d.hx, hz: d.hz, y0: world.heightAt(d.x, d.z) - 0.2, y1: world.heightAt(d.x, d.z) + d.h, yaw: d.yaw || 0, mat: 'snow', prop: i });
+      return { id: i, kind: d.kind, x: d.x, z: d.z, h: d.h, hp: d.hp, max: d.hp, collider: c, broken: false, at: 0 };
+    });
+    for (const p of this.players) this._spawn(p, true);
+  }
+
+  /** 释放动态碰撞体（重新开局前调用） */
+  dispose() { for (const p of this.props) if (!p.broken) this.world.remove(p.collider); this.props = []; }
+
+  emit(type, data) { data.type = type; data.t = this.time; this.events.push(data); }
+  drain() { const e = this.events; this.events = []; return e; }
+
+  _makePlayer(id, r) {
+    return {
+      id, name: r.name, team: this.mode === 'team' ? r.team : -1, bot: !!r.bot, skin: r.skin ?? id % 8,
+      x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, px: 0, py: 0, pz: 0, grounded: true, landed: 0,
+      yaw: 0, pitch: 0, ax: 0, ay: 0, az: 0,
+      alive: false, hp: PLAYER.hp, shield: 0,
+      snow: SNOW.start, tier: 0, slot: 0, mag: WEAPONS.map((w) => w.mag),
+      cool: 0, bloom: 0, charging: false, charge: 0, reloading: 0,
+      collecting: false, collectPile: -1, upgrading: 0,
+      speedUntil: 0, protectUntil: 0, respawnAt: 0, hurtAt: -99, snowed: 0,
+      nearFire: false, stepAcc: 0, side: r.team >= 0 ? r.team : -1,
+      killer: -1, dmgFrom: new Map(), streak: 0,
+      jumpHeld: false, upHeld: false,
+      stats: { ko: 0, down: 0, assist: 0, dmg: 0, shots: 0, hits: 0, heads: 0, snow: 0, upgrades: 0, best: 0, rocketKo: 0, handKo: 0 },
+      cmd: emptyCmd(),
+    };
+  }
+
+  isEnemy(a, b) { return a.id !== b.id && (a.team < 0 || a.team !== b.team); }
+
+  // ---------- 主循环 ----------
+  step(dt = TICK) {
+    this.time += dt;
+    if (this.state === 'countdown') {
+      const before = Math.ceil(this.countdown);
+      this.countdown -= dt;
+      const now = Math.ceil(this.countdown);
+      if (now !== before && now > 0) this.emit('countdown', { n: now });
+      if (this.countdown <= 0) { this.state = 'playing'; this.emit('start', {}); }
+    } else if (this.state === 'playing') {
+      const before = this.timeLeft;
+      this.timeLeft -= dt;
+      for (const w of [60, 30, 10]) if (!this.overtime && before > w && this.timeLeft <= w) this.emit('timeWarn', { left: w });
+      if (this.timeLeft <= 0) this._timeUp();
+    }
+    for (const p of this.players) {
+      p.px = p.x; p.py = p.y; p.pz = p.z;
+      if (p.alive) this._player(p, dt);
+      else if (this.state === 'playing' && this.time >= p.respawnAt) this._spawn(p);
+    }
+    this._separate();
+    this._projectiles(dt);
+    this._items(dt);
+  }
+
+  _player(p, dt) {
+    const c = p.cmd, frozen = this.state !== 'playing';
+    p.yaw = c.yaw; p.pitch = c.pitch; p.ax = c.ax; p.ay = c.ay; p.az = c.az;
+    const w = WEAPONS[p.slot];
+    p.cool = Math.max(0, p.cool - dt);
+    p.bloom = Math.max(0, p.bloom - dt * 0.09);
+    p.snowed = Math.max(0, p.snowed - dt * 0.14);
+
+    // 移动
+    let mx = frozen ? 0 : c.mx, mz = frozen ? 0 : c.mz;
+    const ml = Math.hypot(mx, mz); if (ml > 1) { mx /= ml; mz /= ml; }
+    let sp = PLAYER.speed * w.move;
+    if (this.time < p.speedUntil) sp *= PICKUPS.gift.speedMul;
+    if (p.collecting) sp *= SNOW.collectMove; else if (p.upgrading > 0) sp *= SNOW.upgradeMove;
+    if (mz < -0.1) sp *= 0.86;
+    const s = Math.sin(p.yaw), k = Math.cos(p.yaw);
+    const tx = (mx * k - mz * s) * sp, tz = (-mx * s - mz * k) * sp;
+    const surf = p.grounded ? this.world.surfaceAt(p.x, p.z) : 'air';
+    const acc = (surf === 'air' ? PLAYER.airAccel : surf === 'ice' && p.y < this.world.heightAt(p.x, p.z) + 0.05 ? PLAYER.iceAccel : PLAYER.accel) * dt;
+    const ex = tx - p.vx, ez = tz - p.vz, el = Math.hypot(ex, ez);
+    if (el <= acc) { p.vx = tx; p.vz = tz; } else { p.vx += (ex / el) * acc; p.vz += (ez / el) * acc; }
+    if (!frozen && c.jump && !p.jumpHeld && p.grounded) { p.vy = PLAYER.jump; p.grounded = false; p.collecting = false; this.emit('jump', { p: p.id }); }
+    p.jumpHeld = c.jump;
+    this.world.move(p, dt, PLAYER.radius, PLAYER.height, PLAYER.step, PLAYER.gravity);
+    if (p.landed > 3) this.emit('land', { p: p.id, v: p.landed });
+    if (p.grounded) {
+      p.stepAcc += Math.hypot(p.vx, p.vz) * dt;
+      if (p.stepAcc > 1.55) { p.stepAcc = 0; this.emit('step', { p: p.id, surface: this.world.surfaceAt(p.x, p.z) }); }
+    }
+
+    // 回暖
+    p.nearFire = false;
+    for (const f of this.layout.fires || []) if (Math.hypot(f.x - p.x, f.z - p.z) < f.r) p.nearFire = true;
+    if (p.hp < PLAYER.hp) {
+      let h = p.nearFire ? PICKUPS.fireHeal : 0;
+      if (this.time - p.hurtAt > PLAYER.regenDelay) h += PLAYER.regen;
+      p.hp = Math.min(PLAYER.hp, p.hp + h * dt);
+    }
+    if (frozen) { p.charging = false; p.charge = 0; return; }
+
+    // 切换武器
+    if (c.slot >= 0 && c.slot !== p.slot && c.slot <= p.tier) this._switch(p, c.slot);
+
+    // 升级
+    if (c.upgrade && !p.upHeld && p.upgrading <= 0) {
+      if (this.canUpgrade(p)) { p.upgrading = SNOW.upgradeTime; p.collecting = false; p.reloading = 0; p.charging = false; p.charge = 0; this.emit('upgradeStart', { p: p.id, tier: p.tier + 1 }); }
+      else if (p.tier < 3) this.emit('needSnow', { p: p.id, need: WEAPONS[p.tier + 1].cost - p.snow });
+    }
+    p.upHeld = c.upgrade;
+    if (p.upgrading > 0) {
+      p.upgrading -= dt;
+      if (p.upgrading <= 0) {
+        p.upgrading = 0; p.tier++; p.snow -= WEAPONS[p.tier].cost; p.slot = p.tier; p.mag[p.tier] = WEAPONS[p.tier].mag; p.cool = 0.15; p.stats.upgrades++;
+        this.emit('upgrade', { p: p.id, tier: p.tier });
+      }
+      return;
+    }
+
+    // 收集：站在雪地或雪堆旁按住
+    const was = p.collecting; p.collecting = false; p.collectPile = -1;
+    if (c.collect && p.grounded && !c.fire) {
+      const src = this.collectSource(p);
+      if (src && p.snow < SNOW.max) {
+        p.collecting = true; p.reloading = 0; p.charging = false; p.charge = 0;
+        let amt = SNOW.ground * dt;
+        if (src.pile) { amt = Math.min(SNOW.pile * dt, src.pile.amount); src.pile.amount -= amt; p.collectPile = src.pile.id; }
+        amt = Math.min(amt, SNOW.max - p.snow);
+        p.snow += amt; p.stats.snow += amt;
+        if (!was) this.emit('collectStart', { p: p.id, pile: p.collectPile });
+      } else if (!was && !p.colHeld) this.emit('collectFail', { p: p.id, reason: p.snow >= SNOW.max ? 'full' : 'surface' });
+    }
+    p.colHeld = c.collect;
+    if (was && !p.collecting) this.emit('collectStop', { p: p.id });
+    if (p.collecting) return;
+
+    // 装填
+    if (p.reloading > 0) {
+      p.reloading -= dt;
+      if (p.reloading <= 0) {
+        p.reloading = 0;
+        const n = Math.min(w.mag - p.mag[p.slot], Math.floor(p.snow / w.snowPerRound));
+        p.mag[p.slot] += n; p.snow -= n * w.snowPerRound;
+        this.emit('reloadEnd', { p: p.id, slot: p.slot });
+      }
+    } else if (p.slot > 0 && (c.reload || p.mag[p.slot] === 0) && p.mag[p.slot] < w.mag) {
+      if (p.snow >= w.snowPerRound) { p.reloading = w.reload; this.emit('reloadStart', { p: p.id, slot: p.slot }); }
+      else if (p.mag[p.slot] === 0) {
+        this.emit('dry', { p: p.id });
+        let best = 0; for (let i = p.tier; i > 0; i--) if (p.mag[i] > 0 || p.snow >= WEAPONS[i].snowPerRound) { best = i; break; }
+        if (best !== p.slot) this._switch(p, best);
+      }
+    }
+
+    // 开火
+    if (p.slot === 0) {
+      if (c.fire && p.cool <= 0) { if (!p.charging) { p.charging = true; p.charge = 0; } p.charge = Math.min(1, p.charge + dt / w.chargeTime); }
+      else if (p.charging) { this._fire(p, w, p.charge); p.charging = false; p.charge = 0; p.cool = w.interval; }
+    } else if (c.fire && p.cool <= 0 && p.reloading <= 0 && p.mag[p.slot] > 0) {
+      this._fire(p, w, 0); p.mag[p.slot]--; p.cool = w.interval;
+    }
+  }
+
+  _switch(p, slot) {
+    p.slot = slot; p.reloading = 0; p.charging = false; p.charge = 0; p.cool = Math.max(p.cool, 0.22); p.bloom = 0;
+    this.emit('switch', { p: p.id, slot });
+  }
+
+  canUpgrade(p) { return p.alive && p.tier < 3 && p.snow >= WEAPONS[p.tier + 1].cost; }
+
+  /** 当前位置能否收集雪；返回 {pile} / {} / null */
+  collectSource(p) {
+    for (const s of this.piles) if (s.amount > 1 && Math.hypot(s.x - p.x, s.z - p.z) < s.r + 1.1) return { pile: s };
+    if (this.world.surfaceAt(p.x, p.z) === 'snow' && p.y < this.world.heightAt(p.x, p.z) + 0.3) return {};
+    return null;
+  }
+
+  /** 枪口/出手点世界坐标，写入 out {x,y,z}；会避免穿进墙里 */
+  muzzle(p, out) {
+    const s = Math.sin(p.yaw), k = Math.cos(p.yaw);
+    const r = 0.3, f = p.slot === 0 ? 0.3 : 0.62, h = p.slot === 3 ? 1.36 : 1.16;
+    const ox = p.x, oy = p.y + h, oz = p.z;
+    let dx = r * k - f * s, dz = -r * s - f * k; const d = Math.hypot(dx, dz); dx /= d; dz /= d;
+    const hit = this.world.raycast(ox, oy, oz, dx, 0, dz, d + 0.12, { shot: true, ground: false });
+    const q = hit ? Math.max(0, hit.t - 0.12) : d;
+    out.x = ox + dx * q; out.y = oy; out.z = oz + dz * q;
+    return out;
+  }
+
+  /** 从 from 发射、以 speed/gravity 命中 (tx,ty,tz) 的初速度，写入 out {x,y,z} */
+  solve(from, tx, ty, tz, speed, g, out) {
+    const dx = tx - from.x, dy = ty - from.y, dz = tz - from.z, d = Math.hypot(dx, dz) || 1e-4;
+    const line = Math.atan2(dy, d), v2 = speed * speed, disc = v2 * v2 - g * (g * d * d + 2 * dy * v2);
+    let th = disc > 0 ? Math.atan2(v2 - Math.sqrt(disc), g * d) : line + 0.32;
+    th = clamp(th, line - 0.05, line + 0.32);
+    const ch = Math.cos(th) * speed;
+    out.x = (dx / d) * ch; out.y = Math.sin(th) * speed; out.z = (dz / d) * ch;
+    return out;
+  }
+
+  /** 徒手蓄力时的预测轨迹：返回 [x,y,z,...]，最后一点为落点 */
+  predict(p, charge = p.charge, steps = 40) {
+    const w = WEAPONS[p.slot], m = this.muzzle(p, {}), sp = w.speedMax ? w.speed + (w.speedMax - w.speed) * charge : w.speed;
+    const v = this.solve(m, p.ax, p.ay, p.az, sp, w.gravity, {}), pts = [m.x, m.y, m.z], h = 0.05;
+    for (let i = 0; i < steps; i++) {
+      const dx = v.x * h, dy = v.y * h - 0.5 * w.gravity * h * h, dz = v.z * h, l = Math.hypot(dx, dy, dz);
+      const hit = this.world.raycast(m.x, m.y, m.z, dx / l, dy / l, dz / l, l, { shot: true });
+      if (hit) { pts.push(hit.x, hit.y, hit.z); break; }
+      m.x += dx; m.y += dy; m.z += dz; v.y -= w.gravity * h; pts.push(m.x, m.y, m.z);
+    }
+    return pts;
+  }
+
+  _fire(p, w, charge) {
+    const m = this.muzzle(p, {}), sp = w.speedMax ? w.speed + (w.speedMax - w.speed) * charge : w.speed;
+    let ax = p.ax, ay = p.ay, az = p.az;
+    if (Math.hypot(ax - m.x, ay - m.y, az - m.z) < 1) { ax = m.x - Math.sin(p.yaw) * 20; ay = m.y + Math.tan(p.pitch) * 20; az = m.z - Math.cos(p.yaw) * 20; }
+    const v = this.solve(m, ax, ay, az, sp, w.gravity, {});
+    const sd = w.spread + p.bloom + (p.grounded ? 0 : w.spread * 1.5);
+    if (sd > 0) {
+      const a = this.rng() * Math.PI * 2, r = Math.sqrt(this.rng()) * sd * sp, h = Math.hypot(v.x, v.z) || 1;
+      const rx = -v.z / h, rz = v.x / h; v.x += rx * Math.cos(a) * r; v.z += rz * Math.cos(a) * r; v.y += Math.sin(a) * r;
+    }
+    p.bloom = Math.min(w.bloom * 9, p.bloom + w.bloom);
+    p.stats.shots++; p.protectUntil = 0;
+    const dmg = w.dmgMax ? w.dmg + (w.dmgMax - w.dmg) * charge : w.dmg;
+    this.projectiles.push({ id: this._pid++, owner: p.id, slot: p.slot, x: m.x, y: m.y, z: m.z, px: m.x, py: m.y, pz: m.z, vx: v.x, vy: v.y, vz: v.z, g: w.gravity, r: w.radius * (1 + charge * 0.5), born: this.time, dmg, charge });
+    const l = Math.hypot(v.x, v.y, v.z);
+    this.emit(p.slot === 0 ? 'throw' : 'shoot', { p: p.id, slot: p.slot, charge, x: m.x, y: m.y, z: m.z, dx: v.x / l, dy: v.y / l, dz: v.z / l });
+  }
+
+  _projectiles(dt) {
+    const list = this.projectiles;
+    for (let i = list.length - 1; i >= 0; i--) {
+      const q = list[i];
+      q.px = q.x; q.py = q.y; q.pz = q.z;
+      const dx = q.vx * dt, dy = q.vy * dt - 0.5 * q.g * dt * dt, dz = q.vz * dt, l = Math.hypot(dx, dy, dz) || 1e-6;
+      q.vy -= q.g * dt;
+      const ux = dx / l, uy = dy / l, uz = dz / l;
+      const wall = this.world.raycast(q.x, q.y, q.z, ux, uy, uz, l, { shot: true });
+      let best = wall ? wall.t : l, victim = null;
+      const o = this.players[q.owner];
+      for (const v of this.players) {
+        if (!v.alive || !this.isEnemy(o, v)) continue;
+        const t = segCyl(q.x, q.y, q.z, dx, dy, dz, v.x, v.y, v.z, PLAYER.radius + q.r + 0.04, PLAYER.height + q.r);
+        if (t >= 0 && t * l < best) { best = t * l; victim = v; }
+      }
+      const done = victim || wall || this.time - q.born > 5 || q.y < -20;
+      q.x += done ? ux * best : dx; q.y += done ? uy * best : dy; q.z += done ? uz * best : dz;
+      if (!done) continue;
+      list.splice(i, 1);
+      const w = WEAPONS[q.slot];
+      const col = !victim && wall ? wall.collider : null;
+      this.emit('impact', { id: q.id, owner: q.owner, slot: q.slot, x: q.x, y: q.y, z: q.z, nx: victim ? -ux : wall ? wall.nx : 0, ny: victim ? -uy : wall ? wall.ny : 1, nz: victim ? -uz : wall ? wall.nz : 0, dx: ux, dy: uy, dz: uz, mat: victim ? 'player' : col ? col.mat || 'wood' : wall ? this.world.surfaceAt(q.x, q.z) : 'air', target: victim ? victim.id : -1, charge: q.charge });
+      if (victim) {
+        const head = q.y - victim.y > PLAYER.headY;
+        this._damage(victim, o, q.dmg * (head ? w.headMul : 1), q.slot, q.x, q.y, q.z, ux, uz, head && w.headMul > 1);
+        victim.vx += ux * w.knock; victim.vz += uz * w.knock;
+      } else if (col && col.prop !== undefined) this._hitProp(col.prop, q.dmg, q.owner);
+      if (w.splash) this._explode(q, w, o, victim);
+    }
+  }
+
+  _explode(q, w, o, direct) {
+    this.emit('explode', { x: q.x, y: q.y, z: q.z, r: w.splashRadius, owner: q.owner });
+    const R = w.splashRadius;
+    for (const v of this.players) {
+      if (!v.alive || (v.id !== o.id && !this.isEnemy(o, v))) continue;
+      const cy = v.y + PLAYER.height * 0.5, dx = v.x - q.x, dy = cy - q.y, dz = v.z - q.z;
+      const d = Math.max(0, Math.hypot(dx, dy, dz) - PLAYER.radius);
+      if (d > R) continue;
+      const bx = q.x - q.vx * 0.004, by = q.y + 0.15, bz = q.z - q.vz * 0.004;
+      if (v !== direct && !this.world.clear(bx, by, bz, v.x, cy, v.z) && !this.world.clear(bx, by, bz, v.x, v.y + 1.4, v.z)) continue;
+      const f = 1 - d / R, dmg = (w.splashMin + (w.splash - w.splashMin) * f) * (v === o ? w.selfMul : 1), h = Math.hypot(dx, dz) || 1;
+      if (v.id !== o.id || this.time >= v.protectUntil) this._damage(v, o, dmg, q.slot, v.x, cy, v.z, dx / h, dz / h, false);
+      v.vx += (dx / h) * w.knock * f; v.vz += (dz / h) * w.knock * f; v.vy += w.knock * 0.55 * f; if (f > 0.15) v.grounded = false;
+    }
+    for (const pr of this.props) if (!pr.broken) {
+      const d = Math.hypot(pr.x - q.x, pr.z - q.z); if (d < R + 0.6) this._hitProp(pr.id, w.splash * 1.6 * (1 - d / (R + 1.2)), q.owner);
+    }
+  }
+
+  _hitProp(id, dmg, by) {
+    const pr = this.props[id]; if (!pr || pr.broken) return;
+    pr.hp -= dmg;
+    if (pr.hp > 0) { this.emit('propHit', { id, hp: pr.hp / pr.max, by }); return; }
+    pr.broken = true; pr.at = this.time + 28; this.world.remove(pr.collider);
+    this.emit('propBreak', { id, x: pr.x, z: pr.z, h: pr.h, by });
+  }
+
+  _damage(v, a, dmg, slot, x, y, z, dx, dz, head) {
+    if (!v.alive || this.state === 'over') return;
+    if (this.time < v.protectUntil) { this.emit('blocked', { victim: v.id, attacker: a.id, x, y, z }); return; }
+    let left = dmg;
+    if (v.shield > 0) { const s = Math.min(v.shield, left); v.shield -= s; left -= s; if (v.shield <= 0) this.emit('shieldBreak', { p: v.id }); }
+    v.hp -= left; v.hurtAt = this.time; v.snowed = Math.min(1, v.snowed + dmg / 70);
+    if (v.upgrading > 0) { v.upgrading = 0; this.emit('upgradeCancel', { p: v.id }); }
+    if (a !== v) {
+      a.stats.hits++; a.stats.dmg += dmg + Math.min(0, v.hp); if (head) a.stats.heads++;
+      const r = v.dmgFrom.get(a.id) || { d: 0, t: 0 }; r.d = (this.time - r.t > 10 ? 0 : r.d) + dmg; r.t = this.time; v.dmgFrom.set(a.id, r);
+    }
+    const ko = v.hp <= 0;
+    this.emit('hit', { victim: v.id, attacker: a.id, dmg, slot, x, y, z, dx, dz, head, ko });
+    if (ko) this._ko(v, a, slot, head);
+  }
+
+  _ko(v, a, slot, head) {
+    v.hp = 0; v.alive = false; v.respawnAt = this.time + PLAYER.respawn; v.killer = a.id;
+    v.stats.down++; const ended = v.streak; v.streak = 0;
+    if (v.collecting) this.emit('collectStop', { p: v.id });
+    v.collecting = false; v.charging = false; v.charge = 0; v.reloading = 0; v.upgrading = 0;
+    let assist = -1, ad = 24;
+    for (const [id, r] of v.dmgFrom) if (id !== a.id && id !== v.id && this.time - r.t < 8 && r.d > ad) { ad = r.d; assist = id; }
+    v.dmgFrom.clear();
+    if (assist >= 0) this.players[assist].stats.assist++;
+    if (a !== v) {
+      a.stats.ko++; a.streak++; a.stats.best = Math.max(a.stats.best, a.streak);
+      if (slot === 3) a.stats.rocketKo++; if (slot === 0) a.stats.handKo++;
+      a.snow = Math.min(SNOW.max, a.snow + SNOW.koBonus);
+      if (a.alive) a.hp = Math.min(PLAYER.hp, a.hp + SNOW.koWarm);
+      if (this.mode === 'team') this.teamScore[a.team]++;
+    } else if (this.mode === 'team') { /* 自己炸倒自己不扣队伍分 */ } else v.stats.ko = Math.max(0, v.stats.ko - 1);
+    this.emit('ko', { victim: v.id, attacker: a.id, slot, head, assist, ended });
+    if (a !== v && a.streak >= 3) this.emit('streak', { p: a.id, n: a.streak });
+    this.pickups.push({ id: this._bagId++, kind: 'bag', x: v.x, y: this.world.floorAt(v.x, v.z, 0.3, v.y + 0.5), z: v.z, active: true, at: this.time + PICKUPS.bag.life, amount: SNOW.dropBag + Math.floor(v.snow * 0.3), spot: false });
+    v.snow = Math.floor(v.snow * SNOW.dropKeep);
+    v.tier = Math.max(0, v.tier - 1);
+    this._checkLead(); this._checkWin();
+  }
+
+  _checkLead() {
+    let lead = -1;
+    if (this.mode === 'team') { const [x, y] = this.teamScore; lead = x > y ? 0 : y > x ? 1 : -1; } else { const r = this.ranking(); if (r[0].stats.ko > (r[1]?.stats.ko ?? 0)) lead = r[0].id; }
+    if (lead !== -1 && lead !== this.leader) { this.leader = lead; this.emit('lead', { who: lead }); }
+  }
+
+  _checkWin() {
+    if (this.state !== 'playing') return;
+    const t = this.rules.target;
+    if (this.mode === 'team') {
+      const [x, y] = this.teamScore;
+      if (x >= t || y >= t || (this.overtime && x !== y)) this._end(x > y ? 0 : 1);
+    } else {
+      const r = this.ranking();
+      if (r[0].stats.ko >= t || (this.overtime && r[0].stats.ko > r[1].stats.ko)) this._end(r[0].id);
+    }
+  }
+
+  _timeUp() {
+    let tie, win;
+    if (this.mode === 'team') { const [x, y] = this.teamScore; tie = x === y; win = x > y ? 0 : 1; } else { const r = this.ranking(); tie = r.length > 1 && r[0].stats.ko === r[1].stats.ko; win = r[0].id; }
+    if (!tie) this._end(win);
+    else if (!this.overtime) { this.overtime = true; this.timeLeft = OVERTIME; this.emit('overtime', {}); }
+    else this._end(this.mode === 'team' ? -1 : win);
+  }
+
+  _end(winner) { this.state = 'over'; this.winner = winner; this.timeLeft = Math.max(0, this.timeLeft); for (const p of this.players) { p.charging = false; p.collecting = false; } this.emit('end', { winner }); }
+
+  /** 个人排名（团队战同样可用于 MVP） */
+  ranking() { return [...this.players].sort((a, b) => b.stats.ko - a.stats.ko || a.stats.down - b.stats.down || b.stats.dmg - a.stats.dmg || a.id - b.id); }
+
+  _spawn(p, first = false) {
+    const sp = this.layout.spawns; let best = sp[0], bs = -Infinity;
+    for (const s of sp) {
+      if (first && this.mode === 'team' && s.side !== p.team) continue;
+      let score = this.rng() * 6, near = 99, mate = 99;
+      for (const o of this.players) {
+        if (o === p || !o.alive) continue;
+        const d = Math.hypot(o.x - s.x, o.z - s.z);
+        if (d < 1.6) score -= 1000;
+        if (this.isEnemy(p, o)) near = Math.min(near, d); else mate = Math.min(mate, d);
+      }
+      score += Math.min(near, 45);
+      if (near < 14) score -= 40;
+      if (this.mode === 'team' && mate < 99) score -= Math.min(mate, 40) * 0.35;
+      if (score > bs) { bs = score; best = s; }
+    }
+    p.x = p.px = best.x; p.z = p.pz = best.z; p.y = p.py = this.world.floorAt(best.x, best.z, 0.3, this.world.heightAt(best.x, best.z) + 0.6);
+    p.vx = p.vy = p.vz = 0; p.grounded = true;
+    p.yaw = best.yaw ?? Math.atan2(best.x, best.z); p.pitch = 0; p.cmd.yaw = p.yaw; p.cmd.pitch = 0;
+    p.hp = PLAYER.hp; p.shield = 0; p.alive = true; p.snowed = 0; p.hurtAt = -99; p.speedUntil = 0;
+    p.slot = p.tier; for (let i = 1; i <= p.tier; i++) p.mag[i] = WEAPONS[i].mag;
+    p.protectUntil = this.time + (first ? 0 : PLAYER.protect); p.dmgFrom.clear(); p.killer = -1; p.cool = 0; p.bloom = 0;
+    this.emit('spawn', { p: p.id, first });
+  }
+
+  _separate() {
+    const r = PLAYER.radius * 2;
+    for (let i = 0; i < this.players.length; i++) for (let j = i + 1; j < this.players.length; j++) {
+      const a = this.players[i], b = this.players[j];
+      if (!a.alive || !b.alive || Math.abs(a.y - b.y) > PLAYER.height) continue;
+      const dx = b.x - a.x, dz = b.z - a.z, d = Math.hypot(dx, dz);
+      if (d >= r || d < 1e-5) continue;
+      const q = (r - d) * 0.25 / d; a.x -= dx * q; a.z -= dz * q; b.x += dx * q; b.z += dz * q;
+    }
+  }
+
+  _items(dt) {
+    for (const s of this.piles) s.amount = Math.min(s.max, s.amount + SNOW.pileRegrow * dt);
+    for (const pr of this.props) if (pr.broken && this.time >= pr.at) {
+      let blocked = false; const c = pr.collider;
+      for (const p of this.players) if (p.alive && Math.hypot(p.x - c.x, p.z - c.z) < Math.max(c.hx, c.hz) + 0.8) blocked = true;
+      if (!blocked) { pr.broken = false; pr.hp = pr.max; this.world.add(c); this.emit('propRestore', { id: pr.id }); }
+    }
+    for (let i = this.pickups.length - 1; i >= 0; i--) {
+      const it = this.pickups[i];
+      if (!it.active) { if (this.time >= it.at) { it.active = true; this.emit('pickupSpawn', { id: it.id, kind: it.kind }); } continue; }
+      if (it.kind === 'bag' && this.time >= it.at) { this.pickups.splice(i, 1); continue; }
+      for (const p of this.players) {
+        if (!p.alive || Math.hypot(p.x - it.x, p.z - it.z) > PICKUPS.radius || Math.abs(p.y - it.y) > 1.3) continue;
+        if (this._take(p, it, i)) break;
+      }
+    }
+  }
+
+  _take(p, it, i) {
+    let effect = it.kind;
+    if (it.kind === 'cocoa') { if (p.hp >= PLAYER.hp - 1) return false; p.hp = Math.min(PLAYER.hp, p.hp + PICKUPS.cocoa.heal); }
+    else if (it.kind === 'bag') { if (p.snow >= SNOW.max) return false; p.snow = Math.min(SNOW.max, p.snow + it.amount); }
+    else {
+      const g = PICKUPS.gift; effect = this.rng.pick(p.snow > SNOW.max - 40 ? ['speed', 'shield'] : ['snow', 'snow', 'speed', 'shield']);
+      if (effect === 'snow') p.snow = Math.min(SNOW.max, p.snow + g.snow);
+      else if (effect === 'speed') p.speedUntil = this.time + g.speedTime;
+      else p.shield = g.shield;
+    }
+    this.emit('pickup', { p: p.id, id: it.id, kind: it.kind, effect, x: it.x, y: it.y, z: it.z });
+    if (it.spot) { it.active = false; it.at = this.time + PICKUPS[it.kind].respawn; } else this.pickups.splice(i, 1);
+    return true;
+  }
+}
+
+/** 线段与直立圆柱求交，返回 0..1 或 -1 */
+function segCyl(ox, oy, oz, dx, dy, dz, cx, cy, cz, r, h) {
+  const px = ox - cx, pz = oz - cz, a = dx * dx + dz * dz, b = px * dx + pz * dz, c = px * px + pz * pz - r * r;
+  let t = 0;
+  if (c > 0) { const d = b * b - a * c; if (d < 0 || a < 1e-9) return -1; t = (-b - Math.sqrt(d)) / a; if (t < 0 || t > 1) return -1; }
+  const y = oy + dy * t - cy;
+  if (y >= 0 && y <= h) return t;
+  if (Math.abs(dy) < 1e-9) return -1;
+  const t2 = ((y > h ? h : 0) + cy - oy) / dy;
+  if (t2 < t || t2 > 1) return -1;
+  const qx = px + dx * t2, qz = pz + dz * t2;
+  return qx * qx + qz * qz <= r * r ? t2 : -1;
+}
+
+

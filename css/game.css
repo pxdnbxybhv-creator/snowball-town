@@ -1,0 +1,5 @@
+/* 【临时占位，由“界面”负责人重写】 */
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;overflow:hidden;background:#16233f;overscroll-behavior:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#view{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}
+[hidden]{display:none!important}

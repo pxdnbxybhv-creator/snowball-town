@@ -1,0 +1,186 @@
+// 输入：键鼠 / 触屏 / 手柄 → 统一的动作状态。
+// 触屏按钮由界面放置，只要带 data-act 属性即可：
+//   fire | jump | collect | reload | upgrade | aim（切换） | pause | scores（按住） | slot:0..3
+// 摇杆：#stick（底盘）与 #stickKnob（摇杆帽）；左半屏任意处按下时底盘移动到手指位置。
+import { clamp } from '../core/util.js';
+
+const KEYS = {
+  KeyW: 'f', ArrowUp: 'f', KeyS: 'b', ArrowDown: 'b', KeyA: 'l', ArrowLeft: 'l', KeyD: 'r', ArrowRight: 'r',
+  Space: 'jump', KeyE: 'collect', KeyR: 'reload', KeyF: 'upgrade', KeyQ: 'upgrade', Tab: 'scores',
+};
+
+export class Input {
+  constructor(canvas, settings) {
+    this.canvas = canvas; this.settings = settings;
+    this.enabled = false;
+    this.mode = matchMedia('(pointer: coarse)').matches ? 'touch' : 'kbm';
+    this.held = new Set();         // 键盘/鼠标按住
+    this.touchHeld = new Map();    // pointerId -> act
+    this.look = { x: 0, y: 0 };    // 本帧累计视角增量（弧度，未乘瞄准减速）
+    this.stick = { x: 0, y: 0 };
+    this.slotReq = -1; this.wheel = 0;
+    this.aimToggle = false;
+    this.scores = false;
+    this.pad = { mx: 0, my: 0, lx: 0, ly: 0, b: {} };
+    this._tapUp = 0;
+    /** @type {(why?:string)=>void} */ this.onPause = () => {};
+    /** @type {(mode:string)=>void} */ this.onMode = () => {};
+    this._bind();
+  }
+
+  setMode(m) { if (m !== this.mode) { this.mode = m; this.onMode(m); } }
+
+  enable(on) {
+    this.enabled = on;
+    this.held.clear(); this.touchHeld.clear(); this.stick.x = this.stick.y = 0; this.look.x = this.look.y = 0; this.slotReq = -1; this.aimToggle = false; this.scores = false;
+    this._stickId = this._lookId = undefined; this._knob(0, 0, false);
+    document.querySelectorAll('[data-act].on').forEach((e) => e.classList.remove('on'));
+    if (!on && document.pointerLockElement) document.exitPointerLock();
+  }
+
+  lock() {
+    if (this.mode !== 'kbm' || document.pointerLockElement === this.canvas || !this.canvas.requestPointerLock) return;
+    try { const r = this.canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch { /* 不支持时用拖动 */ }
+  }
+
+  _bind() {
+    const w = window, c = this.canvas;
+    w.addEventListener('keydown', (e) => {
+      if (!this.enabled) return;
+      const tag = /** @type {HTMLElement} */ (e.target)?.tagName; if (tag === 'INPUT' || tag === 'SELECT') return;
+      if (e.code === 'Escape' || e.code === 'KeyP') { if (!e.repeat) this.onPause('key'); return; }
+      const k = KEYS[e.code];
+      if (k) { e.preventDefault(); this.held.add(k); this.setMode('kbm'); }
+      if (/^Digit[1-4]$/.test(e.code)) this.slotReq = +e.code[5] - 1;
+    });
+    w.addEventListener('keyup', (e) => { const k = KEYS[e.code]; if (k) this.held.delete(k); });
+    w.addEventListener('blur', () => { this.held.clear(); });
+    c.addEventListener('mousedown', (e) => {
+      if (!this.enabled || this._recentTouch()) return;
+      this.setMode('kbm');
+      if (document.pointerLockElement !== c) { this.lock(); this._drag = true; if (c.requestPointerLock && !this._noLock) return; }
+      if (e.button === 0) this.held.add('fire'); if (e.button === 2) this.held.add('aim');
+    });
+    w.addEventListener('mouseup', (e) => { this._drag = false; if (e.button === 0) this.held.delete('fire'); if (e.button === 2) this.held.delete('aim'); });
+    w.addEventListener('mousemove', (e) => {
+      if (!this.enabled || this._recentTouch()) return;
+      if (document.pointerLockElement === c || this._drag) {
+        const k = 0.0021 * this.settings.sens;
+        this.look.x -= clamp(e.movementX, -400, 400) * k; this.look.y -= clamp(e.movementY, -400, 400) * k * (this.settings.invertY ? -1 : 1);
+      }
+    });
+    c.addEventListener('contextmenu', (e) => e.preventDefault());
+    c.addEventListener('wheel', (e) => { if (this.enabled) { e.preventDefault(); this.wheel += Math.sign(e.deltaY); } }, { passive: false });
+    document.addEventListener('pointerlockchange', () => {
+      if (document.pointerLockElement === c) this._locked = true;
+      else if (this._locked) { this._locked = false; if (this.enabled && this.mode === 'kbm') this.onPause('unlock'); }
+    });
+    document.addEventListener('pointerlockerror', () => { this._noLock = true; });
+    document.addEventListener('visibilitychange', () => { if (document.hidden && this.enabled) this.onPause('hidden'); });
+
+    // 触屏
+    const opt = { passive: false };
+    document.addEventListener('touchstart', (e) => { if (this.enabled) this._touch(e, 0); }, opt);
+    document.addEventListener('touchmove', (e) => { if (this.enabled) this._touch(e, 1); }, opt);
+    const end = (e) => { if (this.enabled) this._touch(e, 2); };
+    document.addEventListener('touchend', end, opt); document.addEventListener('touchcancel', end, opt);
+    // 鼠标点击带 data-act 的按钮（桌面上也能点）
+    document.addEventListener('mousedown', (e) => {
+      if (!this.enabled || this._recentTouch()) return;
+      const act = this._act(e.target); if (!act) return;
+      e.preventDefault(); this._press('m', act); w.addEventListener('mouseup', () => this._release('m'), { once: true });
+    });
+  }
+
+  _recentTouch() { return performance.now() - (this._lastTouch || -1e9) < 700; }
+  _act(t) { const el = t && t.closest ? t.closest('[data-act]') : null; return el ? { el, act: el.dataset.act } : null; }
+
+  _press(id, a) {
+    a.el.classList.add('on');
+    this.touchHeld.set(id, a);
+    if (a.act.startsWith('slot:')) this.slotReq = +a.act.slice(5);
+    else if (a.act === 'pause') this.onPause('button');
+    else if (a.act === 'aim') this.aimToggle = !this.aimToggle;
+  }
+
+  _release(id) { const a = this.touchHeld.get(id); if (a) { a.el.classList.remove('on'); this.touchHeld.delete(id); } }
+
+  _touch(e, phase) {
+    this._lastTouch = performance.now();
+    const onUi = /** @type {HTMLElement} */ (e.target)?.closest?.('button:not([data-act]),input,select,a,[data-ui]');
+    if (onUi) return;
+    if (e.cancelable) e.preventDefault();
+    this.setMode('touch');
+    for (const t of e.changedTouches) {
+      const id = t.identifier;
+      if (phase === 0) {
+        const a = this._act(t.target);
+        if (a) { this._press(id, a); if (a.act === 'fire') { this._fx = t.clientX; this._fy = t.clientY; } }
+        else if (t.clientX < innerWidth * 0.42 && this._stickId === undefined) { this._stickId = id; this._sx = t.clientX; this._sy = t.clientY; this._knob(0, 0, true); }
+        else if (this._lookId === undefined) { this._lookId = id; this._lx = t.clientX; this._ly = t.clientY; }
+      } else if (phase === 1) {
+        if (id === this._stickId) {
+          const R = this._radius(); let dx = t.clientX - this._sx, dy = t.clientY - this._sy; const l = Math.hypot(dx, dy);
+          if (l > R * 1.25) { const q = 1 - (R * 1.25) / l; this._sx += dx * q; this._sy += dy * q; dx = t.clientX - this._sx; dy = t.clientY - this._sy; }
+          const n = Math.hypot(dx, dy) || 1, m = clamp((n / R - 0.12) / 0.7, 0, 1);
+          this.stick.x = (dx / n) * m; this.stick.y = (dy / n) * m; this._knob(dx, dy, true);
+        } else if (id === this._lookId) { this._lookBy(t.clientX - this._lx, t.clientY - this._ly); this._lx = t.clientX; this._ly = t.clientY; }
+        else { const a = this.touchHeld.get(id); if (a && a.act === 'fire') { this._lookBy(t.clientX - this._fx, t.clientY - this._fy); this._fx = t.clientX; this._fy = t.clientY; } }
+      } else {
+        if (id === this._stickId) { this._stickId = undefined; this.stick.x = this.stick.y = 0; this._knob(0, 0, false); }
+        if (id === this._lookId) this._lookId = undefined;
+        this._release(id);
+      }
+    }
+  }
+
+  _lookBy(dx, dy) {
+    // 以屏幕短边归一，手机与平板手感一致
+    const k = (2.6 / Math.min(innerWidth, innerHeight)) * this.settings.touchSens;
+    const sp = Math.hypot(dx, dy), acc = 1 + Math.min(0.8, sp / 60);
+    this.look.x -= dx * k * acc; this.look.y -= dy * k * 0.8 * acc * (this.settings.invertY ? -1 : 1);
+  }
+
+  _radius() { const s = document.getElementById('stick'); return s ? Math.max(30, s.offsetWidth * 0.42) : 56; }
+  _knob(dx, dy, on) {
+    const s = document.getElementById('stick'), k = document.getElementById('stickKnob');
+    if (!s || !k) return;
+    const R = this._radius(), l = Math.hypot(dx, dy), q = l > R ? R / l : 1;
+    k.style.transform = `translate(${dx * q}px, ${dy * q}px)`;
+    s.classList.toggle('on', on);
+    if (on) { s.style.left = `${this._sx}px`; s.style.top = `${this._sy}px`; s.style.bottom = 'auto'; } else { s.style.left = s.style.top = s.style.bottom = ''; }
+  }
+
+  _pollPad(dt) {
+    const g = navigator.getGamepads ? [...navigator.getGamepads()].find((p) => p && p.connected && p.mapping === 'standard') : null;
+    const P = this.pad; if (!g) { P.on = false; P.mx = P.my = 0; P.b = {}; return; }
+    const dz = (x, y) => { const l = Math.hypot(x, y); if (l < 0.16) return [0, 0]; const q = Math.min(1, (l - 0.16) / 0.8) / l; return [x * q, y * q]; };
+    const [mx, my] = dz(g.axes[0], g.axes[1]), [lx, ly] = dz(g.axes[2], g.axes[3]);
+    const b = (i) => !!(g.buttons[i] && (g.buttons[i].pressed || g.buttons[i].value > 0.4));
+    if (mx || my || lx || ly || g.buttons.some((x) => x.pressed)) this.setMode('pad');
+    P.on = true; P.mx = mx; P.my = my;
+    const curve = (v) => v * (0.35 + 0.65 * Math.abs(v)), k = 3.4 * this.settings.sens * dt;
+    this.look.x -= curve(lx) * k; this.look.y -= curve(ly) * k * 0.7 * (this.settings.invertY ? -1 : 1);
+    const prev = P.b, now = { fire: b(7), aim: b(6), jump: b(0), collect: b(2) || b(4), reload: b(1), upgrade: b(3), next: b(5) || b(15), prev: b(14), pause: b(9), scores: b(8) };
+    if (now.next && !prev.next) this.wheel++; if (now.prev && !prev.prev) this.wheel--;
+    if (now.pause && !prev.pause) this.onPause('pad');
+    P.b = now;
+  }
+
+  _is(act) { if (this.held.has(act) || this.pad.b[act]) return true; for (const a of this.touchHeld.values()) if (a.act === act) return true; return false; }
+
+  /** 每帧调用一次；返回动作。视角增量用 takeLook() 取走 */
+  poll(dt, player) {
+    if (!this.enabled) return { mx: 0, mz: 0, fire: false, aim: false, jump: false, collect: false, reload: false, upgrade: false, slot: -1 };
+    this._pollPad(dt);
+    let mx = this.stick.x + this.pad.mx, mz = -this.stick.y - this.pad.my;
+    if (this.held.has('r')) mx += 1; if (this.held.has('l')) mx -= 1; if (this.held.has('f')) mz += 1; if (this.held.has('b')) mz -= 1;
+    const l = Math.hypot(mx, mz); if (l > 1) { mx /= l; mz /= l; }
+    let slot = this.slotReq; this.slotReq = -1;
+    if (this.wheel && player) { const n = player.tier + 1; slot = (((player.slot + Math.sign(this.wheel)) % n) + n) % n; } this.wheel = 0;
+    this.scores = this._is('scores');
+    return { mx, mz, fire: this._is('fire'), aim: this._is('aim') || this.aimToggle, jump: this._is('jump'), collect: this._is('collect'), reload: this._is('reload'), upgrade: this._is('upgrade'), slot };
+  }
+
+  takeLook() { const x = this.look.x, y = this.look.y; this.look.x = this.look.y = 0; return { x, y }; }
+}
