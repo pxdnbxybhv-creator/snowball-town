@@ -1,24 +1,141 @@
-// 角色与武器模型、动画。【临时占位，由“角色”负责人重写】
+// 角色与武器：模型、材质、动画的总装。模型几何由 js/render/char/bake 离线烘焙到 assets/char/kids.bin。
 import * as THREE from 'three';
 import { SKINS } from '../data/skins.js';
-import { TEAMS } from '../config.js';
+import { TEAMS, PLAYER, SNOW } from '../config.js';
+import { clamp, damp, smooth, dampAngle } from '../core/util.js';
+import { loadModel, toGeometry } from './char/model.js';
+import { kidMaterial, sharedTextures } from './char/material.js';
+import { skinPalette, hatType } from './char/skins.js';
+import { Kid, HOLD } from './char/anim.js';
+import { Extras } from './char/extras.js';
+
+const V = new THREE.Vector3(), V2 = new THREE.Vector3(), M = new THREE.Matrix4(), FR = new THREE.Frustum(), PM = new THREE.Matrix4(), SPH = new THREE.Sphere();
+/** 近处用高模的距离与数量上限（按画质） */
+const LOD = { high: { d: 10, n: 5 }, medium: { d: 6.5, n: 3 }, low: { d: 4.2, n: 1 } };
+const RANK_POSE = ['cheer', 'clap', 'fist', 'clap', 'fist'];
 
 export class Characters {
-  constructor(stage, world) { this.stage = stage; this.world = world; this.group = new THREE.Group(); stage.scene.add(this.group); this.list = []; }
-  async load(progress) { progress?.(1); }
-  _make(skin, team) {
-    const s = SKINS[skin], g = new THREE.Group();
-    const b = new THREE.Mesh(new THREE.CapsuleGeometry(0.32, 0.6, 6, 14), new THREE.MeshStandardMaterial({ color: team >= 0 ? TEAMS[team].color : s.jacket })); b.position.y = 0.65;
-    const h = new THREE.Mesh(new THREE.SphereGeometry(0.28, 20, 14), new THREE.MeshStandardMaterial({ color: s.skin })); h.position.y = 1.35;
-    const w = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.12, 0.5), new THREE.MeshStandardMaterial({ color: '#cfe' })); w.position.set(0.32, 1.1, -0.4);
-    g.add(b, h, w); g.userData.w = w; return g;
+  constructor(stage, world) { this.stage = stage; this.world = world; this.group = new THREE.Group(); this.group.name = 'characters'; stage.scene.add(this.group); this.list = []; this.mode = 'none'; this.time = 0; this.geo = new Map(); this.cache = new Map(); this.stats = { near: 0 }; }
+
+  async load(progress) {
+    progress?.(0.05); this.chunks = await loadModel(new URL('../../assets/char/kids.bin', import.meta.url)); progress?.(0.6);
+    sharedTextures(); progress?.(0.85); this.fx = new Extras(this.group, this.chunks); this.glow = sharedTextures().uGlowT;
+    // 隐藏的样板，让 stage.warmup() 提前编译“蒙皮”和“KO 雪人”两种着色器变体
+    const w = this._make(0, -1); this.group.remove(w.kid.root); w.kid.root.visible = false; w.mesh.visible = false; this.warm = new THREE.Group(); this.warm.visible = false; this.warm.add(w.kid.root, new THREE.Mesh(this.fx._manGeo(0, 1), kidMaterial({ palette: w.palette }).mat)); this.group.add(this.warm);
+    progress?.(1);
   }
+
+  _geo(skin, lod) { const k = skin * 2 + lod; let g = this.geo.get(k); if (!g) { g = toGeometry([this.chunks[`body${lod}`], this.chunks[`skin${skin}_${lod}`]]); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.9, 0), 1.6); this.geo.set(k, g); } return g; }
+
+  /** 建立（或复用）一个角色实例 */
+  _make(skin, team) {
+    const key = `${skin}|${team}`, pool = this.cache.get(key); let c = pool && pool.pop();
+    if (!c) {
+      const kid = new Kid({ skin, team, hat: hatType(skin) }), palette = skinPalette(skin, team), { mat, u } = kidMaterial({ palette, emblem: skin }), mesh = new THREE.SkinnedMesh(this._geo(skin, 1), mat);
+      mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false; kid.root.add(mesh); mesh.bind(kid.skeleton, new THREE.Matrix4());
+      c = { key, skin, team, kid, mesh, u, palette, tint: new THREE.Color(team >= 0 ? TEAMS[team].color : SKINS[skin].jacket), lod: 1 };
+      if (team < 0 && c.tint.r + c.tint.g + c.tint.b > 1.9) c.tint.set(SKINS[skin].scarf);
+    }
+    c.kid.reset(); c.alive = true; c.skip = 0; c.shield = 0; c.crack = 0; c.fade = 1; c.hidden = false; c.lastSp = 0; this.group.add(c.kid.root); return c;
+  }
+  _clear() { for (const c of this.list) { this.group.remove(c.kid.root); if (!this.cache.has(c.key)) this.cache.set(c.key, []); this.cache.get(c.key).push(c); } this.list = []; this.fx.clear(); }
+
   /** 新对局：按 match.players 建立角色 */
-  setMatch(match) { this.group.clear(); this.list = match.players.map((p) => { const g = this._make(p.skin, p.team); this.group.add(g); return g; }); }
-  /** 大厅：在 spot{x,z,yaw} 展示一个角色 */
-  showLobby(skin, spot) { this.group.clear(); this.list = []; const g = this._make(skin, -1); g.position.set(spot.x, this.world.heightAt(spot.x, spot.z), spot.z); g.rotation.y = spot.yaw + Math.PI; this.group.add(g); }
-  /** 领奖：entries=[{skin,team,name}] 按名次；spot 为中心 */
-  showPodium(entries, spot, win) { this.group.clear(); this.list = []; entries.forEach((e, i) => { const g = this._make(e.skin, e.team); g.position.set(spot.x + [0, -1.6, 1.6, -3.1, 3.1][i], this.world.heightAt(spot.x, spot.z), spot.z); g.rotation.y = Math.PI; this.group.add(g); }); }
-  onEvent(ev, match, view) {}
-  update(dt, view, match) { if (match) match.players.forEach((p, i) => { const g = this.list[i]; g.position.set(p.rx, p.ry, p.rz); g.rotation.y = p.ryaw; g.visible = p.alive && !(p.id === view.meId && view.camDist < 0.9); g.userData.w.scale.setScalar(0.3 + p.slot * 0.5); }); }
+  setMatch(match) { this._clear(); this.mode = 'match'; this.match = match; this.list = match.players.map((p) => { const c = this._make(p.skin, p.team); c.id = p.id; c.kid.pos.set(p.x, p.y, p.z); c.kid.yaw = p.yaw; c.alive = p.alive; return c; }); }
+
+  /** 大厅：在 spot{x,z,yaw} 展示一个角色，面向镜头 */
+  showLobby(skin, spot) {
+    const same = this.mode === 'lobby' && this.list.length; const yaw0 = same ? this.list[0].kid.yaw : null; this._clear(); this.mode = 'lobby'; this.match = null; this.spot = spot;
+    const c = this._make(skin, -1); this._stand(c, spot.x, spot.z, spot); this.lobbyYaw = c.kid.yaw; this.act = { name: 'idle', t: 0, len: 2.2 }; if (same) { c.kid.yaw = yaw0; c.spinIn = 0; c.kid.popT = 0; c.kid.sq.v = 1.6; this.act = { name: 'wave', t: 0, len: 1.9 }; const p = c.kid.pos; for (let i = 0; i < 16; i++) { const a = Math.random() * 6.28; this.fx.sparks.emit({ x: p.x + Math.cos(a) * 0.45, y: p.y + 0.3 + Math.random() * 1.3, z: p.z + Math.sin(a) * 0.45, vx: Math.cos(a) * 0.9, vy: 0.5 + Math.random(), vz: Math.sin(a) * 0.9, g: 1.2, life: 0.9, size: 0.09, r: 0.9, gg: 1.05, b: 1.3, kind: i % 2, spin: 2 }); } }
+    this.list = [c];
+  }
+
+  /** 领奖：entries=[{skin,team,name,me}] 按名次；spot 为中心；win 为玩家是否获胜 */
+  showPodium(entries, spot, win) {
+    this._clear(); this.mode = 'podium'; this.match = null; this.spot = spot; const Q = spot.slots || null, off = [0, -1.6, 1.6, -3.1, 3.1], s = Math.sin(spot.yaw || 0), k = Math.cos(spot.yaw || 0);
+    this.list = entries.slice(0, 5).map((e, i) => { const c = this._make(e.skin, e.team), q = Q && Q[i]; this._stand(c, q ? q.x : spot.x + off[i] * k, q ? q.z : spot.z - off[i] * s, spot, q ? q.y : undefined); c.me = e.me; c.act = { name: e.me && !win ? 'sad' : RANK_POSE[i], t: i * 0.27, off: i * 0.31, len: 99 }; c.kid.popT = 0; return c; });
+  }
+  _stand(c, x, z, spot, y) { const p = c.kid.pos, h = this.world.heightAt(x, z); p.set(x, y ?? this.world.floorAt(x, z, 0.25, h + 1.6), z); const cam = spot.cam; c.kid.yaw = cam ? Math.atan2(x - cam.x, z - cam.z) * 0.75 + Math.atan2(spot.x - cam.x, spot.z - cam.z) * 0.25 : (spot.yaw || 0) + Math.PI; }
+
+  onEvent(ev, match, view) {
+    const c = this.list[ev.p]?.kid; if (this.mode !== 'match') return;
+    switch (ev.type) {
+      case 'spawn': { const p = match.players[ev.p], q = this.list[ev.p]; this.fx.melt(ev.p); q.alive = true; q.kid.reset(); q.kid.popT = 0; q.kid.yaw = p.yaw; q.kid.pos.set(p.x, p.y, p.z); q.fade = 1; q.skip = 0; if (!ev.first) for (let i = 0; i < 14; i++) { const a = i / 14 * 6.28; this.fx.sparks.emit({ x: p.x + Math.cos(a) * 0.5, y: p.y + 0.2 + Math.random() * 1.2, z: p.z + Math.sin(a) * 0.5, vx: Math.cos(a) * 1.3, vy: 0.6, vz: Math.sin(a) * 1.3, life: 0.8, size: 0.12, r: 0.6, gg: 0.95, b: 1.4, kind: 1, spin: 3 }); } break; }
+      case 'jump': c.onJump(); break;
+      case 'land': c.onLand(ev.v); break;
+      case 'throw': c.onThrow(ev.charge); break;
+      case 'shoot': c.onShoot(ev.slot); break;
+      case 'switch': c.onSwitch(); break;
+      case 'upgrade': { c.onUpgrade(); const p = c.pos, s = Math.sin(c.yaw), k = Math.cos(c.yaw), x = p.x + 0.1 * s * -1, z = p.z - 0.1 * k; this.fx.burst(x, p.y + 1.75, z, 16, 2.6, 2.2, 0.6); for (let i = 0; i < 18; i++) { const a = Math.random() * 6.28, r = 0.6 + Math.random() * 1.6; this.fx.sparks.emit({ x, y: p.y + 1.75, z, vx: Math.cos(a) * r, vy: 0.4 + Math.random() * 2, vz: Math.sin(a) * r, g: 3, life: 0.6 + Math.random() * 0.4, size: 0.1 + Math.random() * 0.06, r: 2.2, gg: 1.4, b: 0.45, kind: 0, spin: 3 }); } break; }
+      case 'hit': if (!ev.ko) this.list[ev.victim].kid.onHit(ev.dx, ev.dz, ev.dmg); break;
+      case 'shieldBreak': { const q = this.list[ev.p]; q.crack = 1; const p = q.kid.pos; for (let i = 0; i < 16; i++) { const a = i / 16 * 6.28; this.fx.sparks.emit({ x: p.x + Math.cos(a) * 0.8, y: p.y + 0.3 + Math.random() * 1.2, z: p.z + Math.sin(a) * 0.8, vx: Math.cos(a) * 2.4, vy: Math.random() * 1.4, vz: Math.sin(a) * 2.4, g: 4, life: 0.6, size: 0.12, r: 0.55, gg: 1.0, b: 1.6, kind: 1, spin: 5 }); } break; }
+      case 'ko': { const p = match.players[ev.victim], q = this.list[ev.victim]; q.alive = false; this.fx.addSnowman(ev.victim, q.skin, q.palette, p.x, this.world.floorAt(p.x, p.z, 0.3, p.y + 0.5), p.z, q.kid.yaw, p.respawnAt - 0.3); const a = ev.attacker !== ev.victim && this.list[ev.attacker]; if (a) a.kid.joyT = 0; break; }
+      case 'end': { for (const q of this.list) q.over = match.mode === 'team' ? (ev.winner < 0 ? 0 : match.players[q.id].team === ev.winner ? 1 : -1) : q.id === ev.winner ? 1 : -1; break; }
+      default:
+    }
+    void view;
+  }
+
+  /** 可见枪口的世界坐标（徒手为手中雪球位置）；角色不存在或倒下时返回 null */
+  muzzleWorld(id, out = {}) {
+    const c = this.list[id]; if (!c || !c.alive || this.mode !== 'match') return null; const k = c.kid, g = k.gun, h = HOLD[g.slot];
+    if (g.slot === 0) V.copy(k.ball.p); else V.set(h.muz[0], h.muz[1], h.muz[2]).applyMatrix4(g.m);
+    V.applyMatrix4(k.root.matrix); out.x = V.x; out.y = V.y; out.z = V.z; return out;
+  }
+  /** 头顶世界坐标（名牌用） */
+  headWorld(id, out = {}) { const c = this.list[id]; if (!c) return null; const p = c.kid.pos; out.x = p.x; out.y = p.y + 1.92; out.z = p.z; return out; }
+
+  update(dt, view, match) {
+    if (!this.fx) return; this.time += dt; this.glow.value = this.time; const fx = this.fx, cam = view.camera.position; fx.begin(dt, this.time);
+    FR.setFromProjectionMatrix(PM.multiplyMatrices(view.camera.projectionMatrix, view.camera.matrixWorldInverse));
+    if (this.mode === 'match' && match) this._match(dt, view, match, cam); else if (this.list.length) this._stageShow(dt, cam);
+    fx.updateMen(dt, cam, match ? match.time : null); fx.updateChunks(dt, (x, z) => this.world.heightAt(x, z)); fx.end();
+  }
+
+  _match(dt, view, match, cam) {
+    const lod = LOD[this.stage.quality] || LOD.high, near = this._near || (this._near = []); near.length = 0;
+    for (const c of this.list) { const p = match.players[c.id]; c.d = Math.hypot(p.rx - cam.x, p.ry + 0.9 - cam.y, p.rz - cam.z); if (c.alive) near.push(c); }
+    near.sort((a, b) => a.d - b.d); near.forEach((c, i) => { c.lod = i < lod.n && c.d < lod.d * (c.lod === 0 ? 1.12 : 1) ? 0 : 1; });
+    for (const c of this.list) {
+      const p = match.players[c.id], kid = c.kid; if (p.alive && !c.alive) c.alive = true; // 快进时事件被丢弃的兜底
+      const vis = p.alive; kid.root.visible = vis; if (!vis) continue;
+      kid.pos.set(p.rx, p.ry, p.rz); kid.yaw = p.ryaw; SPH.center.set(p.rx, p.ry + 0.9, p.rz); SPH.radius = 1.7; const seen = FR.intersectsSphere(SPH);
+      // 屏外或远处降低动画频率
+      const every = !seen ? (c.id === view.meId ? 1 : 6) : c.d > 45 ? 3 : c.d > 24 ? 2 : 1; c.acc = (c.acc || 0) + dt; if (++c.skip >= every || dt === 0) { const st = Math.min(c.acc, 0.1); c.acc = 0; c.skip = 0; if (match.state === 'over' && c.over) this._over(c, p, st); else kid.drive(p, st, match.time, p.grounded ? this.world.surfaceAt(p.x, p.z) : ''); }
+      kid.place();
+      const me = c.id === view.meId; c.fade = me ? clamp(smooth(0.42, 0.95, view.camDist), 0, 1) : 1; const prot = match.time < p.protectUntil ? (0.55 + 0.45 * Math.sin(this.time * 11)) * smooth(0, 0.35, p.protectUntil - match.time) : 0;
+      c.mesh.visible = c.fade > 0.02 && seen; const lodN = c.lod; if (c.mesh.geometry !== this._geo(c.skin, lodN)) c.mesh.geometry = this._geo(c.skin, lodN);
+      this._apply(c, c.fade, prot); if (seen) this._props(c, lodN, c.fade, prot);
+      // 护盾、保护罩、加速
+      c.shield = damp(c.shield, p.shield > 0 ? 0.45 + 0.55 * clamp(p.shield / 50, 0, 1) : 0, 9, dt); c.crack = Math.max(0, c.crack - dt * 2.2); const sa = Math.max(c.shield, prot * 0.7) * (me ? 0.5 * c.fade : 1); if (seen && (sa > 0.01 || c.crack > 0)) this.fx.shells.add(p.rx, p.ry + 0.86, p.rz, 0.86 + c.crack * 0.0, sa + c.crack * 0.5, kid.flash);
+      if (seen && prot > 0) for (let i = 0; i < 5; i++) { const a = this.time * 2.4 + i * 1.2566; this.fx.sparks.put(p.rx + Math.cos(a) * 0.72, p.ry + 0.75 + 0.45 * Math.sin(this.time * 1.7 + i * 1.9), p.rz + Math.sin(a) * 0.72, 0.1, 0.65, 1.0, 1.5, 0.8 * prot + 0.2, 1, a); }
+      if (seen && dt > 0 && p.speedUntil > match.time && kid.sp > 1.5) { c.trail = (c.trail || 0) + dt * 26; while (c.trail > 1) { c.trail--; const s = Math.sin(p.ryaw), k = Math.cos(p.ryaw), o = (Math.random() - 0.5) * 0.45; this.fx.sparks.emit({ x: p.rx + o * k - p.vx * 0.05, y: p.ry + 0.08 + Math.random() * 0.75, z: p.rz - o * s - p.vz * 0.05, vx: p.vx * 0.16, vy: 0.25 + Math.random() * 0.4, vz: p.vz * 0.16, life: 0.42 + Math.random() * 0.25, size: 0.05 + Math.random() * 0.07, r: 1.9, gg: 1.25, b: 0.4, kind: 0, spin: 4 }); } }
+    }
+  }
+  _over(c, p, dt) { const a = c.act && c.act.over ? c.act : (c.act = { name: c.over > 0 ? 'cheer' : 'sad', t: 0, off: c.id * 0.17, len: 99, over: true }); a.t += dt; const q = c.kid.c || (c.kid.c = {}); Object.assign(q, { vr: 0, vf: 0, vy: 0, grounded: true, pitch: 0, slot: p.slot, charging: false, charge: 0, collecting: false, up: -1, reload: -1, snow: p.snow / SNOW.max, ice: false, ammo: 1, cool: 0, snowed: p.snowed, hp: p.hp / PLAYER.hp, speedy: false, act: a }); c.kid.step(q, dt); }
+
+  _apply(c, fade, prot) { const u = c.u, f = c.kid.face; u.uFace.value.set(f.eye, f.mouth, f.lit, f.brow); u.uState.value.set(c.kid.snowed, fade, prot, c.kid.flash * 0.32); }
+  /** 武器、手中雪球、雪团 */
+  _props(c, lod, fade, prot) {
+    const k = c.kid, g = k.gun, R = k.root.matrix; if (fade < 0.02) return;
+    if (g.slot > 0 && g.scale > 0.01) this.fx.weapon(g.slot, lod, M.multiplyMatrices(R, g.m), k.snowed * 0.7, fade, prot, g.ammo, c.tint, g.spin);
+    if (k.ball.r > 0.05) { V.copy(k.ball.p).applyMatrix4(R); this.fx.ball(V.x, V.y, V.z, 0.088 * k.ball.r, fade, k.t * (k.ball.r > 1.02 ? 3 : 0)); }
+    if (k.clump.r > 0.05) { V2.copy(k.clump.p).applyMatrix4(R); this.fx.ball(V2.x, V2.y, V2.z, 0.1 * k.clump.r, fade, k.t * 6); }
+  }
+
+  /** 大厅与领奖台 */
+  _stageShow(dt, cam) {
+    const base = this._idle || (this._idle = { vr: 0, vf: 0, vy: 0, grounded: true, pitch: 0, slot: 0, charging: false, charge: 0, collecting: false, up: -1, reload: -1, snow: 0.7, ice: false, ammo: 1, cool: 0, snowed: 0, hp: 1, speedy: false, act: null });
+    for (const c of this.list) {
+      let a = c.act; const k = c.kid;
+      if (this.mode === 'lobby') {
+        a = this.act; a.t += dt; if (a.t > a.len) { const r = Math.random(); this.act = a = a.name !== 'idle' ? { name: 'idle', t: 0, len: 1.6 + Math.random() * 2.2 } : r < 0.28 ? { name: 'wave', t: 0, len: 2.2 } : r < 0.52 ? { name: 'stamp', t: 0, len: 2.7 } : r < 0.82 ? { name: 'toss', t: 0, len: 3.8 } : { name: 'look', t: 0, len: 2.4, dir: Math.random() < 0.5 ? -1 : 1 }; }
+        if (c.spinIn !== undefined && c.spinIn < 1) { c.spinIn = Math.min(1, c.spinIn + dt * 1.7); const e = 1 - (1 - c.spinIn) ** 3; k.yaw = this.lobbyYaw + (1 - e) * Math.PI * 2; } else k.yaw = dampAngle(k.yaw, this.lobbyYaw, 6, dt);
+        // 哈气
+        if (a.name === 'stamp' && a.t > 0.5 && a.t < a.len - 0.5 && dt > 0 && Math.random() < dt * 9) { const s = Math.sin(k.yaw), q = Math.cos(k.yaw), p = k.pos; this.fx.sparks.emit({ x: p.x - s * 0.36, y: p.y + 1.18, z: p.z - q * 0.36, vx: -s * 0.35, vy: 0.22, vz: -q * 0.35, life: 0.9, size: 0.07, grow: 2.4, r: 0.4, gg: 0.46, b: 0.55, kind: 2, alpha: 0.75 }); }
+      } else a.t += dt;
+      base.act = a; k.root.visible = true; k.step(base, dt); k.place(); c.mesh.visible = true; c.lod = this.list.length > 3 && this.stage.quality === 'low' ? 1 : 0; const g = this._geo(c.skin, c.lod); if (c.mesh.geometry !== g) c.mesh.geometry = g; this._apply(c, 1, 0); this._props(c, c.lod, 1, 0);
+    }
+    void cam;
+  }
 }

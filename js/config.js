@@ -26,56 +26,56 @@ export const PLAYER = {
 export const WEAPONS = [
   {
     id: 'hand', name: '雪球', cost: 0,
-    dmg: 22, dmgMax: 44, speed: 24, speedMax: 36, gravity: 13, radius: 0.13,
-    interval: 0.5, chargeTime: 0.85, spread: 0, bloom: 0, headMul: 1.5,
-    mag: Infinity, reload: 0, snowPerRound: 0, move: 1, knock: 1.6, range: 45,
+    dmg: 20, dmgMax: 46, speed: 24, speedMax: 36, gravity: 13, radius: 0.13,
+    interval: 0.5, chargeTime: 0.75, spread: 0, bloom: 0, headMul: 1.5,
+    mag: Infinity, reload: 0, snowPerRound: 0, move: 1, knock: 1.6, range: 45, noise: 18,
   },
   {
-    id: 'pistol', name: '雪球手枪', cost: 40,
-    dmg: 17, speed: 46, gravity: 7, radius: 0.1,
-    interval: 0.27, spread: 0.007, bloom: 0.006, headMul: 1.5,
-    mag: 12, reload: 1.1, snowPerRound: 1, move: 1, knock: 0.7, range: 60,
+    id: 'pistol', name: '雪球手枪', cost: 45,
+    dmg: 21, speed: 48, gravity: 7, radius: 0.1,
+    interval: 0.24, spread: 0.007, bloom: 0.004, headMul: 1.5,
+    mag: 12, reload: 1.1, snowPerRound: 1, move: 1, knock: 0.7, range: 60, noise: 34,
   },
   {
-    id: 'rifle', name: '雪球步枪', cost: 70,
-    dmg: 13, speed: 62, gravity: 5, radius: 0.09,
-    interval: 0.115, spread: 0.011, bloom: 0.0045, headMul: 1.35,
-    mag: 30, reload: 1.7, snowPerRound: 1, move: 0.94, knock: 0.45, range: 80,
+    id: 'rifle', name: '雪球步枪', cost: 120,
+    dmg: 12, speed: 62, gravity: 5, radius: 0.09,
+    interval: 0.115, spread: 0.011, bloom: 0.003, headMul: 1.35,
+    mag: 30, reload: 1.7, snowPerRound: 1, move: 0.94, knock: 0.45, range: 80, noise: 42,
   },
   {
-    id: 'rocket', name: '雪球火箭筒', cost: 110,
-    dmg: 45, splash: 70, splashMin: 16, splashRadius: 4.6, selfMul: 0.4,
-    speed: 31, gravity: 2.2, radius: 0.24,
-    interval: 1.15, spread: 0.002, bloom: 0, headMul: 1,
-    mag: 2, reload: 2.1, snowPerRound: 9, move: 0.86, knock: 9, range: 90,
+    id: 'rocket', name: '雪球火箭筒', cost: 180,
+    dmg: 20, splash: 79, splashMin: 18, splashRadius: 5.2, selfMul: 0.4,
+    speed: 34, gravity: 2.2, radius: 0.24,
+    interval: 1.05, spread: 0.002, bloom: 0, headMul: 1,
+    mag: 3, reload: 1.9, snowPerRound: 8, move: 0.9, knock: 9, range: 90, noise: 56,
   },
 ];
 
 export const SNOW = {
   start: 0,
-  max: 150,
-  ground: 13,        // 每秒，普通雪地
-  pile: 34,          // 每秒，雪堆
-  pileRegrow: 3.5,   // 雪堆每秒恢复
+  max: 200,
+  ground: 7,         // 每秒，普通雪地
+  pile: 18,          // 每秒，雪堆
+  pileRegrow: 2.5,   // 雪堆每秒恢复
   collectMove: 0.3,  // 收集时移动倍率
   upgradeTime: 0.9,  // 升级动作时长
   upgradeMove: 0.45,
-  koBonus: 15,       // 击倒对手直接获得
+  koBonus: 10,       // 击倒对手直接获得
   koWarm: 20,        // 击倒对手恢复体温
-  dropKeep: 0.4,     // 倒下后保留比例
-  dropBag: 30,       // 倒下时掉落的雪包
+  dropKeep: 0.5,     // 倒下后保留比例
+  dropBag: 25,       // 倒下时掉落的雪包
 };
 
 export const PICKUPS = {
   radius: 1.15,
-  cocoa: { respawn: 22, heal: 50 },
-  gift: { respawn: 26, snow: 60, speedTime: 9, speedMul: 1.28, shield: 50 },
+  cocoa: { respawn: 30, heal: 50 },
+  gift: { respawn: 40, snow: 40, speedTime: 9, speedMul: 1.28, shield: 50 },
   bag: { life: 18 },
   fireHeal: 14,      // 篝火旁每秒回暖
 };
 
 export const MODES = {
-  ffa: { name: '个人战', players: 8, target: 20, time: 300 },
+  ffa: { name: '个人战', players: 8, target: 12, time: 300 },
   team: { name: '团队战', players: 10, target: 45, time: 360 },
 };
 export const OVERTIME = 60;
@@ -86,11 +86,14 @@ export const TEAMS = [
   { id: 1, name: '雪人队', color: '#3aa0ff', dark: '#17508f' },
 ];
 
-// AI 难度。字段含义见 js/sim/bots.js
+// AI 难度（用法见 js/sim/bots.js）
+//  react 看见敌人到开始瞄准的秒数区间；turn 转身角速度上限 rad/s；aim 收敛速度；err 瞄准误差（弧度，1σ）；settle 误差稳定下来的秒数
+//  lead 提前量熟练度 0–1；vlag 对目标变向的反应滞后；pace 出手间隔倍率；burst 步枪连发数；rest 连发间歇；head 瞄头概率
+//  charge 徒手蓄力区间；think 决策间隔；strafe 横移幅度；dodge 闪避概率；cover 装填/残血时找掩体的概率；crowd 同时盯住同一个真人的上限；sight 视距
 export const DIFFICULTY = {
-  easy: { name: '轻松' },
-  normal: { name: '普通' },
-  hard: { name: '困难' },
+  easy: { name: '轻松', react: [0.95, 1.6], turn: 3.4, aim: 3.8, err: 0.105, settle: 1.6, lead: 0.35, vlag: 0.55, pace: 2, burst: [2, 5], rest: [0.9, 1.7], head: 0, charge: [0.1, 0.6], think: 0.8, strafe: 0.4, dodge: 0.04, cover: 0.3, crowd: 1, sight: 36 },
+  normal: { name: '普通', react: [0.42, 0.8], turn: 5.4, aim: 6.2, err: 0.054, settle: 1, lead: 0.75, vlag: 0.32, pace: 1.35, burst: [4, 8], rest: [0.4, 0.9], head: 0.1, charge: [0.4, 1], think: 0.5, strafe: 0.75, dodge: 0.25, cover: 0.65, crowd: 2, sight: 48 },
+  hard: { name: '困难', react: [0.24, 0.45], turn: 8, aim: 9, err: 0.031, settle: 0.6, lead: 0.92, vlag: 0.2, pace: 1.08, burst: [6, 12], rest: [0.2, 0.55], head: 0.25, charge: [0.7, 1], think: 0.35, strafe: 1, dodge: 0.6, cover: 0.9, crowd: 3, sight: 58 },
 };
 
 export const BOT_NAMES = ['铃铛', '姜饼', '松果', '拐杖糖', '小鹿', '雪绒', '槲寄生', '热可可', '棉花糖', '圣诞袜', '雪橇', '红手套', '冬青', '肉桂卷', '蜡烛', '胡桃夹子'];

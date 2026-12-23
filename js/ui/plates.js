@@ -1,0 +1,57 @@
+// 头顶名牌与伤害飘字：DOM 池 + transform，投影自己算，不读布局。
+import { clamp } from '../core/util.js';
+import { h, ico, put, cls, sty } from './dom.js';
+import { TEAM_ICON } from './icons.js';
+
+export class Plates {
+  constructor(root) { this.root = root; this.list = []; this.nums = []; this.m = new Float64Array(16); this.o = [0, 0, 0]; this.seen = new Map(); this.shot = new Map(); this.dealt = new Map(); this.rr = 0; for (let i = 0; i < 12; i++) { const e = h('b', { class: 'dmg num' }); e.style.visibility = 'hidden'; root.append(e); this.nums.push({ e, t: -9, v: 0, id: -1 }); } }
+
+  bind(match) {
+    for (const p of this.list) p.e.remove(); this.list = []; this.seen.clear(); this.shot.clear(); this.dealt.clear(); for (const n of this.nums) n.t = -9;
+    const me = match.players[0];
+    for (const p of match.players) {
+      if (p === me) { this.list.push(null); continue; }
+      const mate = !match.isEnemy(me, p), fill = h('i'), e = h('div', { class: `plate-n ${mate ? 'mate' : 'foe'} ${p.team >= 0 ? `t${p.team}` : ''}` }, h('span', null, p.team >= 0 && ico(TEAM_ICON[p.team]), h('b', null, p.name)), h('div', null, fill));
+      e.style.visibility = 'hidden'; this.root.append(e); this.list.push({ e, fill, mate, los: -9 });
+    }
+  }
+
+  /** 合成视图投影矩阵；屏幕尺寸由外部缓存 */
+  _matrix(cam) { const a = cam.projectionMatrix.elements, b = cam.matrixWorldInverse.elements, m = this.m; for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) m[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3]; }
+  _project(x, y, z, W, H) { const m = this.m, w = m[3] * x + m[7] * y + m[11] * z + m[15]; if (w < 0.1) return false; this.o[0] = ((m[0] * x + m[4] * y + m[8] * z + m[12]) / w * 0.5 + 0.5) * W; this.o[1] = (0.5 - (m[1] * x + m[5] * y + m[9] * z + m[13]) / w * 0.5) * H; this.o[2] = w; return true; }
+
+  /** 短时间内打中同一人的伤害合并成一个数字 */
+  damage(ev, t) {
+    this.dealt.set(ev.victim, t);
+    let n = this.nums.find((q) => q.id === ev.victim && t - q.t < 0.32 && !q.ko);
+    if (!n) { n = this.nums.reduce((a, b) => (b.t < a.t ? b : a)); n.id = ev.victim; n.v = 0; n.head = false; n.dx = (Math.random() - 0.5) * 26; }
+    n.v += ev.dmg; n.head = n.head || ev.head; n.ko = ev.ko; n.t = t; n.x = ev.x; n.y = ev.y + 0.35; n.z = ev.z;
+    put(n.e, Math.max(1, Math.round(n.v))); cls(n.e, 'head', n.head); cls(n.e, 'ko', ev.ko);
+  }
+
+  update(t, match, me, view, W, H) {
+    const cam = view.camera, c = cam.position, list = this.list, n = list.length; this._matrix(cam);
+    // 视线检查限频：每帧最多两名敌人
+    for (let k = 0, i = 0; i < n && k < 2; i++) {
+      this.rr = (this.rr + 1) % n; const q = list[this.rr], p = match.players[this.rr]; if (!q || q.mate || !p.alive) continue; k++;
+      if (Math.hypot(p.rx - c.x, p.rz - c.z) > 62 || !this._project(p.rx, p.ry + 1, p.rz, W, H) || this.o[0] < 0 || this.o[0] > W || this.o[1] < 0 || this.o[1] > H) continue;
+      if (match.world.clear(c.x, c.y, c.z, p.rx, p.ry + 1.45, p.rz) || match.world.clear(c.x, c.y, c.z, p.rx, p.ry + 0.8, p.rz)) { q.los = t; this.seen.set(p.id, t); }
+    }
+    for (let i = 0; i < n; i++) {
+      const q = list[i]; if (!q) continue;
+      const p = match.players[i], d = Math.hypot(p.rx - c.x, p.ry - c.y, p.rz - c.z);
+      let on = p.alive && this._project(p.rx, p.ry + 2.02, p.rz, W, H) && this.o[0] > -60 && this.o[0] < W + 60 && this.o[1] > -20 && this.o[1] < H + 20;
+      if (on && !q.mate) on = t - q.los < 0.22 && (d < 26 || view.aim.enemy === p.id || t - (this.dealt.get(p.id) ?? -9) < 3);
+      if (!on) { sty(q.e, 'visibility', 'hidden'); continue; }
+      const s = clamp(1.12 - d / 90, 0.72, 1);
+      q.e.style.transform = `translate3d(${this.o[0].toFixed(1)}px,${this.o[1].toFixed(1)}px,0) translate(-50%,-100%) scale(${s.toFixed(2)})`;
+      sty(q.e, 'visibility', 'visible'); sty(q.fill, 'transform', `scaleX(${(Math.ceil(p.hp / 2) / 50).toFixed(2)})`); cls(q.e, 'far', q.mate && d > 30); cls(q.e, 'hurt', p.hp < 35);
+    }
+    for (const q of this.nums) {
+      const a = (t - q.t) / 0.85;
+      if (a >= 1 || a < 0 || !this._project(q.x, q.y, q.z, W, H)) { sty(q.e, 'visibility', 'hidden'); continue; }
+      const pop = a < 0.12 ? 1.35 - a * 2.9 : 1, y = this.o[1] - 26 * (1 - (1 - a) * (1 - a));
+      q.e.style.transform = `translate3d(${(this.o[0] + q.dx).toFixed(1)}px,${y.toFixed(1)}px,0) translate(-50%,-100%) scale(${pop.toFixed(2)})`; q.e.style.opacity = a > 0.6 ? ((1 - a) / 0.4).toFixed(2) : '1'; sty(q.e, 'visibility', 'visible');
+    }
+  }
+}

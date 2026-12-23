@@ -103,7 +103,7 @@ async function boot() {
 
   function pause() { if (game.state !== 'match' || game.paused || game.match.state === 'over') return; game.paused = true; input.enable(false); ui.show('pause'); audio.pause(true); }
   function resume() { if (!game.paused) return; game.paused = false; ui.show('hud'); input.enable(true); input.lock(); audio.pause(false); }
-  function setState(s) { game.state = s; game.paused = false; view.screen = s; }
+  function setState(s) { game.state = s; game.paused = false; view.screen = s; game.hurt = 0; if (s !== 'match') stage.setHurt?.(0); }
 
   let last = performance.now();
   const freeze = Q.has('freeze');
@@ -160,11 +160,14 @@ async function boot() {
       if (e.type === 'hit' && e.victim === 0) rig.addShake(clamp(e.dmg / 60, 0.12, 0.7));
       if (e.type === 'explode') rig.addShake(0.75 * (1 - clamp(Math.hypot(e.x - me.x, e.z - me.z) / 22, 0, 1)));
       if (e.type === 'land' && e.p === 0) rig.addShake(clamp((e.v - 4) / 30, 0, 0.3));
-      town.onEvent(e, m); characters.onEvent(e, m, view); fx.onEvent(e, m, view); ui.onEvent(e, m, view); audio.onEvent(e, m, view);
+      if (e.type === 'hit' && e.victim === 0) game.hurt = 0.35;
+      stage.onEvent?.(e, m); town.onEvent(e, m); characters.onEvent(e, m, view); fx.onEvent(e, m, view); ui.onEvent(e, m, view); audio.onEvent(e, m, view);
       if (e.type === 'overtime') audio.music('overtime');
     }
     if (me.alive) rig.update(dt, m, me, act.aim); else rig.death(dt, me.rx, me.ry, me.rz, me.killer > 0 ? m.players[me.killer] : null);
     view.camDist = rig.dist; view.ads = rig.ads; Object.assign(view.aim, rig.aim);
+    game.hurt = Math.max(0, (game.hurt || 0) - dt * 0.9);
+    stage.setHurt?.(me.alive ? Math.min(1, Math.max(0, 1 - me.hp / 45) * 0.8 + game.hurt) : 1);
     if (m.state === 'over' && !game.paused) { game.overT += dt; if (game.overT > 3.2 && !Q.has('stay')) toResults(); }
   }
 

@@ -1,10 +1,110 @@
-// 菜单、HUD、小地图、结算。【临时占位，由“界面”负责人重写】
+// 界面总控：载入页、大厅、HUD、暂停、结算之间的切换；对话框焦点；手柄操作菜单。
+import { h, setKeys, show } from './dom.js';
+import { installPaper } from './paper.js';
+import { buildLoading, buildMenu, buildHelp, buildSettings, buildPause, buildResults } from './menu.js';
+import { Hud } from './hud.js';
+import { LAYOUT } from '../map/layout.js';
+
+const FOCUS = 'button:not([disabled]),input:not([disabled]),select,[href]';
+
 export class UI {
-  constructor(root, settings, hooks) { this.root = root; this.settings = settings; this.hooks = hooks; this.el = document.createElement('div'); this.el.style.cssText = 'position:fixed;left:12px;top:12px;color:#fff;font:16px sans-serif;white-space:pre'; root.append(this.el); this.btn = document.createElement('button'); this.btn.textContent = '开始'; this.btn.style.cssText = 'position:fixed;left:50%;bottom:20%;font-size:24px'; this.btn.onclick = () => hooks.start({ mode: settings.mode, difficulty: settings.difficulty }); root.append(this.btn); }
-  progress(v, text) { this.el.textContent = `${text} ${Math.round(v * 100)}%`; }
-  show(screen, data) { this.screen = screen; this.btn.hidden = screen === 'hud' || screen === 'loading'; this.btn.textContent = screen === 'pause' ? '继续' : '开始'; this.btn.onclick = () => (screen === 'pause' ? this.hooks.resume() : this.hooks.start({ mode: this.settings.mode, difficulty: this.settings.difficulty })); }
-  bindMatch(match, layout) {}
-  setInputMode(mode) {}
-  onEvent(ev, match, view) {}
-  update(dt, view, match) { if (match && view.me) { const p = view.me; this.el.textContent = `体温 ${p.hp | 0}  雪量 ${p.snow | 0}  等级 ${p.tier}  弹药 ${p.mag[p.slot]}\n${Math.ceil(match.timeLeft)}s  ${match.teamScore}`; } }
+  /** hooks: start({mode,difficulty}) resume() quit() rematch() skin(id) settings() sound(name) */
+  constructor(root, settings, hooks) {
+    this.root = root; this.settings = settings; this.hooks = hooks; this.screen = ''; this.stack = []; settings.leftFire ??= true;
+    installPaper(); document.getElementById('boot')?.remove(); root.classList.add('ui');
+    this.loading = buildLoading(); this.hud = new Hud(this); this.menu = buildMenu(this); this.pauseBox = buildPause(this);
+    this.layers = h('div', { class: 'overlays' });
+    root.append(this.loading.el, this.menu.el, this.hud.el, this.layers); show(this.menu.el, false); show(this.hud.el, false);
+    this.setInputMode('kbm');
+    addEventListener('resize', () => this._resize()); addEventListener('orientationchange', () => setTimeout(() => this._resize(), 260));
+    addEventListener('keydown', (e) => this._key(e)); addEventListener('pointerdown', () => root.classList.remove('padnav', 'keynav'), true);
+    document.addEventListener('pointerlockerror', () => { this.lockFails = (this.lockFails || 0) + 1; if (this.lockFails > 2) this.noLockHint = true; });
+    this.view0 = ''; this.shift = { x: 0, y: 0, z: 1 };
+  }
+  sound(n) { this.hooks.sound(n); }
+  save() { clearTimeout(this._sv); this._sv = setTimeout(() => this.hooks.settings(), 200); }
+  /** 设置改动立即生效；拖动音量时合并 */
+  apply() { clearTimeout(this._ap); this._ap = 0; this.hooks.settings(); }
+  applySoon() { if (!this._ap) this._ap = setTimeout(() => this.apply(), 120); }
+
+  progress(v, text) { this.loading.set(v, text); }
+
+  /** 'loading' | 'menu' | 'hud' | 'pause' | 'results' */
+  show(screen, data) {
+    const was = this.screen; this.screen = screen; this.root.dataset.screen = screen; this.closeAll();
+    if (screen !== 'loading' && was === 'loading') { const e = this.loading.el; e.classList.add('gone'); setTimeout(() => e.remove(), 700); }
+    show(this.menu.el, screen === 'menu'); show(this.hud.el, screen === 'hud' || screen === 'pause');
+    if (this.results) { this.results.el.remove(); this.results = null; }
+    if (screen === 'results') { this.results = buildResults(this, data); this.root.insertBefore(this.results.el, this.layers); this._focus(this.results.focus); }
+    if (screen === 'pause') { this.pauseBox.reset(); this._push('pause', this.pauseBox.el); this.sound('open'); }
+    if (screen === 'menu') { this.menu.sync(); this._focus(this.menu.start); }
+    if (screen === 'hud') { document.activeElement?.blur?.(); this.hud.resize(); }
+    this.view0 = '';
+  }
+
+  // ---------- 对话框 ----------
+  open(name) { const el = name === 'help' ? buildHelp(this) : buildSettings(this); this.sound('open'); this._push(name, el); }
+  close(name) { const i = this.stack.findIndex((s) => s.name === name); if (i < 0) return; const s = this.stack.splice(i, 1)[0]; s.el.remove(); this.sound('close'); this._inert(); this._focus(s.back); }
+  closeAll() { for (const s of this.stack) s.el.remove(); this.stack = []; this._inert(); }
+  _push(name, el) { if (this.stack.some((s) => s.name === name)) return; this.stack.push({ name, el, back: document.activeElement }); this.layers.append(el); this._inert(); this._focus(el.querySelector('.btn') || el.querySelector('.x')); }
+  _inert() { const top = this.stack.length; for (const e of [this.menu.el, this.hud.el, this.results?.el]) if (e) e.inert = top > 0; this.stack.forEach((s, i) => { s.el.inert = i < top - 1; }); }
+  _focus(e) { if (e && e.isConnected && this.mode !== 'touch') e.focus({ preventScroll: true }); }
+
+  _key(e) {
+    if (e.code === 'Tab' || e.code.startsWith('Arrow') || e.code === 'Enter' || e.code === 'Space') this.root.classList.add('keynav');
+    if (this.screen === 'hud' || this.screen === 'loading') return;
+    this.root.classList.remove('padnav');
+    if (e.code === 'Escape' && !e.repeat) this.back(e);
+    // 对话框内循环 Tab
+    if (e.code === 'Tab' && this.stack.length) { const l = this._focusables(), i = l.indexOf(document.activeElement); if (l.length && ((e.shiftKey && i <= 0) || (!e.shiftKey && i === l.length - 1))) { e.preventDefault(); l[e.shiftKey ? l.length - 1 : 0].focus(); } }
+  }
+  back(e) { const top = this.stack[this.stack.length - 1]; if (!top) return; e?.preventDefault?.(); if (top.name === 'pause') { this.sound('close'); this.hooks.resume(); } else this.close(top.name); }
+  _focusables() { const r = this.stack.length ? this.stack[this.stack.length - 1].el : this.results?.el || this.menu.el; return [...r.querySelectorAll(FOCUS)].filter((x) => x.offsetParent !== null && !(x.type === 'radio' && !x.checked)); }
+
+  /** 手柄操作菜单：方向键/左摇杆移动焦点，A 确定，B 返回 */
+  _pad() {
+    const g = navigator.getGamepads ? [...navigator.getGamepads()].find((p) => p && p.connected) : null; if (!g) { this.pb = null; return; }
+    const b = (i) => !!g.buttons[i]?.pressed, ax = g.axes[0] || 0, ay = g.axes[1] || 0;
+    const now = { u: b(12) || ay < -0.6, d: b(13) || ay > 0.6, l: b(14) || ax < -0.6, r: b(15) || ax > 0.6, a: b(0), b: b(1), s: b(9) }, p = this.pb || now; this.pb = now;
+    const hit = (k) => now[k] && !p[k]; if (!Object.keys(now).some(hit)) return;
+    this.root.classList.add('padnav', 'keynav');
+    const l = this._focusables(), cur = document.activeElement, i = l.indexOf(cur);
+    if (hit('u') || hit('d')) l[(i + (hit('d') ? 1 : -1) + l.length) % l.length]?.focus();
+    else if (hit('l') || hit('r')) {
+      const s = hit('r') ? 1 : -1;
+      if (cur?.type === 'range') { cur.value = +cur.value + s * cur.step; cur.dispatchEvent(new Event('input')); cur.dispatchEvent(new Event('change')); } else if (cur?.type === 'radio') { const rs = [...cur.closest('fieldset,[role=radiogroup]').querySelectorAll('input[type=radio]')], n = rs[(rs.indexOf(cur) + s + rs.length) % rs.length]; n.focus(); n.click(); } else l[(i + s + l.length) % l.length]?.focus();
+    } else if (hit('a')) { if (i < 0) l[0]?.focus(); else cur.click(); } else if (hit('b') || (hit('s') && this.screen === 'pause')) this.back();
+  }
+
+  // ---------- 对局 ----------
+  bindMatch(match, layout) { const c = this._cam; if (c?.view?.enabled) c.clearViewOffset(); this.view0 = ''; this.hud.bind(match, layout); }
+  setInputMode(mode) { this.mode = mode; this.root.dataset.input = mode; setKeys(this.root, mode); this.hud.stepSig = this.hud.hintSig = ''; }
+  onEvent(ev, match, view) { this.hud.onEvent(ev, match, view); }
+
+  /** 大厅与领奖台：平移（必要时缩小）画面，让主体落在面板之外的空白处；只在尺寸或界面变化时计算 */
+  _frame(view) {
+    const cam = view.camera, W = innerWidth, H = innerHeight; if (!cam || !W || !H) return; this._cam = cam;
+    const res = this.screen === 'results', sig = `${this.screen}|${W}|${H}`; if (sig === this.view0 && cam.view?.enabled) return;
+    const box = (q) => (res ? this.results.el : this.menu.el).querySelector(q)?.getBoundingClientRect();
+    const card = box(res ? '.res-sheet' : '.menu-card'); if (!card || !card.width) return; this.view0 = sig;
+    const spot = res ? LAYOUT.podium : LAYOUT.lobby, side = W > H, low = box(res ? '.honours' : '.wardrobe'), high = box(res ? '.res-title' : '.menu-logo');
+    // 空白区域
+    let x0 = 0, x1 = W, y0 = 0, y1 = H;
+    if (side) { if (card.left < W * 0.3) x0 = card.right; else x1 = card.left; if (low?.height) y1 = low.top; if (res) y0 = high.bottom; } else { y1 = card.top; y0 = high.bottom; if (low?.height) { if (low.top > card.top - low.height * 2) y1 = low.top; else y0 = low.bottom; } }
+    if (cam.view?.enabled) cam.clearViewOffset();
+    const P = cam.projectionMatrix.elements, V = cam.matrixWorldInverse.elements, gy = spot.y ?? 0;
+    const proj = (x, y, z) => { const a = V[0] * x + V[4] * y + V[8] * z + V[12], b = V[1] * x + V[5] * y + V[9] * z + V[13], c = V[2] * x + V[6] * y + V[10] * z + V[14]; return [((P[0] * a + P[8] * c) / -c * 0.5 + 0.5) * W, (0.5 - (P[5] * b + P[9] * c) / -c * 0.5) * H]; };
+    const foot = proj(spot.x, gy - 0.1, spot.z), head = proj(spot.x, gy + (res ? 2.6 : 1.95), spot.z), ppm = (foot[1] - head[1]) / (res ? 2.7 : 2.05);
+    const wide = (res ? (this.results.el.classList.contains('is-team') ? 7.6 : 4.8) : 1.6) * ppm, tall = foot[1] - head[1];
+    const k = Math.min(1.9, Math.max(1, wide / (x1 - x0 - 16), tall / (y1 - y0 - 12)));
+    const tx = (x0 + x1) / 2 + (res || !side ? 0 : (x1 - x0) * 0.07), ty = Math.min((foot[1] - H / 2) / k + H / 2, y1 - 8);
+    cam.setViewOffset(W, H, foot[0] - tx * k, foot[1] - ty * k, W * k, H * k);
+    if (!res) this.menu.el.style.setProperty('--char', `${Math.round(tx)}px`);
+  }
+
+  update(dt, view, match) {
+    if (this.screen === 'hud' && match) this.hud.update(dt, view, match);
+    else if (this.screen !== 'loading') { if (!match) this._frame(view); this._pad(); }
+  }
+  _resize() { this.view0 = ''; this.hud.resize(); }
 }
