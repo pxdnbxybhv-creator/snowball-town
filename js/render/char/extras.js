@@ -6,7 +6,7 @@ import { kidMaterial, makePalette } from './material.js';
 import { B, PAL, HEAD } from './rig.js';
 
 const CAP = 12, M4 = new THREE.Matrix4(), P = new THREE.Vector3(), Q = new THREE.Quaternion(), S = new THREE.Vector3(), E = new THREE.Euler();
-export const NAMES = [null, 'pistol', 'rifle', 'rocket', 'scythe', 'super'];
+export const NAMES = [null, 'pistol', 'rifle', 'rocket', 'scythe', 'super', 'nade'];
 
 /** 一种实例化网格 */
 class Pool {

@@ -1,5 +1,5 @@
 // 装配与主循环。各模块接口见 docs/CONTRACT.md
-import { TICK, MODES, BOT_NAMES, BOT_NAMES_EN, NIGHTMARE_WINS, nightmareOpen, XMAS } from './config.js';
+import { TICK, MODES, BOT_NAMES, BOT_NAMES_EN, NIGHTMARE_WINS, nightmareOpen, XMAS, SLOT_NADE, armOf } from './config.js';
 import { L } from './core/i18n.js';
 import { clamp, lerp, dampAngle, wrapAngle } from './core/util.js';
 import { loadSettings, saveSettings } from './core/settings.js';
@@ -33,7 +33,7 @@ const canvas = /** @type {HTMLCanvasElement} */ (document.getElementById('view')
 const view = {
   t: 0, dt: 0, alpha: 1, screen: 'loading',
   camera: /** @type {any} */ (null), me: /** @type {any} */ (null), meId: -1,
-  camDist: 3, ads: 0, aim: { x: 0, y: 0, z: 0, enemy: -1, dist: 0, blocked: false },
+  camDist: 3, ads: 0, aim: { x: 0, y: 0, z: 0, enemy: -1, dist: 0, blocked: false, sx: 0, sy: 0 }, holdAim: false, ear: /** @type {any} */ (null),
   inputMode: 'kbm', scores: false, ghost: false,
 };
 
@@ -48,7 +48,7 @@ function guard(name, fn) {
 game.faults = faults;
 
 /** 圣诞特供里各种小爆炸的震屏强度（火箭弹为 0.75） */
-const KIND_SHAKE = { splash: 0.03, star: 0.06, pop: 0.3, shatter: 0.22, firework: 0.2 };
+const KIND_SHAKE = { splash: 0.03, star: 0.06, pop: 0.3, shatter: 0.22, firework: 0.2, nade: 0.42 };
 /** 衣柜镜头对准的高度（离脚底，米） */
 const WARD_Y = { head: 1.25, face: 1.2, neck: 1.05, mood: 1.2, body: 0.9, back: 0.95, feet: 0.6 };
 
@@ -65,7 +65,7 @@ async function boot() {
     wardrobe: (slot) => { game.ward = slot; if (slot && game.ghoul) { game.ghoul = false; characters.showLobby(settings.skin, LAYOUT.lobby, settings.look); } characters.turnTo?.(slot === 'back' ? Math.PI * 0.86 : 0); },
     spin: (d) => characters.spin?.(d),
     side: (ghoul) => { saveSettings(settings); if (game.state === 'lobby' && game.ghoul !== ghoul) { game.ghoul = ghoul; characters.showLobby(settings.skin, LAYOUT.lobby, settings.look, ghoul); } },
-    settings: () => { saveSettings(settings); stage.setQuality(settings.quality); stage.resize(); audio.applySettings(); },
+    settings: () => { saveSettings(settings); if (rig.want !== !!settings.highView) setHigh(!!settings.highView, game.match && view.me?.alive ? view.me : null); stage.setQuality(settings.quality); stage.resize(); audio.applySettings(); },
     sound: (n) => audio.ui(n),
     pause: () => pause(),
   });
@@ -80,7 +80,7 @@ async function boot() {
   const fx = new Fx(stage, world); await fx.load(prog('fx')); await nextFrame();
   Nav.for(world);   // 预建导航网格，按 world 缓存，开局不再卡顿
   const audio = new GameAudio(settings);
-  const input = new Input(canvas, settings);
+  const input = new Input(canvas, settings); input.slots = (p) => [0, 1, 2, 3, SLOT_NADE].filter((i) => game.match?.hasSlot(p, i));
   const rig = new CameraRig(stage.camera, world, settings);
   Object.assign(game, { world, ui, stage, town, characters, fx, audio, input, rig, layout: LAYOUT, startMatch, toLobby, resume, pause });
 
@@ -109,7 +109,7 @@ async function boot() {
     progress.begin(match, !game.auto); game.emoteAt = -9; game.ward = null; closePick(); game.side0 = side;
     view.me = match.players[0]; view.meId = 0; game.acc = 0; game.overT = 0;
     for (const p of match.players) { p.rx = p.x; p.ry = p.y; p.rz = p.z; p.ryaw = p.yaw; }
-    fx.reset(); characters.setMatch(match); ui.bindMatch(match, LAYOUT); rig.reset(view.me);
+    fx.reset(); characters.setMatch(match); ui.bindMatch(match, LAYOUT); rig.want = !!settings.highView; rig.reset(view.me); dropHold();
     setState('match'); ui.show('hud'); input.enable(true); input.lock(); guard('audio.music', () => audio.music('match'));
     for (let s = num('skip', 0); s > 0; s -= TICK) { game.bots.update(TICK); match.step(TICK); if (s > 0.6) match.drain(); }
   }
@@ -143,7 +143,7 @@ async function boot() {
     guard('characters.ev', () => characters.onEvent(e, game.match, view)); guard('ui.ev', () => ui.onEvent(e, game.match, view)); guard('audio.ev', () => audio.onEvent(e, game.match, view));
   }
 
-  function pause() { if (game.state !== 'match' || game.paused || game.match.state === 'over') return; game.paused = true; input.enable(false); ui.show('pause'); audio.pause(true); }
+  function pause() { if (game.state !== 'match' || game.paused || game.match.state === 'over') return; game.paused = true; dropHold(); input.enable(false); ui.show('pause'); audio.pause(true); }
   function resume() { if (!game.paused) return; game.paused = false; ui.show('hud'); if (!game.pick) { input.enable(true); input.lock(); } audio.pause(false); }
 
   /** 圣诞特供：真人击倒捣蛋鬼后选能力。开卡期间模拟停住，选完继续；排队的下一组隔一小会儿再弹 */
@@ -209,17 +209,32 @@ async function boot() {
     cam.updateMatrixWorld(); view.camDist = 9; view.ads = 0;
   }
 
+  /** 高位视角的开关（按键、触屏按钮、设置共用），记在设置里 */
+  function setHigh(on, me) { settings.highView = on; saveSettings(settings); if (me) rig.setHigh(on, me); else rig.want = rig.high = on; }
+
+  /** 火箭筒和榴弹炮：按住只瞄准，松开才发射。按住时换枪、装填或收雪算取消；冷却没好时松手，最多等 0.6 秒补发 */
+  function holdFire(dt, act, me) {
+    const G = game, on = settings.holdFire && !!armOf(me.slot).hold; if (!act.fire) G.holdOff = false;
+    if (G.holdSlot >= 0 && (!on || G.holdSlot !== me.slot || act.reload || act.collect)) { dropHold(); G.holdOff = act.fire; }
+    if (!on) { G.shotT = 0; return act.fire && !G.holdOff; }
+    if ((act.fire || act.fireTap) && !G.holdOff) { G.holdSlot = me.slot; G.shotT = 0; }
+    if (!act.fire && G.holdSlot >= 0) { G.holdSlot = -1; G.shotT = 0.6; }
+    view.holdAim = G.holdSlot >= 0; G.shotT = Math.max(0, G.shotT - dt); return G.shotT > 0;
+  }
+  function dropHold() { game.holdSlot = -1; game.holdOff = false; game.shotT = 0; view.holdAim = false; }
+
   function matchFrame(dt, m) {
-    const me = view.me, act = input.poll(dt, me), lk = input.takeLook(); view.scores = input.scores;
+    const me = view.me, act = input.poll(dt, me), lk = input.takeLook(); view.scores = input.scores; if (!me.alive || !input.enabled) dropHold();
     if (!game.auto) {
       if (me.alive) {
         rig.look(lk.x, lk.y, dt, m, me, input.mode, Math.abs(act.mx) + Math.abs(act.mz) > 0.1);
-        const c = me.cmd, A = rig.aim; c.mx = act.mx; c.mz = act.mz; c.yaw = rig.yaw; c.pitch = rig.pitch; c.ax = A.x; c.ay = A.y; c.az = A.z;
+        const c = me.cmd, A = rig.aim; c.mx = act.mx; c.mz = act.mz; c.yaw = rig.yaw; c.pitch = rig.facing; c.ax = A.x; c.ay = A.y; c.az = A.z;
         if (act.emote && view.t - game.emoteAt > 1.6) { game.emoteAt = view.t; emote(me); }
+        if (act.view) setHigh(!rig.want, me);
         if (m.x && me.team === 1) { act.aim = false; input.aimToggle = false; c.aim = c.aim || act.aimHold; }   // 捣蛋鬼：瞄准键是飞扑
         // 镰刀有冷却：点得早或点得短也算数，缓冲 0.22 秒
         game.fireBuf = act.fireTap ? 0.22 : Math.max(0, (game.fireBuf || 0) - dt); const chop = m.x && me.team === 1 && game.fireBuf > 0;
-        c.fire = act.fire || chop; c.jump = act.jump; const cast = m.x && me.team === 1 && (game.ultTap = game.ultTap || act.colTap); c.collect = act.collect || !!cast;   // 捣蛋鬼：收雪键放大招，点一下锁存到模拟步
+        c.fire = holdFire(dt, act, me) || chop; c.jump = act.jump; const cast = m.x && me.team === 1 && (game.ultTap = game.ultTap || act.colTap); c.collect = act.collect || !!cast;   // 捣蛋鬼：收雪键放大招，点一下锁存到模拟步
         c.reload = act.reload; c.upgrade = act.upgrade; if (act.slot >= 0) c.slot = act.slot;
       }
     } else if (me.alive) { rig.yaw = dampAngle(rig.yaw, me.yaw, 8, dt); rig.pitch = lerp(rig.pitch, me.pitch - 0.05, 0.1); }
@@ -237,7 +252,7 @@ async function boot() {
     const evs = m.drain();
     for (const e of evs) {
       if (e.type === 'spawn' && e.p === 0) { rig.reset(me); me.ryaw = me.yaw; }
-      if ((e.type === 'shoot' || e.type === 'throw') && e.p === 0) rig.recoil(e.slot);
+      if ((e.type === 'shoot' || e.type === 'throw') && e.p === 0) { rig.recoil(e.slot); if (armOf(e.slot).hold) { game.shotT = 0; me.cmd.fire = false; } }
       if (e.type === 'hit' && e.victim === 0) rig.addShake(clamp(e.dmg / 60, 0.12, 0.7));
       if (e.type === 'explode') rig.addShake((e.kind ? KIND_SHAKE[e.kind] ?? 0.2 : 0.75) * (1 - clamp(Math.hypot(e.x - me.x, e.z - me.z) / 22, 0, 1)));
       if (e.type === 'land' && e.p === 0) rig.addShake(clamp((e.v - 4) / 30, 0, 0.3));
@@ -250,7 +265,7 @@ async function boot() {
     }
     if (dt > 0) { const got = progress.tick(dt); if (got.length) { guard('ui.ach', () => ui.achieved?.(got)); guard('audio.ach', () => audio.ui('unlock')); } }
     if (me.alive) rig.update(dt, m, me, act.aim); else rig.death(dt, me.rx, me.ry, me.rz, me.killer > 0 ? m.players[me.killer] : null);
-    view.camDist = rig.dist; view.ads = rig.ads; Object.assign(view.aim, rig.aim);
+    view.camDist = rig.seen; view.ear = rig.hi > 0.5 && me.alive ? (game.ear || (game.ear = { x: 0, y: 0, z: 0 })) : null; if (view.ear) { view.ear.x = me.rx; view.ear.y = me.ry + 1.6; view.ear.z = me.rz; } view.ads = rig.ads; Object.assign(view.aim, rig.aim);
     game.hurt = Math.max(0, (game.hurt || 0) - dt * 0.9);
     stage.setHurt?.(me.alive ? Math.min(1, low(me, m) * 0.8 + game.hurt) : 1);
     if (m.state === 'over' && !game.paused) { game.overT += dt; if (game.overT > 3.2 && !Q.has('stay')) toResults(); }

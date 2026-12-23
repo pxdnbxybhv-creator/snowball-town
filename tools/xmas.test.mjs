@@ -1,7 +1,7 @@
 // 圣诞特供的规则断言：node --test tools/xmas.test.mjs   （不需要浏览器）
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { TICK, WEAPONS, XMAS, SLOT_SCYTHE, SLOT_SUPER, armOf } from '../js/config.js';
+import { TICK, WEAPONS, XMAS, SLOT_SCYTHE, SLOT_SUPER, SLOT_NADE, armOf } from '../js/config.js';
 import { World } from '../js/sim/world.js';
 import { Match } from '../js/sim/game.js';
 import { LAYOUT } from '../js/map/layout.js';
@@ -141,4 +141,36 @@ test('大招：真人被感染后可以选', () => {
   const me = m.players[0], g = m.players.find((p) => p.team === 1); assert.equal(m.x.ultOfferFor(0), null);
   for (let i = 0; i < 2; i++) { me.protectUntil = 0; m._damage(me, g, 50, 4, me.x, me.y + 1, me.z, 0, 1, false); } for (let i = 0; i < 130; i++) m.step(1 / 60);
   assert.equal(me.team, 1); assert.equal(m.x.ultOfferFor(0).length, 3);
+});
+
+// ---------- 榴弹炮（人类副武器） ----------
+const NADE = armOf(SLOT_NADE);
+/** 0 号拿榴弹炮瞄着地面 (0, z)，打出一发 */
+const nadeMatch = (z = -10) => {
+  const q = setup(), [h] = q.humans; put(h, 0, 0); h.cmd.yaw = 0; h.cmd.ax = 0; h.cmd.ay = 0; h.cmd.az = z; h.cmd.slot = SLOT_NADE; run(q.m, 0.3); h.cmd.slot = -1;
+  return { ...q, h, fire: () => { h.cmd.fire = true; q.m.step(TICK); h.cmd.fire = false; return q.m.drain(); } };
+};
+test('榴弹炮：人类开局就有，捣蛋鬼、最后一战和其他模式都拿不到', () => {
+  const { m, h, ghouls: [g] } = nadeMatch(); assert.equal(h.slot, SLOT_NADE); assert.equal(h.mag[SLOT_NADE], NADE.mag);
+  g.cmd.slot = SLOT_NADE; run(m, 0.1); assert.equal(g.slot, SLOT_SCYTHE);
+  h.snow = 200; assert.ok(m.canUpgrade(h), '拿着榴弹炮也能升级'); h.cmd.upgrade = true; run(m, 1.2); assert.equal(h.slot, 2);
+  const f = new Match({ world: new World(layout), layout, mode: 'ffa', seed: 3, rules: { countdown: 0.001 }, roster: Array.from({ length: 8 }, (_, i) => ({ name: 'P' + i, team: -1, bot: i > 0, skin: i })) }); run(f, 0.1);
+  f.players[0].cmd.slot = SLOT_NADE; run(f, 0.2); assert.equal(f.players[0].slot, 0);
+  const s = setup(), [last, ...rest] = s.humans; for (const p of rest) infect(s.m, p, s.ghouls[0]); run(s.m, 0.2); assert.equal(last.slot, SLOT_SUPER); last.cmd.slot = SLOT_NADE; run(s.m, 0.2); assert.equal(last.slot, SLOT_SUPER);
+});
+test('榴弹炮：落在准星附近，出膛 1.5 秒才爆，与预测一致；撞到人不会提前爆', () => {
+  for (const z of [-4, -10, -18, -25]) {
+    const { m, h, fire } = nadeMatch(z), pts = m.predict(h); fire(); let at = -1, ex = null;
+    for (let i = 1; i < 120 && !ex; i++) { m.step(TICK); ex = m.drain().find((e) => e.type === 'explode'); at = i * TICK; }
+    assert.ok(ex && ex.kind === 'nade'); assert.ok(Math.abs(at - 1.5) < 0.04, `引信 ${at}`); assert.ok(Math.hypot(ex.x, ex.z - z) < 2.6, `落点差 ${Math.hypot(ex.x, ex.z - z)}`);
+    assert.ok(Math.hypot(ex.x - pts.at(-3), ex.z - pts.at(-1)) < 0.25, '预测爆点');
+  }
+  const { m, ghouls: [g], fire } = nadeMatch(-12); put(g, 0, -5); g.hp = g.xs.hpMax = 99; fire(); const ev = []; for (let i = 0; i < 60; i++) { put(g, 0, -5); m.step(TICK); ev.push(...m.drain()); }
+  assert.ok(ev.some((e) => e.type === 'bounce' && e.mat === 'player')); assert.ok(!ev.some((e) => e.type === 'explode')); assert.equal(g.hp, 99);
+});
+test('榴弹炮：把一群捣蛋鬼推开并炸断飞扑，满血的炸不死，也不伤自己和队友', () => {
+  const { m, h, humans: [, ally], ghouls: [a, b], fire } = nadeMatch(-6); put(a, 1, -7); put(b, -1, -7); put(ally, 0, -4.5); const hp = a.hp; fire();
+  for (let i = 0; i < 100 && a.hp === hp; i++) { put(a, 1, -7); put(b, -1, -7); put(ally, 0, -4.5); a.xs.pounceUntil = m.time + 1; a.xs.pdx = a.xs.pdz = 0; m.step(TICK); }
+  assert.ok(a.hp > 0 && b.hp > 0 && a.hp < hp); assert.ok(hp - a.hp <= NADE.splash); assert.equal(a.xs.pounceUntil, 0); assert.equal(ally.xs.hearts, 2); assert.equal(h.xs.hearts, 2);
+  const d0 = Math.hypot(a.x, a.z + 6); run(m, 0.8); assert.ok(Math.hypot(a.x, a.z + 6) > d0 + 2, `推开 ${Math.hypot(a.x, a.z + 6) - d0}`);
 });

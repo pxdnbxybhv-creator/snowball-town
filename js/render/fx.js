@@ -105,7 +105,7 @@ export class Fx {
   _track(q, match, view) {
     let k = this.tracks.get(q.id); if (k) return k;
     k = this.free.pop() || { ox: 0, oy: 0, oz: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, seen: 0, acc: 0, owner: 0, slot: 0, age: 0, ph: 0, g: 0, ice: 0 };
-    k.ox = k.oy = k.oz = 0; k.acc = 0; k.ice = 0; k.owner = q.owner; k.slot = q.slot; k.ph = rnd() * TAU; k.x = q.px; k.y = q.py; k.z = q.pz; k.g = q.g;
+    k.ox = k.oy = k.oz = 0; k.acc = 0; k.ice = 0; k.cut = -9; k.roll = 0; k.ring = false; k.owner = q.owner; k.slot = q.slot; k.ph = rnd() * TAU; k.x = q.px; k.y = q.py; k.z = q.pz; k.g = q.g;
     const m = view.muzzle?.(q.owner, V), p = match.players[q.owner];
     if (m && Math.hypot(V.x - q.px, V.y - q.py, V.z - q.pz) < 2.2 && p.alive) { k.ox = V.x - q.px; k.oy = V.y - q.py; k.oz = V.z - q.pz; k.x = V.x; k.y = V.y; k.z = V.z; }
     this.tracks.set(q.id, k); return k;
@@ -133,6 +133,12 @@ export class Fx {
       const g = this.world.heightAt(x, z); if (y - g < 2.2) this.waves.add(2, x, g, z, 0.3, 2.2, 0, 0.4, 0.95, 0.98, 1, 0.45, 0, 0.9);
       return;
     }
+    if (e.slot === 6) {   // 榴弹炮：闷响，一大团白气
+      this.stage.flash(x, y, z, '#ffe2b0', mine ? 8 : 12, 6, 0.1); this._spark(x, y, z, dx, dy, dz, 0.7, 0.08, [2.4, 1.9, 1.1], 0.85, F.glow);
+      for (let i = this._n(mine ? 5 : 8, x, y, z); i > 0; i--) { const sp = R(1.5, 5); this._puff(x + dx * 0.15, y, z + dz * 0.15, dx * sp + S(1.1), dy * sp + R(-0.2, 0.7), dz * sp + S(1.1), 0.14, R(0.4, 0.75), R(0.3, 0.55), mine ? 0.42 : al); }
+      for (let i = this._n(4, x, y, z); i > 0; i--) this._spray(x, y, z, dx * R(4, 9) + S(1.6), dy * 7 + S(1.6), dz * R(4, 9) + S(1.6), 0.1, R(0.35, 0.6), 0.32, 0.85, -999);
+      return;
+    }
     const big = e.slot === 1 ? 1 : 0.8;
     if (e.slot === 1 || rnd() < 0.55) this.stage.flash(x, y, z, '#cfe4ff', (mine ? 6 : 9) * big, 5, 0.07);
     this._spark(x + dx * 0.06, y + dy * 0.06, z + dz * 0.06, 0, 0, 0, 0.42 * big, 0.055, [1.7, 2.1, 2.8], 0.85, F.star);
@@ -142,6 +148,11 @@ export class Fx {
     if (e.slot === 1 || rnd() < 0.6 * this.k) { const fl = m.players[e.p].ry ?? y - 1.2, sp = R(1.2, 2.1); this._chunk(x - dx * 0.42, y + 0.05, z - dz * 0.42, rx * sp - dx * 0.4, R(1.6, 2.6), rz * sp - dz * 0.4, R(0.016, 0.024), fl, 1.2); }
   }
 
+  /** 榴弹弹起：溅一小片雪；拖尾从这里重新算 */
+  on_bounce(e) {
+    const k = this.tracks.get(e.id), s = clamp(e.v / 9, 0.3, 1); if (k) k.cut = this.t; const fl = e.mat === 'player' ? -999 : this.world.heightAt(e.x, e.z);
+    this._burst(e.x, e.y - 0.08, e.z, 0, 1, 0, { puffs: 3 * s, sprays: 4 * s, chunks: 3 * s, speed: 2.4 * s, wide: 1.1, k: 0.8 * s }); if (fl > -900 && !this._ground()) this.decals.add(e.x, fl, e.z, 0, 1, 0, rnd() * TAU, 0.5 * s, 0.5 * s, F.crater, 7, 0.8, 0.86, 0.95, 0.7, 0, 0.9, 0.9);
+  }
   on_impact(e, match, view) {
     const k = this.tracks.get(e.id); if (k) { this._ghost(k, e, match, view); this.tracks.delete(e.id); this.free.push(k); } else this._instant(e, match, view);
     if (e.slot === 3) return; // 交给 explode
@@ -323,14 +334,15 @@ export class Fx {
   _shots(dt, view, match) {
     const a = view.alpha, sh = this.shots, sp = this.sp, cam = this.stage.camera.position; this.fixedStep++;
     for (const q of match.projectiles) {
-      const k = this._track(q, match, view), w = armOf(q.slot), c = this._color(q.owner, match, view), foe = q.owner !== view.meId && (match.mode === 'ffa' || !view.me || match.players[q.owner].team !== view.me.team);
+      const k = this._track(q, match, view), w = armOf(q.slot), c = q.slot === 6 ? NADE_C : this._color(q.owner, match, view), foe = q.owner !== view.meId && (match.mode === 'ffa' || !view.me || match.players[q.owner].team !== view.me.team);
       k.seen = this.fixedStep; const age = Math.max(0, match.time - q.born - (1 - a) * TICK); k.age = age; k.vx = q.vx; k.vy = q.vy; k.vz = q.vz;
       const bt = q.slot === 0 ? 0.24 : q.slot === 3 ? 0.2 : 0.13, zz = 1 - clamp(age / bt, 0, 1), f = zz * zz;
       const bx = q.px + (q.x - q.px) * a, by = q.py + (q.y - q.py) * a, bz = q.pz + (q.z - q.pz) * a, x = bx + k.ox * f, y = by + k.oy * f, z = bz + k.oz * f;
-      const v = Math.hypot(q.vx, q.vy, q.vz) || 1, dx = q.vx / v, dy = q.vy / v, dz = q.vz / v, far = Math.hypot(x - cam.x, y - cam.y, z - cam.z);
-      const T = [0.13, 0.12, 0.1, 0.3, 0.1, 0.16][q.slot], wd = [0.12, 0.095, 0.08, 0.3, 0.1, 0.15][q.slot] * (1 + (q.charge || 0) * 0.35);
-      sh.ball(x, y, z, q.slot === 3 ? 0.25 : q.r * (q.slot ? 0.95 : 1.05), dx, dy, dz, [1.12, 1.6, 1.85, 1.12, 1, 1.3][q.slot], lerp(0.96, c[0], 0.36), lerp(0.98, c[1], 0.36), lerp(1, c[2], 0.36), age * [9, 26, 26, 13, 9, 22][q.slot] + k.ph, foe ? 0.34 : 0.2, k.ph);
-      sh.trail(bx, by, bz, q.g, q.vx, q.vy, q.vz, age, k.ox, k.oy, k.oz, bt, c[0], c[1], c[2], [0.62, 0.85, 0.85, 0.7, 0.7, 1.1][q.slot] * (foe ? 1.1 : 0.9), 0, Math.min(age, T), wd, foe ? 0.55 : 0.38);
+      const still = !!q.rest, v = still ? 1 : Math.hypot(q.vx, q.vy, q.vz) || 1, dx = still ? 1 : q.vx / v, dy = q.vy / v, dz = q.vz / v, far = Math.hypot(x - cam.x, y - cam.y, z - cam.z);
+      const T = [0.13, 0.12, 0.1, 0.3, 0.1, 0.16, still ? 0 : Math.min(0.16, this.t - (k.cut ?? -9))][q.slot], wd = [0.12, 0.095, 0.08, 0.3, 0.1, 0.15, 0.17][q.slot] * (1 + (q.charge || 0) * 0.35);
+      const N = q.slot === 6, blink = N ? blinkOf(age / w.fuse) : 0; sh.ball(x, y, z, N ? 0.185 + 0.03 * blink : q.slot === 3 ? 0.25 : q.r * (q.slot ? 0.95 : 1.05), dx, dy, dz, [1.12, 1.6, 1.85, 1.12, 1, 1.3, 1][q.slot], N ? 0.95 + 1.1 * blink : lerp(0.96, c[0], 0.36), N ? 0.1 + 0.75 * blink : lerp(0.98, c[1], 0.36), N ? 0.08 + 0.3 * blink : lerp(1, c[2], 0.36), (q.slot === 6 ? (k.roll = (k.roll || 0) + (still ? 0 : v * dt * 3)) : age * [9, 26, 26, 13, 9, 22][q.slot]) + k.ph, foe ? 0.34 : 0.2, k.ph);
+      sh.trail(bx, by, bz, q.g, q.vx, q.vy, q.vz, age, k.ox, k.oy, k.oz, bt, c[0], c[1], c[2], [0.62, 0.85, 0.85, 0.7, 0.7, 1.1, 0.8][q.slot] * (foe ? 1.1 : 0.9), 0, Math.min(age, T), wd, foe ? 0.55 : 0.38);
+      if (q.slot === 6) this._fuse(q, k, w, x, y, z, age, v, still, match, view);
       // 敌弹加一圈淡光晕，远处也能看见来向
       if (q.slot === 5) sp.put(x, y, z, 0.62, F.star, 2.4, 1.5, 0.5, 0.95, 1, age * 9);
       if (foe || q.slot === 3) sp.put(x, y, z, (q.slot === 3 ? 1.15 : 0.42) * (1 + far * 0.012), F.glow, c[0], c[1], c[2], q.slot === 3 ? 0.42 : 0.55);
@@ -339,13 +351,13 @@ export class Fx {
     }
     for (const [id, k] of this.tracks) if (k.seen !== this.fixedStep) { this.tracks.delete(id); this.free.push(k); }
     for (let i = this.ghosts.length - 1; i >= 0; i--) {
-      const g = this.ghosts[i]; g.t += dt; const L = [0.16, 0.14, 0.12, 0.4, 0.1, 0.16][g.slot], u = g.t / L; if (u >= 1) { this.ghosts.splice(i, 1); continue; }
-      const T = Math.min(g.age, [0.13, 0.12, 0.1, 0.3, 0.1, 0.16][g.slot]); if (T > 0.002) sh.trail(g.x, g.y, g.z, g.g, g.vx, g.vy, g.vz, g.age, g.ox, g.oy, g.oz, 0.15, g.c[0], g.c[1], g.c[2], 0.7 * (1 - u), 0, T * (1 - u * 0.5), [0.12, 0.095, 0.08, 0.3, 0.1, 0.15][g.slot] * (1 + u), 0.35 * (1 - u));
+      const g = this.ghosts[i]; g.t += dt; const L = [0.16, 0.14, 0.12, 0.4, 0.1, 0.16, 0.1][g.slot], u = g.t / L; if (u >= 1) { this.ghosts.splice(i, 1); continue; }
+      const T = Math.min(g.age, [0.13, 0.12, 0.1, 0.3, 0.1, 0.16, 0.1][g.slot]); if (T > 0.002) sh.trail(g.x, g.y, g.z, g.g, g.vx, g.vy, g.vz, g.age, g.ox, g.oy, g.oz, 0.15, g.c[0], g.c[1], g.c[2], 0.7 * (1 - u), 0, T * (1 - u * 0.5), [0.12, 0.095, 0.08, 0.3, 0.1, 0.15, 0.15][g.slot] * (1 + u), 0.35 * (1 - u));
     }
   }
   /** 沿途洒落的雪尘；按路程计数，与帧率无关 */
   _shed(q, k, x, y, z, dx, dy, dz, far, dt) {
-    if (dt <= 0) return; const L = Math.hypot(x - k.x, y - k.y, z - k.z), gap = [1.5, 2.6, 3.4, 0.42, 9, 1.8][q.slot] / this.k * (far > 30 ? 2 : 1); k.acc += L; let n = 0;
+    if (dt <= 0) return; const L = Math.hypot(x - k.x, y - k.y, z - k.z), gap = [1.5, 2.6, 3.4, 0.42, 9, 1.8, 0.8][q.slot] / this.k * (far > 30 ? 2 : 1); k.acc += L; let n = 0;
     while (k.acc > gap && n++ < 14) {
       k.acc -= gap; const u = clamp(1 - k.acc / Math.max(L, 1e-3), 0, 1), px = lerp(k.x, x, u), py = lerp(k.y, y, u), pz = lerp(k.z, z, u);
       if (q.slot === 3) {
@@ -383,11 +395,17 @@ export class Fx {
     }
   }
 
-  /** 徒手蓄力的抛物线与落点圈，只给本地玩家 */
+  /** 榴弹的引信：越接近爆炸闪得越快；自己的榴弹滚慢以后在地上画出爆炸范围 */
+  _fuse(q, k, w, x, y, z, age, v, still, match, view) {
+    const u = clamp(age / w.fuse, 0, 1), b = blinkOf(u); this.sp.put(x, y + 0.05, z, 0.55 + 0.75 * b * (0.4 + u), F.glow, 3.4, 0.9 + 0.5 * b, 0.3, 0.45 + 0.5 * b);
+    if (q.owner === view.meId && !q.pellet && !k.ring && (still || (age > 0.5 && v < 4.5))) { k.ring = true; const r = w.splashRadius * (match.x ? match.x.radiusMul(match.players[q.owner]) : 1), fl = this.world.heightAt(x, z); if (y - fl < 1) this._ringG(x, fl, z, r * 0.9, r, Math.max(0.15, w.fuse - age), ORANGE_, 0.85, 0.16); }
+  }
+
+  /** 抛物线与落点圈，只给本地玩家：徒手蓄力，以及按住瞄准的火箭筒和榴弹炮（圈就是爆炸范围） */
   _aim(dt, view, match) {
-    const me = view.me, on = me && me.alive && me.charging && me.slot === 0 && match.state === 'playing' && me.charge > 0.02; this.aimK = clamp(this.aimK + (on ? dt * 9 : -dt * 14), 0, 1);
+    const me = view.me, big = me && view.holdAim && me.slot > 0 ? armOf(me.slot).splashRadius : 0, on = me && me.alive && match.state === 'playing' && (big > 0 || (me.charging && me.slot === 0 && me.charge > 0.02)); this.aimK = clamp(this.aimK + (on ? dt * 9 : -dt * 14), 0, 1);
     if (!on) { this.marker.mesh.visible = false; return; }
-    const pts = match.predict(me), n = pts.length / 3, ddx = me.rx - me.x, ddy = me.ry - me.y, ddz = me.rz - me.z, ch = me.charge, k = this.aimK, cam = this.stage.camera.position;
+    const pts = match.predict(me), n = pts.length / 3, ddx = me.rx - me.x, ddy = me.ry - me.y, ddz = me.rz - me.z, ch = big ? 0.75 : me.charge, k = this.aimK, cam = this.stage.camera.position;
     let ox = 0, oy = 0, oz = 0; if (view.muzzle?.(me.id, V)) { ox = V.x - pts[0] - ddx; oy = V.y - pts[1] - ddy; oz = V.z - pts[2] - ddz; if (Math.hypot(ox, oy, oz) > 2) ox = oy = oz = 0; }
     const full = ch >= 1, G0 = 0.62, r = lerp(0.85, 2.0, ch), g = lerp(1.15, 1.25, ch), b = lerp(1.6, 0.45, ch), flow = (this.t * 1.6) % 1; let acc = (flow - 1) * G0 - 0.7, tot = 0;
     for (let i = 1; i < n; i++) {
@@ -396,9 +414,17 @@ export class Fx {
       tot += l;
     }
     const e = n * 3 - 3, x = pts[e], y = pts[e + 1], z = pts[e + 2], lx = x - pts[e - 3], ly = y - pts[e - 2], lz = z - pts[e - 1], L = Math.hypot(lx, ly, lz) || 1, h = this.world.raycast(pts[e - 3], pts[e - 2], pts[e - 1], lx / L, ly / L, lz / L, L + 0.25, SHOT), M = this.marker;
+    if (big) { this._blast(match, me, h, x, y, z, big, k, view); return; }
     if (!h) { M.mesh.visible = false; return; }
     const dc = Math.hypot(x - cam.x, y - cam.y, z - cam.z), foe = view.aim.enemy >= 0; M.mesh.visible = true; M.u.uPos.value.set(x, y, z); M.u.uNor.value.set(h.nx, h.ny, h.nz);
     M.u.uK.value.set(this.t * 2, Math.max(0.3, dc * 0.021) * lerp(1.25, 1, ch), k * 0.9, 0); if (foe) M.u.uCol.value.set(1.9, 0.5, 0.25); else M.u.uCol.value.set(r, g, b);
+  }
+
+  /** 按住瞄准时的爆炸范围圈 */
+  _blast(match, me, h, x, y, z, r, k, view) {
+    const M = this.marker, R0 = r * (match.x ? match.x.radiusMul(me) : 1), foe = view.aim.enemy >= 0; let nx = 0, ny = 1, nz = 0;
+    if (h && h.ny < 0.6) { nx = h.nx; ny = h.ny; nz = h.nz; } else { const g = this.world.raycast(x, y + 0.4, z, 0, -1, 0, 6, SHOT); if (!g) { M.mesh.visible = false; return; } y = g.y; nx = g.nx; ny = g.ny; nz = g.nz; }
+    M.mesh.visible = true; M.u.uPos.value.set(x + nx * 0.08, y + ny * 0.08, z + nz * 0.08); M.u.uNor.value.set(nx, ny, nz); M.u.uK.value.set(this.t * 1.2, ny > 0.6 ? R0 / 0.84 : 0.9, k * 0.9, ny > 0.6 ? 1 : 0); if (foe) M.u.uCol.value.set(1.9, 0.5, 0.25); else M.u.uCol.value.set(2.0, 1.25, 0.45);
   }
 
   update(dt, view, match) {
@@ -418,5 +444,5 @@ export class Fx {
     while (this.amb >= 1) { this.amb--; const gold = res && rnd() < 0.5, w = res ? 4.6 : 3, x = o.x + S(w), z = o.z + S(res ? 2.5 : 2), y = this.world.heightAt(o.x, o.z) + R(2.6, 4.4), q = this._flake(x, y, z, S(0.4), -0.5, S(0.4), R(0.05, 0.12), R(3, 4.6), gold ? GOLD : WHITE, gold ? 0.8 : 0.3); q.k = 1.2; q.g = 0.9; q.sway = 0.22; q.floor = this.world.heightAt(o.x, o.z); if (gold && rnd() < 0.5) q.f = F.star; }
   }
 }
-const SHOT = { shot: true };
+const SHOT = { shot: true }, blinkOf = (u) => 0.5 + 0.5 * Math.sin(TAU * (2.2 * u + 5.5 * u * u * u) - 1.5), NADE_C = [2.0, 1.15, 0.5], ORANGE_ = [2.2, 1.0, 0.35];
 Object.assign(Fx.prototype, xmasFx);

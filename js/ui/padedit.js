@@ -7,7 +7,7 @@ import { btn } from './menu.js';
 
 export const PAD_KEYS = {
   stick: ['摇杆', 'Move stick'], fire: ['开火', 'Fire'], fire2: ['左手开火', 'Left-hand fire'], collect: ['收集雪', 'Gather snow'], upgrade: ['升级', 'Upgrade'],
-  jump: ['跳', 'Jump'], reload: ['装填', 'Reload'], aim: ['瞄准', 'Aim'], emote: ['表情', 'Emote'], pause: ['暂停', 'Pause'],
+  jump: ['跳', 'Jump'], reload: ['装填', 'Reload'], aim: ['瞄准', 'Aim'], emote: ['表情', 'Emote'], view: ['高位视角', 'High view'], pause: ['暂停', 'Pause'],
 };
 const MIN = 0.7, MAX = 1.5, clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 export const padSide = () => (innerWidth > innerHeight ? 'land' : 'port');

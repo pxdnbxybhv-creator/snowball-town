@@ -99,7 +99,8 @@ export class GameAudio {
   /** 相机空间定位；返回复用对象或 null（听不见） */
   _space(p, ref, far) {
     const cam = this.view?.camera, q = this._q || (this._q = { g: 1, pan: 0, lp: 20000, wet: 0.1, d: 0 }); if (!cam) { q.g = 0.5; q.pan = 0; q.lp = 20000; q.wet = 0.1; q.d = 0; return q; }
-    const e = cam.matrixWorld.elements, dx = p.x - cam.position.x, dy = (p.y ?? 1) - cam.position.y, dz = p.z - cam.position.z, d = Math.hypot(dx, dy, dz); if (d > far) return null;
+    const o = this.view.ear || cam.position, e = cam.matrixWorld.elements, dx = p.x - o.x, dy = (p.y ?? 1) - o.y, dz = p.z - o.z,   // 高位视角时以角色的耳朵为准
+      d = Math.hypot(dx, dy, dz); if (d > far) return null;
     const side = d > 0.01 ? (dx * e[0] + dy * e[1] + dz * e[2]) / d : 0, back = d > 0.01 ? (dx * e[8] + dy * e[9] + dz * e[10]) / d : 0, x = Math.max(0, d - 2.5) / ref;
     q.d = d; q.g = (1 / (1 + x ** 1.35)) * (1 - smooth(far * 0.7, far, d)) * (back > 0 ? 1 - 0.12 * back : 1); q.pan = side * 0.82 * smooth(0.4, 5, d); q.lp = clamp(19000 * Math.exp(-d / 21) * (back > 0 ? 1 - 0.35 * back : 1), 750, 20000); q.wet = 0.05 + Math.min(0.34, d / 85); return q;
   }
@@ -123,9 +124,10 @@ export class GameAudio {
 
   on_throw(e) { this._heat(e, 0.05); if (this._mine(e.p)) this._play('throw', { g: 0.4 + 0.25 * e.charge, rate: 0.92 + 0.22 * e.charge, cat: 'me', pan: 0.12, wet: 0.03 }); else this._at('throw', e.x, e.y, e.z, { g: 0.5, cat: 'shot', ref: 3.5, far: 26 }); }
   on_shoot(e) {
-    this._heat(e, 0.06); const n = ['throw', 'pistol', 'rifle', 'rocket', 'throw', 'xstar'][e.slot], mine = this._mine(e.p);
-    if (mine) { this._play(n, { g: [0.5, 0.5, 0.42, 0.85, 0.5, 0.5][e.slot], cat: 'me', pan: 0.1, wet: 0.1, rate: R(0.975, 1.025) }); if (e.slot === 3) this._duck(0.6); } else this._at(n, e.x, e.y, e.z, { g: [0.5, 0.62, 0.55, 1.15, 0.5, 0.7][e.slot], cat: e.slot === 3 ? 'boom' : 'shot', ref: e.slot === 3 ? 13 : 7, far: e.slot === 3 ? 90 : 62 });
+    this._heat(e, 0.06); const n = ['throw', 'pistol', 'rifle', 'rocket', 'throw', 'xstar', 'rocket'][e.slot], nade = e.slot === 6, mine = this._mine(e.p);
+    if (mine) { this._play(n, { g: [0.5, 0.5, 0.42, 0.85, 0.5, 0.5, 0.5][e.slot], cat: 'me', pan: 0.1, wet: 0.1, rate: nade ? R(1.7, 1.8) : R(0.975, 1.025) }); if (e.slot === 3) this._duck(0.6); } else this._at(n, e.x, e.y, e.z, { g: [0.5, 0.62, 0.55, 1.15, 0.5, 0.7, 0.6][e.slot], cat: e.slot === 3 ? 'boom' : 'shot', ref: e.slot === 3 ? 13 : 7, far: e.slot === 3 ? 90 : 62 });
   }
+  on_bounce(e) { this._at(e.mat === 'player' ? 'hitBody' : 'hitSnow', e.x, e.y, e.z, { g: 0.3 + 0.35 * clamp(e.v / 9, 0, 1), cat: 'impact', ref: 5, far: 34, rate: R(0.7, 0.8) }); }
   on_impact(e) { if (e.slot === 3 || e.mat === 'player') return; const mine = this._mine(e.owner); this._heat(e, 0.03); this._at(MAT[e.mat] || 'hitSnow', e.x, e.y, e.z, { g: (mine ? 0.75 : 0.6) * ([1, 0.72, 0.6][e.slot] ?? 0.6), cat: 'impact', ref: 5, far: 42, rate: R(0.93, 1.07) * (e.slot ? 1.08 : 0.96) }); }
   on_explode(e) { if (e.kind) { this._xboom(e); return; } this._heat(e, 0.5); const v = this._at('explode', e.x, e.y, e.z, { g: 1.35, cat: 'boom', ref: 15, far: 110, rate: R(0.94, 1.05), force: true }); if (v && this._q.d < 20) this._duck(0.42 + 0.02 * this._q.d, 0.5); }
   on_hit(e, m) {
@@ -143,9 +145,9 @@ export class GameAudio {
   on_land(e, m) { const p = m.players[e.p], g = clamp(e.v / 9, 0.3, 1); if (this._mine(e.p)) this._play('land', { g: 0.5 * g, cat: 'me' }); else this._at('land', p.x, p.y, p.z, { g: 0.5 * g, cat: 'step', ref: 4.5, far: 24 }); }
   on_step(e, m) { const p = m.players[e.p], n = STEP[e.surface] || 'stepSnow'; if (this._mine(e.p)) this._play(n, { g: n === 'stepSnow' ? 0.22 : 0.26, cat: 'me', rate: R(0.9, 1.1), pan: R(-0.08, 0.08), wet: 0.02 }); else this._at(n, p.x, p.y, p.z, { g: 0.42, cat: 'step', ref: 4, far: 22, rate: R(0.88, 1.1) }); }
   on_dry(e) { if (this._mine(e.p)) this._play('dry', { g: 0.5, cat: 'me', rate: 1 }); }
-  on_switch(e) { if (this._mine(e.p)) this._play('switch', { g: 0.45, cat: 'me', rate: [1.12, 1.06, 1, 0.84][e.slot] ?? 0.9 }); }
-  on_reloadStart(e, m) { const o = { rate: [1, 1.18, 1, 0.8][e.slot] }; if (this._mine(e.p)) this._play('reload', { ...o, g: 0.48, cat: 'me' }); else { const p = m.players[e.p]; this._at('reload', p.x, p.y + 1, p.z, { ...o, g: 0.36, cat: 'misc', ref: 3.5, far: 16 }); } }
-  on_reloadEnd(e) { if (this._mine(e.p)) this._play('reloadEnd', { g: 0.5, cat: 'me', rate: [1, 1.1, 1, 0.82][e.slot] }); }
+  on_switch(e) { if (this._mine(e.p)) this._play('switch', { g: 0.45, cat: 'me', rate: [1.12, 1.06, 1, 0.84, 0.9, 0.9, 0.94][e.slot] ?? 0.9 }); }
+  on_reloadStart(e, m) { const o = { rate: [1, 1.18, 1, 0.8][e.slot] ?? 0.86 }; if (this._mine(e.p)) this._play('reload', { ...o, g: 0.48, cat: 'me' }); else { const p = m.players[e.p]; this._at('reload', p.x, p.y + 1, p.z, { ...o, g: 0.36, cat: 'misc', ref: 3.5, far: 16 }); } }
+  on_reloadEnd(e) { if (this._mine(e.p)) this._play('reloadEnd', { g: 0.5, cat: 'me', rate: [1, 1.1, 1, 0.82][e.slot] ?? 0.9 }); }
   on_collectFail(e) { if (this._mine(e.p)) this._play('need', { g: 0.42, cat: 'me', rate: 1 }); }
   on_needSnow(e) { if (this._mine(e.p)) this._play('need', { g: 0.5, cat: 'me', rate: 1 }); }
   on_upgradeStart(e, m) { const p = m.players[e.p], r = [1, 0.94, 1, 1.06][e.tier]; if (this._mine(e.p)) this._up = this._play('upStart', { g: 0.55, cat: 'me', rate: r, wet: 0.15 }); else this._at('upStart', p.x, p.y + 1, p.z, { g: 0.4, cat: 'misc', ref: 5, far: 26, rate: r }); }
@@ -167,7 +169,7 @@ export class GameAudio {
   _xp(n, id, m, g, o) { const p = m.players[id]; this._x(n, id, p, g, o); }
   _xboom(e) {
     const k = e.kind; this._heat(e, 0.12);
-    if (k === 'splash') this._at('hitSnow', e.x, e.y, e.z, { g: 0.55, cat: 'impact', ref: 5, far: 34, rate: R(0.78, 0.9) }); else if (k === 'star') this._at('xspark', e.x, e.y, e.z, { g: 0.5, cat: 'impact', ref: 6, far: 45, rate: R(0.9, 1.15) });
+    if (k === 'splash') this._at('hitSnow', e.x, e.y, e.z, { g: 0.55, cat: 'impact', ref: 5, far: 34, rate: R(0.78, 0.9) }); else if (k === 'nade') { const v = this._at('explode', e.x, e.y, e.z, { g: 1, cat: 'boom', ref: 12, far: 80, rate: R(1.08, 1.18), force: true }); if (v && this._q.d < 12) this._duck(0.6, 0.35); } else if (k === 'star') this._at('xspark', e.x, e.y, e.z, { g: 0.5, cat: 'impact', ref: 6, far: 45, rate: R(0.9, 1.15) });
     else if (k === 'firework') this._at('xfirework', e.x, e.y, e.z, { g: 0.95, cat: 'boom', ref: 11, far: 80, rate: R(0.9, 1.12) }); else this._at('explode', e.x, e.y, e.z, { g: 0.75, cat: 'boom', ref: 10, far: 70, rate: k === 'shatter' ? R(1.5, 1.7) : R(1.2, 1.35) });
   }
   on_swing(e, m) { this._xp('xswing', e.p, m, 0.6, { rate: R(0.93, 1.07) }); }
@@ -236,7 +238,7 @@ export class GameAudio {
   }
   _others(dt, match, view) {
     // 别人的收集声（只取最近一个）
-    let bp = null, bd = 13; const cam = view.camera.position; for (const p of match.players) if (p.id !== view.meId && p.alive && p.collecting) { const d = Math.hypot(p.x - cam.x, p.z - cam.z); if (d < bd) { bd = d; bp = p; } }
+    let bp = null, bd = 13; const cam = view.ear || view.camera.position; for (const p of match.players) if (p.id !== view.meId && p.alive && p.collecting) { const d = Math.hypot(p.x - cam.x, p.z - cam.z); if (d < bd) { bd = d; bp = p; } }
     const P = this._pos || (this._pos = { x: 0, y: 0, z: 0 }); if (bp) { P.x = bp.x; P.y = bp.y; P.z = bp.z; const q = this._space(P, 3.5, 14); if (q) this._loop('scoop2', 'scoop:0', q.g * 0.34, 0.92, q.pan, q.lp); } else if (this.loops.has('scoop2')) this._loop('scoop2', '', 0);
     // 火箭弹呼啸（多普勒）与贴耳飞过的雪弹
     let rk = null, rd = 45; for (const q of match.projectiles) {

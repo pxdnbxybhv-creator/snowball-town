@@ -21,7 +21,7 @@ export class Characters {
   constructor(stage, world) { this.stage = stage; this.world = world; this.group = new THREE.Group(); this.group.name = 'characters'; stage.scene.add(this.group); this.list = []; this.mode = 'none'; this.time = 0; this.geo = new Map(); this.pool = []; this.turn = 0; this.off = 0; this.stats = { near: 0 }; }
 
   async load(progress) {
-    progress?.(0.05); this.chunks = await loadModel(new URL('../../assets/char/kids.bin?v=3', import.meta.url)); progress?.(0.6);
+    progress?.(0.05); this.chunks = await loadModel(new URL('../../assets/char/kids.bin?v=4', import.meta.url)); progress?.(0.6);
     sharedTextures(); progress?.(0.85); this.fx = new Extras(this.group, this.chunks); this.glow = sharedTextures().uGlowT; this.key = sharedTextures().uKey.value;
     // 隐藏的样板，让 stage.warmup() 提前编译“蒙皮”和“KO 雪人”两种着色器变体
     const w = this._make(0, -1); this.group.remove(w.kid.root); w.kid.root.visible = false; w.mesh.visible = false; this.warm = new THREE.Group(); this.warm.visible = false; this.warm.add(w.kid.root, new THREE.Mesh(this.fx._manGeo('hat0', 1), kidMaterial({ palette: w.palette }).mat)); this.group.add(this.warm);

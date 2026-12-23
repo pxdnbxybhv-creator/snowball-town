@@ -11,7 +11,9 @@ export const ICONS = {
   pistol: wide(`<path ${c} d="M7 10h29v-2h6v11h-6v-2H24l-3 4h-4l-2 9H5l3-13-3-2z"/><circle ${c} cx="19" cy="6.5" r="5.5"/><path ${k} d="M14 11h10v1.6H14zM36 11h2v5h-2z"/>`),
   rifle: wide(`<path ${c} d="m1 14 9-3h22v1h12v-1h3v7h-3v-1H33l-2 2h-4l2 10h-6l-2-10h-4l-2 5h-4l1-5-2-1-6 4H1z"/><circle ${c} cx="23" cy="6" r="4.8"/><path ${c} d="M34 7h6v5h-6z"/><path ${k} d="M17 12.5h12v1.6H17zM35 12.4h1.6v4H35z"/>`),
   rocket: wide(`<path ${c} d="m1 6 6 3h27V7h4v14h-4v-2H22l-1 9h-5l-1-9H7l-6 3z"/><circle ${c} cx="41" cy="14" r="6.5"/><path ${c} d="M17 3h7v5h-7z"/><path ${k} d="M10 12h20v2H10zM35.4 8h1.4v12h-1.4z"/><path ${k} opacity=".4" d="M45 10c2 4 0 9-5 9 3 2 8 0 8-5 0-2-1-3-3-4z"/>`),
+  nade: wide(`<path ${c} d="M1 10h9l3 2v7l-3 1H7l-4 3H1z"/><circle ${c} cx="20" cy="14" r="9"/><path ${c} d="M28 9h11l5-3v15l-5-3H28z"/><path ${c} d="M13 21h6l-2 9h-6z"/><g fill="var(--i2)"><circle cx="20" cy="9.400" r="2.300"/><circle cx="24.200" cy="13" r="2.300"/><circle cx="22.500" cy="18" r="2.300"/><circle cx="17.400" cy="18" r="2.300"/><circle cx="15.800" cy="13" r="2.300"/></g><path ${k} d="M38.500 9h1.500v9h-1.500z"/>`),
   // —— 状态与动作（32×32）
+  view: sq(`<path ${c} d="M3 11 16 3l13 8-13 8z"/><circle ${k} cx="16" cy="11" r="4"/><path d="M16 21v5" stroke="currentColor" stroke-width="3.500"/><path ${c} d="m9.500 24 6.500 7 6.500-7z"/>`),
   ball: sq(`<circle ${c} cx="16" cy="16" r="12"/><path ${k} opacity=".35" d="M24 8c4 8-1 17-12 16 9 5 17-1 16-9 0-3-2-5-4-7z"/>`),
   pile: sq(`<path ${c} d="M2 27c0-5 3-7 6-7 0-6 5-9 9-6 5-2 9 2 8 7 3 0 5 3 5 6z"/><circle ${c} cx="23" cy="9" r="4"/><path ${k} opacity=".35" d="M8 23c3-3 6-3 9-1 3-1 5 0 7 2-6-1-10 0-16-1z"/>`),
   collect: sq(`<path ${c} d="M13.5 2h5v12h5l-7.5 8-7.5-8h5z"/><path ${c} d="M2 20c5 0 5 4 14 4s9-4 14-4l-3 10H5z"/>`),
@@ -71,7 +73,7 @@ export const ICONS = {
   mouseR: sq(`<path d="M7 12a9 9 0 0 1 18 0v8a9 9 0 0 1-18 0z" fill="none" stroke="currentColor" stroke-width="2.4"/><path ${c} d="M24 13v-2c0-4-3-7-7-7v9z"/>`),
 };
 /** 按 slot 取图标：0–3 四级武器，4 镰刀，5 圣诞星炮 */
-export const WEAPON_ICON = ['hand', 'pistol', 'rifle', 'rocket', 'scythe', 'star5'];
+export const WEAPON_ICON = ['hand', 'pistol', 'rifle', 'rocket', 'scythe', 'star5', 'nade'];
 export { sq, c as FILL, k as HOLE, ln, ln2 };
 export const TEAM_ICON = ['deer', 'snowman'];
 export const icon = (n) => ICONS[n] || '';

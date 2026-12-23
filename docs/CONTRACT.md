@@ -34,13 +34,14 @@
 输入 → AI → `match.step()`×n → 分发事件（town / characters / fx / ui / audio 的 `onEvent(ev, match, view)`）→ 相机 →
 `town.update` → `characters.update` → `fx.update` → `stage.update` → `ui.update` → `audio.update` → `stage.render`。
 `update(dt, view, match)`：`match` 为 null 表示大厅或结算画面；暂停时 `dt=0`（ui 和 audio 除外）。
-`view`：`{t,dt,alpha,screen,camera,me,meId,camDist,ads,aim:{x,y,z,enemy,dist,blocked},inputMode:'kbm'|'touch'|'pad',scores}`。
+`view`：`{t,dt,alpha,screen,camera,me,meId,camDist,ads,aim:{x,y,z,enemy,dist,blocked,sx,sy},holdAim,ear,inputMode:'kbm'|'touch'|'pad',scores}`。
 `view.camDist` 很小时（<0.9）自己的角色应淡出，避免挡镜头。
+`aim.sx/sy`：准星在屏幕上的位置（NDC）；普通视角为 0,0，高位视角（`rig.high`）时在画面上半部，准星元素要跟着平移。`holdAim`：正按住火箭筒或榴弹炮瞄准，松开才发射。`ear`：高位视角时的听音点（角色头部），其余为 null。
 
 ## 事件（match.drain()）
 `spawn{p,first}` `jump{p}` `land{p,v}` `step{p,surface}` `countdown{n}` `start` `timeWarn{left}` `overtime` `end{winner}` `lead{who}`
 `throw{p,slot:0,charge,x,y,z,dx,dy,dz}` `shoot{p,slot,x,y,z,dx,dy,dz}` `reloadStart{p,slot}` `reloadEnd{p,slot}` `dry{p}` `switch{p,slot}`
-`impact{id,owner,slot,x,y,z,nx,ny,nz,dx,dy,dz,mat,target,charge}`（mat：player/air/地表名/碰撞体材质） `explode{x,y,z,r,owner}`
+`impact{id,owner,slot,x,y,z,nx,ny,nz,dx,dy,dz,mat,target,charge}`（mat：player/air/地表名/碰撞体材质） `explode{x,y,z,r,owner,kind?}`
 `hit{victim,attacker,dmg,slot,x,y,z,dx,dz,head,ko}` `blocked{victim,attacker,x,y,z}` `shieldBreak{p}` `ko{victim,attacker,slot,head,assist,ended}` `streak{p,n}`
 `collectStart{p,pile}` `collectStop{p}` `collectFail{p,reason:'surface'|'full'}` `needSnow{p,need}` `upgradeStart{p,tier}` `upgradeCancel{p}` `upgrade{p,tier}`
 `pickup{p,id,kind:'cocoa'|'gift'|'bag',effect:'cocoa'|'bag'|'snow'|'speed'|'shield',shield,x,y,z}` `pickupSpawn{id,kind}` `pickupFull{p,id,kind}`（用不上，未消耗） `propHit{id,hp,by}` `propBreak{id,x,z,h,by}` `propRestore{id}`

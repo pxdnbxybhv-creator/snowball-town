@@ -5,6 +5,8 @@ export const DEFAULTS = {
   mode: 'ffa', difficulty: 'easy', side: 0,   // side：圣诞特供的阵营，0 人类 1 捣蛋鬼
   quality: 'auto',            // auto | high | medium | low
   sens: 1, touchSens: 1, invertY: false, aimAssist: true, shake: 1,
+  highView: false,            // 高位视角：镜头升高俯看，身后几米也看得见
+  holdFire: true,             // 火箭筒、榴弹炮：按住瞄准，松开才发射
   comboPick: true,            // 圣诞特供：击倒后读条 XMAS.combo 秒，连续击倒重新计时，走完再一次选完能力卡
   music: 0.6, sfx: 0.9,
   seenHelp: false, seenXmas: 0,   // seenXmas：圣诞特供新手引导，1 人类已学会，2 捣蛋鬼已学会

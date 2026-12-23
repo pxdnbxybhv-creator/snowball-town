@@ -130,8 +130,8 @@ export class Marker {
         vec3 p = uPos + uNor * 0.03 + (T * position.x + B * position.y) * uK.y; gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0); }`,
       fragmentShader: `uniform vec3 uCol; uniform vec4 uK; varying vec2 vQ; ${OUT_GLSL}
         void main() { float r = length(vQ), an = atan(vQ.y, vQ.x) / 6.2831853 + uK.x * 0.12, w = fwidth(r) * 1.2;
-        float ring = 1.0 - smoothstep(0.10, 0.10 + w, abs(r - 0.84)), dash = smoothstep(0.30, 0.36, abs(fract(an * 8.0) - 0.5) + 0.12); 
-        float a = ring * dash + 1.0 - smoothstep(0.13, 0.13 + w, r) + (1.0 - smoothstep(0.0, 0.84, r)) * 0.10; float o = (1.0 - smoothstep(0.17, 0.17 + w, abs(r - 0.84))) * dash * 0.45;
+        float th = mix(0.10, 0.022, uK.w), dt = mix(0.13, 0.045, uK.w), ring = 1.0 - smoothstep(th, th + w, abs(r - 0.84)), dash = smoothstep(0.30, 0.36, abs(fract(an * mix(8.0, 26.0, uK.w)) - 0.5) + 0.12);   // uK.w：1 为细线大圈（爆炸范围）
+        float a = ring * dash + 1.0 - smoothstep(dt, dt + w, r) + (1.0 - smoothstep(0.0, 0.84, r)) * 0.10; float o = (1.0 - smoothstep(th * 1.7, th * 1.7 + w, abs(r - 0.84))) * dash * 0.45;
         a = clamp(a, 0.0, 1.0) * uK.z; o *= uK.z; float t = max(a, o * (1.0 - a)); if (t < 0.01) discard;
         fxOut(mix(vec3(0.02, 0.05, 0.13), uCol, a / max(a + o * (1.0 - a), 1e-3)), t, 0.0); }`,
     }), 22);

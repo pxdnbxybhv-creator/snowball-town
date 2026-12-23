@@ -1,5 +1,5 @@
 // 对战 HUD：体温、雪量与升级目标、武器栏、比分、播报、提示、计分板、触屏按钮。
-import { WEAPONS, SNOW, PLAYER, PICKUPS, TEAMS } from '../config.js';
+import { WEAPONS, SNOW, PLAYER, PICKUPS, TEAMS, SLOT_NADE, armOf } from '../config.js';
 import { XHud } from './xmas.js';
 import { saveSettings } from '../core/settings.js';
 import { L, nameOf } from '../core/i18n.js';
@@ -49,7 +49,7 @@ export class Hud {
     E.vitals = h('div', { class: 'vitals' }, E.buffs, E.hp, E.snow);
 
     // 武器栏
-    E.slots = WEAPONS.map((w, i) => { const am = h('span', { class: 'mag num' }), cost = h('span', { class: 'cost num' }, `${w.cost}`), e = h('button', { type: 'button', class: 'slot', 'data-act': `slot:${i}`, 'aria-label': nameOf(w), tabindex: -1 }, h('kbd', { class: 'nk' }, i + 1), ico(WEAPON_ICON[i], 'w'), am, h('span', { class: 'locked' }, ico('lock'), cost)); return { e, am }; });
+    E.slots = [0, 1, 2, 3, SLOT_NADE].map((i, n) => { const w = armOf(i); const am = h('span', { class: 'mag num' }), cost = h('span', { class: 'cost num' }, `${w.cost}`), e = h('button', { type: 'button', class: `slot ${i === SLOT_NADE ? 'extra' : ''}`, 'data-act': `slot:${i}`, 'aria-label': nameOf(w), tabindex: -1 }, h('kbd', { class: 'nk' }, n + 1), ico(WEAPON_ICON[i], 'w'), am, h('span', { class: 'locked' }, ico('lock'), cost)); return { e, am, i }; });
     E.mag = h('b', { class: 'num' }); E.magMax = h('span', { class: 'num' }); E.res = h('span', { class: 'num' }); E.resBox = h('div', { class: 'reserve' }, L('备弹', 'Spare'), E.res); E.wname = h('div', { class: 'wname' }); E.relBar = h('i');
     E.ammo = h('div', { class: 'ammo' }, E.wname, h('div', { class: 'mag-line' }, E.mag, E.magMax, E.resBox), h('div', { class: 'rel' }, E.relBar));
     E.arms = h('div', { class: 'arms' }, E.ammo, h('div', { class: 'slots', role: 'group', 'aria-label': L('武器', 'Weapons') }, E.slots.map((s) => s.e)));
@@ -67,7 +67,7 @@ export class Hud {
     // 触屏
     const tb = (act, i, label, c = '') => h('button', { type: 'button', class: `tb ${act} ${c}`, 'data-act': act, 'data-pad': c === 'left' ? 'fire2' : act, 'aria-label': label, tabindex: -1 }, ico(i));
     E.tUp = tb('upgrade', 'upgrade', L('升级', 'Upgrade')); E.tCol = tb('collect', 'collect', L('收集雪', 'Gather snow')); E.tRel = tb('reload', 'reload', L('装填', 'Reload')); E.tFire = tb('fire', 'ball', L('开火', 'Fire')); E.tAim = tb('aim', 'aim', L('瞄准', 'Aim'));
-    E.touch = h('div', { class: 'touch' }, h('div', { id: 'stick', class: 'stick', 'data-pad': 'stick', 'aria-hidden': 'true' }, h('div', { id: 'stickKnob', class: 'stick-knob' })), h('div', { class: 'pad' }, E.tFire, E.tCol, E.tUp, tb('jump', 'jump', L('跳', 'Jump')), E.tRel, E.tAim, E.tMood = tb('emote', 'smile', L('做表情', 'Emote'))), E.tFire2 = tb('fire', 'ball', L('左手开火', 'Left-hand fire'), 'left'));
+    E.touch = h('div', { class: 'touch' }, h('div', { id: 'stick', class: 'stick', 'data-pad': 'stick', 'aria-hidden': 'true' }, h('div', { id: 'stickKnob', class: 'stick-knob' })), h('div', { class: 'pad' }, E.tFire, E.tCol, E.tUp, tb('jump', 'jump', L('跳', 'Jump')), E.tRel, E.tAim, E.tMood = tb('emote', 'smile', L('做表情', 'Emote')), E.tView = tb('view', 'view', L('高位视角', 'High view'))), E.tFire2 = tb('fire', 'ball', L('左手开火', 'Left-hand fire'), 'left'));
     E.pause = h('button', { type: 'button', class: 'tb pause', 'data-act': 'pause', 'data-pad': 'pause', 'aria-label': L('暂停', 'Pause'), tabindex: -1 }, ico('pause'));
     E.turn = h('div', { class: 'turn' }, ico('rotate'), L('横过来更好玩', 'Turn sideways to play'));
 
@@ -168,6 +168,8 @@ export class Hud {
     this.reticle.update(t, me, view, playing);
     this.map.update(dt, match, me, this.plates.seen, t);
     show(E.blocked, view.aim.blocked && me.alive);
+    const A = view.aim, ox = Math.round(A.sx * this.W) / 2, oy = Math.round(-A.sy * this.H) / 2, off = ox || oy ? `translate(${ox}px, ${oy}px)` : ''; sty(this.reticle.cv, 'transform', off); sty(E.blocked, 'translate', off ? `${ox}px ${oy}px` : '');   // 高位视角的准星不在正中
+    cls(E.tView, 'lit', !!this.settings.highView);
     this.aiming = view.ads > 0.5; if (this.x.on) this.x.frame(t, me, match); else this._bars(t, me, match);
     if (E.count._v || match.state === 'countdown' || t - (this.goT ?? -9) < 1.1) this._count(t, match);
     if (this.deadOn) put(E.deadN, Math.max(1, Math.ceil(me.respawnAt - match.time)));
@@ -188,8 +190,8 @@ export class Hud {
     if (next) { sty(E.flag, 'left', `${((next.cost / SNOW.max) * 100).toFixed(2)}%`); cls(E.flag, 'flip', next.cost > SNOW.max * 0.8); seticon(E.flagIco, WEAPON_ICON[me.tier + 1]); put(E.goalA, can ? L('可以升级成', 'Ready for the') : L('再收', '')); put(E.goalN, can ? '' : Math.max(1, Math.ceil(next.cost - me.snow))); put(E.goalB, can ? nameOf(next) : L(`升级${next.name}`, `more for the ${next.en}`)); } else { put(E.goalA, L('最高级，雪留作弹药', 'Maxed out. Snow is ammo now')); put(E.goalN, ''); put(E.goalB, ''); }
     show(E.flag, !!next);
     // 武器
-    const w = WEAPONS[me.slot];
-    for (let i = 0; i < 4; i++) { const s = E.slots[i]; cls(s.e, 'own', i <= me.tier); cls(s.e, 'cur', i === Math.min(me.slot, me.tier)); cls(s.e, 'soon', i === me.tier + 1); cls(s.e, 'empty', i > 0 && i <= me.tier && me.mag[i] === 0); put(s.am, i > 0 && i <= me.tier ? me.mag[i] : ''); }
+    const w = armOf(me.slot);
+    for (const s of E.slots) { const i = s.i, own = match.hasSlot(me, i); if (i === SLOT_NADE) show(s.e, own); cls(s.e, 'own', own); cls(s.e, 'cur', i === me.slot); cls(s.e, 'soon', i === me.tier + 1); cls(s.e, 'empty', i > 0 && own && me.mag[i] === 0); put(s.am, i > 0 && own ? me.mag[i] : ''); }
     put(E.wname, nameOf(w)); put(E.mag, me.slot ? me.mag[me.slot] : L('不限', 'Unlimited')); put(E.magMax, me.slot ? `/${match.magOf(me, me.slot)}` : ''); show(E.resBox, me.slot > 0); if (me.slot) put(E.res, Math.floor(me.snow / w.snowPerRound));
     cls(E.ammo, 'hand', !me.slot); cls(E.ammo, 'dry', me.slot > 0 && me.mag[me.slot] <= match.magOf(me, me.slot) * 0.2 && !me.reloading); const rel = me.reloading > 0; cls(E.ammo, 'loading', rel); cls(E.tRel, 'busy', rel); if (rel) sty(E.relBar, 'transform', `scaleX(${Math.max(0, 1 - me.reloading / (w.reload * (match.x ? match.x.reloadMul(me) : 1))).toFixed(2)})`);
     const up = me.upgrading > 0; show(E.upping, up); if (up) sty(E.upBar, 'transform', `scaleX(${(1 - me.upgrading / SNOW.upgradeTime).toFixed(2)})`);

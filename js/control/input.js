@@ -1,7 +1,8 @@
 // 输入：键鼠 / 触屏 / 手柄 → 统一的动作状态。
 // 触屏按钮由界面放置，只要带 data-act 属性即可：
-//   fire | jump | collect | reload | upgrade | aim（切换） | pause | scores（按住） | slot:0..3
+//   fire | jump | collect | reload | upgrade | aim（切换） | view（高位视角） | pause | scores（按住） | slot:0..3、slot:6
 // 摇杆：#stick（底盘）与 #stickKnob（摇杆帽）；左半屏任意处按下时底盘移动到手指位置。
+import { SLOT_NADE } from '../config.js';
 import { clamp } from '../core/util.js';
 
 const KEYS = {
@@ -20,7 +21,7 @@ export class Input {
     this.stick = { x: 0, y: 0 };
     this.slotReq = -1; this.wheel = 0;
     this.aimToggle = false;
-    this.scores = false;
+    this.scores = false; /** 滚轮轮换的武器，由 main.js 提供 @type {(p:any)=>number[]} */ this.slots = (p) => Array.from({ length: p.tier + 1 }, (_, i) => i);
     this.pad = { mx: 0, my: 0, lx: 0, ly: 0, b: {} };
     this._tapUp = 0;
     /** @type {(why?:string)=>void} */ this.onPause = () => {};
@@ -52,7 +53,9 @@ export class Input {
       const k = KEYS[e.code];
       if (k) { e.preventDefault(); this.held.add(k); this.setMode('kbm'); if (k === 'collect' && !e.repeat) this.colTap = true; }
       if (e.code === 'KeyT' && !e.repeat) this.emoteReq = true;
+      if (e.code === 'KeyV' && !e.repeat) this.viewReq = true;
       if (/^Digit[1-4]$/.test(e.code)) this.slotReq = +e.code[5] - 1;
+      if (e.code === 'Digit5') this.slotReq = SLOT_NADE;
     });
     w.addEventListener('keyup', (e) => { const k = KEYS[e.code]; if (k) this.held.delete(k); });
     w.addEventListener('blur', () => { this.held.clear(); });
@@ -112,6 +115,7 @@ export class Input {
     else if (a.act === 'pause') this.onPause('button');
     else if (a.act === 'aim') { this.aimToggle = !this.aimToggle; this.aimTap = true; }
     else if (a.act === 'emote') this.emoteReq = true;
+    else if (a.act === 'view') this.viewReq = true;
     else if (a.act === 'fire') this.fireTap = true;
     else if (a.act === 'collect') this.colTap = true;
   }
@@ -181,7 +185,7 @@ export class Input {
     const prev = P.b, now = { fire: b(7), aim: b(6), jump: b(0), collect: b(2) || b(4), reload: b(1), upgrade: b(3), next: b(5) || b(15), prev: b(14), pause: b(9), scores: b(8) };
     if (now.next && !prev.next) this.wheel++; if (now.prev && !prev.prev) this.wheel--;
     if (now.pause && !prev.pause) this.onPause('pad');
-    if (b(12) && !prev.emote) this.emoteReq = true; now.emote = b(12);
+    if (b(12) && !prev.emote) this.emoteReq = true; now.emote = b(12); if (b(11) && !prev.view) this.viewReq = true; now.view = b(11);
     P.b = now;
   }
 
@@ -194,10 +198,10 @@ export class Input {
     let mx = this.stick.x + this.pad.mx, mz = -this.stick.y - this.pad.my;
     if (this.held.has('r')) mx += 1; if (this.held.has('l')) mx -= 1; if (this.held.has('f')) mz += 1; if (this.held.has('b')) mz -= 1;
     const l = Math.hypot(mx, mz); if (l > 1) { mx /= l; mz /= l; }
-    let slot = this.slotReq; this.slotReq = -1; const emote = !!this.emoteReq; this.emoteReq = false; const aimTap = !!this.aimTap, fireTap = !!this.fireTap, colTap = !!this.colTap; this.aimTap = this.fireTap = this.colTap = false;   // aimTap：触屏点了一下瞄准键（捣蛋鬼用来飞扑）
-    if (this.wheel && player) { const n = player.tier + 1; slot = (((player.slot + Math.sign(this.wheel)) % n) + n) % n; } this.wheel = 0;
+    let slot = this.slotReq; this.slotReq = -1; const emote = !!this.emoteReq; this.emoteReq = false; const view = !!this.viewReq; this.viewReq = false; const aimTap = !!this.aimTap, fireTap = !!this.fireTap, colTap = !!this.colTap; this.aimTap = this.fireTap = this.colTap = false;   // aimTap：触屏点了一下瞄准键（捣蛋鬼用来飞扑）
+    if (this.wheel && player) { const own = this.slots(player), n = own.length; slot = own[(((own.indexOf(player.slot) + Math.sign(this.wheel)) % n) + n) % n]; } this.wheel = 0;
     this.scores = this._is('scores');
-    return { mx, mz, fire: this._is('fire'), aim: this._is('aim') || this.aimToggle, aimHold: aimTap || this._is('aim'), fireTap, colTap, jump: this._is('jump'), collect: this._is('collect'), reload: this._is('reload'), upgrade: this._is('upgrade'), slot, emote };
+    return { mx, mz, fire: this._is('fire'), aim: this._is('aim') || this.aimToggle, aimHold: aimTap || this._is('aim'), fireTap, colTap, jump: this._is('jump'), collect: this._is('collect'), reload: this._is('reload'), upgrade: this._is('upgrade'), slot, emote, view };
   }
 
   takeLook() { const x = this.look.x, y = this.look.y; this.look.x = this.look.y = 0; return { x, y }; }

@@ -18,5 +18,5 @@ export const ULT = Object.fromEntries(ULTS.map((u) => [u.id, u]));
 /** 大招 id 在 lv 级时的实际数值 */
 export function ultStat(id, lv) {
   const u = U[id], k = Math.min(U.max, Math.max(1, lv)) - 1, r = (v) => Math.round(v * 100) / 100;
-  return { cool: Math.max(U.coolMin, u.cool - U.coolUp * k), dur: r((u.dur || 0) + (u.durUp || 0) * k), speed: r((u.speed || 0) + (u.speedUp || 0) * k), cut: r((u.cut || 0) + (u.cutUp || 0) * k), n: (u.n || 0) + (u.nUp || 0) * k, heal: r(Math.min(1, (u.heal || 0) + (u.healUp || 0) * k)) };
+  return { cool: r(Math.max(U.coolMin, u.cool - U.coolUp * k)), dur: r((u.dur || 0) + (u.durUp || 0) * k), speed: r((u.speed || 0) + (u.speedUp || 0) * k), cut: r((u.cut || 0) + (u.cutUp || 0) * k), n: (u.n || 0) + (u.nUp || 0) * k, heal: r(Math.min(1, (u.heal || 0) + (u.healUp || 0) * k)) };
 }

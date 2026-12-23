@@ -66,6 +66,12 @@ export const xmasFx = {
     if (kind === 'splash') { this._burst(x, y, z, 0, 1, 0, { puffs: 3, sprays: 3, chunks: 2, speed: r * 1.6, wide: 1.6, k: 0.7, a: 0.6 }); this._spark(x, y, z, 0, 0, 0, r * 0.7, 0.09, [2.2, 1.1, 0.6], 0.6, F.softring).s1 = r * 1.5; return; }
     if (kind === 'star') { this._spark(x, y, z, 0, 0, 0, 1.3, 0.1, GOLD, 0.8, F.star).s1 = 1.8; this._stars(x, y, z, 6, 4, GOLD, 0.16, 1.2, 0.45); this._burst(x, y, z, 0, 1, 0, { puffs: 2, sprays: 3, chunks: 2, speed: 3, wide: 1.4, k: 0.9, a: 0.55 }); if (low && rnd() < 0.5) this._ringG(x, fl, z, 0.3, r, 0.3, GOLD, 0.6, 0.35); return; }
     if (kind === 'firework') { const c = PARTY[(rnd() * PARTY.length) | 0], n = this._n(26, x, y, z); this.stage.flash(x, y, z, '#ffd7a0', 22, 8, 0.25); this._spark(x, y, z, 0, 0, 0, 2.2, 0.12, c, 0.8, F.glow); for (let i = 0; i < n; i++) { const a = rnd() * TAU, u = S(1), w = Math.sqrt(1 - u * u), sp = R(4.5, 6.5), q = this._spark(x, y, z, Math.cos(a) * w * sp, u * sp + 1, Math.sin(a) * w * sp, R(0.1, 0.18), R(0.5, 0.9), i % 5 ? c : WHITE, 1, i % 3 ? F.star : F.streak, 4, 2.2); if (!(i % 3)) q.stretch = 0.6; } return; }
+    if (kind === 'nade') {   // 榴弹：一圈往外推的雪浪，比火箭弹轻
+      this.stage.flash(x, y + 0.5, z, '#ffd9a0', 30, 9, 0.22); this._spark(x, y + 0.2, z, 0, 0, 0, r * 0.6, 0.1, [2.6, 1.8, 0.9], 0.8, F.glow);
+      if (low) { this.waves.add(0, x, fl, z, 0.4, r * 1.15, 0.9, 0.5, 0.95, 0.98, 1, 0.9, 0, 1.6); this._ringG(x, fl, z, 0.4, r * 1.1, 0.32, GOLD, 0.8, 0.4); if (!this._ground()) this.decals.add(x, fl, z, 0, 1, 0, rnd() * TAU, 1.9, 1.9, F.crater, 12, 0.72, 0.8, 0.92, 0.85, 0, 0.9, 1); }
+      for (let i = this._n(14, x, y, z); i > 0; i--) { const a = rnd() * TAU, sp = R(4, r * 2.6); this._puff(x + Math.cos(a) * 0.4, y + R(0, 0.5), z + Math.sin(a) * 0.4, Math.cos(a) * sp, R(0.3, 1.8), Math.sin(a) * sp, 0.35, R(0.8, 1.3), R(0.35, 0.6), 0.75, low ? fl : -999); }
+      this._burst(x, y, z, 0, 1, 0, { puffs: 4, sprays: 9, chunks: 9, speed: 5.5, wide: 1.5, k: 1.15 }); return;
+    }
     // pop / shatter：中等爆炸
     const ice = kind === 'shatter', c = ice ? ICE : ORANGE; this.stage.flash(x, y + 0.4, z, ice ? '#a8e4ff' : '#ff9a4a', 26, 8, 0.25); this._spark(x, y, z, 0, 0, 0, r * 0.9, 0.12, c, 0.8, F.glow);
     if (low) { this.waves.add(0, x, fl, z, 0.3, r, 0.7, 0.55, 0.95, 0.98, 1, 0.8, 0, 1.5); this._ringG(x, fl, z, 0.3, r * 1.15, 0.4, c, 0.9, 0.5); }

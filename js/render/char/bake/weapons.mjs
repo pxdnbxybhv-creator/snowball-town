@@ -138,6 +138,30 @@ function superGun(hi) {
   return [m, null];
 }
 
+/** 榴弹炮：短粗炮管 + 装着雪球的转轮，木托；右手握把，左手托前护木 */
+function nade(hi) {
+  const m = new Mesh(), Y = 0.105, nu = hi ? 22 : 11;
+  // 炮管：糖果条纹 + 金色喇叭口
+  lathe(m, [[-0.16, 0.066], [-0.24, 0.066], [-0.34, 0.066], [-0.43, 0.068]], { cy: Y, nu, pal: PAL.SNOW, mat: MAT.CANDY, spiral: [2, 6] });
+  lathe(m, round([[-0.41, 0.066], [-0.41, 0.082], [-0.45, 0.086], [-0.51, 0.104], [-0.535, 0.104], [-0.535, 0.082], [-0.47, 0.062], [-0.42, 0.0]], 0.01), { cy: Y, nu, pal: PAL.GOLD, mat: MAT.METAL });
+  torus(m, [0, Y, -0.29], 0.071, 0.01, { nu, nv: hi ? 6 : 4, pal: PAL.GOLD, mat: MAT.METAL });
+  // 转轮：前后两片圆盘夹着六颗雪球
+  lathe(m, round([[-0.165, 0.0], [-0.165, 0.118], [-0.135, 0.124], [-0.125, 0.112], [-0.125, 0.0]], 0.008), { cy: Y, nu, pal: PAL.GREEN, mat: MAT.GLOSS });
+  lathe(m, round([[0.035, 0.0], [0.035, 0.112], [0.045, 0.124], [0.075, 0.118], [0.075, 0.0]], 0.008), { cy: Y, nu, pal: PAL.GREEN, mat: MAT.GLOSS });
+  lathe(m, [[-0.13, 0.034], [0.04, 0.034]], { cy: Y, nu: hi ? 10 : 6, pal: PAL.GOLD, mat: MAT.METAL });
+  ammo(m, Array.from({ length: 6 }, (_, i) => { const a = i / 6 * TAU; return [Math.sin(a) * 0.079, Y + Math.cos(a) * 0.079, -0.045]; }), 0.045, hi, { t: (i) => (Math.floor(i / 2) + 0.5) / 3 });
+  // 机匣与枪托
+  lathe(m, round([[0.07, 0.0], [0.07, 0.07], [0.16, 0.06], [0.2, 0.042], [0.2, 0.0]], 0.012), { cy: Y - 0.012, nu, pal: PAL.RED, mat: MAT.GLOSS });
+  sweep(m, [[0, Y - 0.015, 0.17, 0.024, 0.034], [0, Y - 0.03, 0.26, 0.022, 0.034], [0, Y - 0.05, 0.36, 0.024, 0.052], [0, Y - 0.055, 0.4, 0.024, 0.056]], { nu: hi ? 14 : 8, nv: hi ? 10 : 4, pal: PAL.WOOD, mat: MAT.WOOD });
+  ball(m, [0, Y - 0.055, 0.405], [0.028, 0.062, 0.018], { n: hi ? 12 : 7, pal: PAL.RED, mat: MAT.FELT });
+  // 握把、扳机圈、前护木
+  sweep(m, [[0, 0.06, -0.002, 0.025, 0.034], [0, 0.0, 0.004, 0.025, 0.031], [0, -0.055, 0.02, 0.028, 0.034], [0, -0.075, 0.026, 0.029, 0.035]], { nu: hi ? 14 : 8, nv: hi ? 9 : 4, wave: 0.12, pal: PAL.WOOD, mat: MAT.WOOD });
+  m.surf((u, v) => { const a = -0.5 + v * 3.9, b = u * TAU, Q = 0.032, r = 0.0066; return [Math.sin(b) * r, 0.012 - Math.cos(a) * (Q + Math.cos(b) * r) * 0.8, -0.05 - Math.sin(a) * (Q + Math.cos(b) * r)]; }, { nu: 6, nv: hi ? 12 : 6, pal: PAL.GOLD, mat: MAT.METAL, out: [0, 0.012, -0.05] });
+  sweep(m, [[0, Y - 0.07, -0.19, 0.036, 0.026], [0, Y - 0.074, -0.28, 0.038, 0.028], [0, Y - 0.066, -0.37, 0.03, 0.022]], { nu: hi ? 14 : 8, nv: hi ? 7 : 3, pal: PAL.WOOD, mat: MAT.WOOD });
+  bow(m, [0, Y + 0.074, -0.225], 0.82, hi);
+  return [m, null];
+}
+
 /** 雪人炮台：约 0.9 米高（帽顶略高），胡萝卜当炮口 */
 function turret(hi) {
   const m = new Mesh(), H = 0.7;
@@ -173,7 +197,7 @@ function snowman(hi) {
 const clump = () => { const m = new Mesh(); ball(m, [0, 0, 0], 0.1, { n: 8, nv: 5, lump: 0.35, lf: 2.2, pal: PAL.SNOW, mat: MAT.SNOW, uv: [1, 0.6] }); return m; };
 
 export function buildWeapons() {
-  const o = {}; for (const [k, f] of [['pistol', pistol], ['rifle', rifle], ['rocket', rocket], ['scythe', scythe], ['super', superGun]]) { LO = false; const [a, g] = f(true); LO = true; const [b, h] = f(false); LO = false; o[k] = g ? { 0: a, 1: b, glass0: g, glass1: h } : { 0: a, 1: b }; }
+  const o = {}; for (const [k, f] of [['pistol', pistol], ['rifle', rifle], ['rocket', rocket], ['scythe', scythe], ['super', superGun], ['nade', nade]]) { LO = false; const [a, g] = f(true); LO = true; const [b, h] = f(false); LO = false; o[k] = g ? { 0: a, 1: b, glass0: g, glass1: h } : { 0: a, 1: b }; }
   o.ball = { 0: snowball(true), 1: snowball(false) }; o.snowman = { 0: snowman(true), 1: snowman(false) }; o.clump = { 0: clump() }; LO = false; const t0 = turret(true); LO = true; o.turret = { 0: t0, 1: turret(false) }; LO = false; return o;
 }
 void ss; void xform;

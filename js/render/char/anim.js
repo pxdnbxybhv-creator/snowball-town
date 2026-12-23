@@ -26,6 +26,7 @@ export const HOLD = [
   { g: [0.355, 0.065, -0.09], left: [0, -0.01, -0.235], lrot: [0, 0.15, 0.1], stance: -0.42, muz: [0, 0.165, -0.6], scale: 1.0, drop: 0.045 },
   { stance: -0.3, muz: [0, 0.95, -0.4], scale: 1.0, drop: 0.02 },      // 4 镰刀：姿势见 _scythe
   { g: [0.355, 0.06, -0.09], left: [0, -0.01, -0.235], lrot: [0, 0.15, 0.1], stance: -0.42, muz: [0, 0.165, -0.56], scale: 1.0, drop: 0.045 },   // 5 圣诞星炮
+  { g: [0.215, 0.0, -0.17], left: [0, 0.0, -0.29], lrot: [-0.2, 0.1, 0.9], stance: -0.56, muz: [0, 0.105, -0.53], scale: 1.06, drop: 0.035 },   // 6 榴弹炮
 ];
 /** 由柄方向 S（+Y）与刀尖方向 D（-Z）求朝向 */
 const bX = new V3(), bY = new V3(), bZ = new V3(), bM = new THREE.Matrix4();
@@ -35,7 +36,7 @@ const SWING = 0.62, WIND = 0.2, CUT = 0.38;      // 挥砍总长、前摇结束�
 const MOODS = { wink: { r: EYE.open, l: EYE.happy, m: MOUTH.smirk, b: 0.1 }, stars: { r: EYE.star, l: EYE.star, m: MOUTH.laugh, b: 0.16 }, tongue: { r: EYE.hurt, l: EYE.wide, m: MOUTH.tongue, b: 0.12 } };
 const CAN_BLINK = new Set([EYE.open, EYE.focus, EYE.sad, EYE.wide]), NO_SHINE = new Set([EYE.closed, EYE.happy, EYE.hurt, EYE.star]);
 const PIV = [0, 1.0, 0.02];
-const KICK = [0, 1, 0.5, 2.6, 0, 0.85];
+const KICK = [0, 1, 0.5, 2.6, 0, 0.85, 1.9];
 const bindR = new Q4().setFromAxisAngle(Z, -ARM.ang), bindL = new Q4().setFromAxisAngle(Z, ARM.ang);
 const dirR = new V3(ARM.dx, ARM.dy, 0), dirL = new V3(-ARM.dx, ARM.dy, 0), DOWN = new V3(0, -1, 0);
 const HANDLEN = 0.066 * 1.12;
@@ -278,7 +279,7 @@ export class Kid {
       const d = seg(0.02, 0.18) * (1 - seg(0.84, 1)), hit = Math.exp(-(((r - 0.62) / 0.05) ** 2)); o.g[0] = -0.05 * d; o.g[1] = (-0.09 - 0.045 * hit) * d; o.g[2] = 0.07 * d; o.r[0] = 0.22 * d; o.r[2] = 0.3 * d; const top = [0.14, 1.22, -0.33], up = [0.02, 1.34, -0.3];
       if (r < 0.28) mix3([-0.02, 1.0, -0.34], bag, seg(0.02, 0.26)); else if (r < 0.52) mix3(bag, up, seg(0.28, 0.5)); else if (r < 0.7) mix3(up, top, seg(0.52, 0.62)); else mix3(top, [0.1, 1.04, -0.36], seg(0.72, 0.92));
       qE(o.lq, lerp(1.2, 2.2, seg(0.3, 0.5)), -0.5, -0.5); o.clump = seg(0.22, 0.3) * (1 - seg(0.6, 0.68)) * 0.75;
-    } else if (slot === 2) {
+    } else if (slot === 2 || slot === 6) {
       const d = seg(0.02, 0.14) * (1 - seg(0.86, 1)), hit = Math.exp(-(((r - 0.5) / 0.04) ** 2)); o.g[0] = -0.05 * d; o.g[1] = (-0.13 + 0.03 * hit) * d; o.g[2] = 0.04 * d; o.r[0] = (0.42 + 0.1 * hit) * d; o.r[2] = -0.42 * d; const dr = [0.05, 0.93, -0.27], ap = [-0.16, 0.86, -0.3];
       if (r < 0.24) mix3([0.0, 0.98, -0.42], bag, seg(0.02, 0.22)); else if (r < 0.44) mix3(bag, ap, seg(0.24, 0.42)); else if (r < 0.6) mix3(ap, dr, seg(0.44, 0.5)); else { const a = r * 30, k = seg(0.6, 0.66) * (1 - seg(0.82, 0.9)); mix3(dr, [0.0, 0.98, -0.42], seg(0.86, 0.96)); P[1] += Math.cos(a) * 0.05 * k; P[2] += Math.sin(a) * 0.05 * k; if (k > 0.5) o.spin = 14; }
       qE(o.lq, 1.5, -0.8, -0.3); o.clump = seg(0.18, 0.26) * (1 - seg(0.48, 0.54)) * 0.95;

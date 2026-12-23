@@ -47,7 +47,7 @@ export const WEAPONS = [
     dmg: 20, splash: 79, splashMin: 18, splashRadius: 5.2, selfMul: 0.4,
     speed: 34, gravity: 2.2, radius: 0.24,
     interval: 1.05, spread: 0.002, bloom: 0, headMul: 1,
-    mag: 3, reload: 1.9, snowPerRound: 8, move: 0.9, knock: 9, range: 90, noise: 56,
+    mag: 3, reload: 1.9, snowPerRound: 8, move: 0.9, knock: 9, range: 90, noise: 56, hold: true,
   },
 ];
 
@@ -93,7 +93,7 @@ export const XTEAMS = [
   { id: 0, name: '人类', en: 'Humans', color: '#59b8ff', dark: '#1d5d93' },
   { id: 1, name: '捣蛋鬼', en: 'Tricksters', color: '#ff8a1f', dark: '#8f3d06' },
 ];
-/** WEAPONS 之外的两件：slot 4 镰刀（捣蛋鬼专用），slot 5 圣诞星炮（最后一战） */
+/** WEAPONS 之外的三件：slot 4 镰刀（捣蛋鬼专用），slot 5 圣诞星炮（最后一战），slot 6 榴弹炮（人类副武器） */
 export const XARMS = [
   {
     id: 'scythe', name: '南瓜镰刀', en: 'Pumpkin Scythe', cost: 0, melee: true,
@@ -108,10 +108,18 @@ export const XARMS = [
     interval: 0.15, spread: 0.01, bloom: 0.002, headMul: 1.2,
     mag: Infinity, reload: 0, snowPerRound: 0, move: 1, knock: 7, range: 70, noise: 40, kind: 'star',
   },
+  {
+    // 人类副武器：开局就有。落在准星指的地方，弹两下，出膛 fuse 秒后爆炸；重在推开，不重伤害
+    id: 'nade', name: '榴弹炮', en: 'Grenade Launcher', cost: 0, noSelf: true, kind: 'nade', hold: true,
+    dmg: 0, splash: 15, splashMin: 6, splashRadius: 4.4, selfMul: 0,
+    speed: 18, gravity: 16, radius: 0.15, fuse: 1.5, lob: 26, bounce: 0.36, grip: 0.76,
+    interval: 0.8, spread: 0, bloom: 0, headMul: 1,
+    mag: 3, reload: 2.1, snowPerRound: 6, move: 0.96, knock: 13, knockMin: 0.4, range: 26, noise: 40,
+  },
 ];
-/** 按 slot 查武器：0–3 为 WEAPONS，4–5 为 XARMS */
+/** 按 slot 查武器：0–3 为 WEAPONS，4–6 为 XARMS */
 export const armOf = (slot) => (slot < WEAPONS.length ? WEAPONS[slot] : XARMS[slot - WEAPONS.length]);
-export const SLOT_SCYTHE = 4, SLOT_SUPER = 5;
+export const SLOT_SCYTHE = 4, SLOT_SUPER = 5, SLOT_NADE = 6;
 
 export const XMAS = {
   hearts: 2,             // 人类初始心数：挨两下就被感染
@@ -130,10 +138,10 @@ export const XMAS = {
   hero: { speed: 1.06, gloat: 0.35, respawn: 3.5, hp: 2, stag: 0.12, lunge: { dist: 4.6, cone: 1.05, speed: 9 }, pounceAim: 0.6, hitR: 1.35 },
   // 真人捣蛋鬼的大招（三选一，对全队生效）。每倒下一次升 1 级：xxUp 是每级增量；cool 冷却，每级减 coolUp，最低 coolMin；refund 倒下时返还的冷却
   ult: {
-    max: 8, coolUp: 1, coolMin: 12, refund: 5,
-    rush: { cool: 20, dur: 4.5, durUp: 0.5, speed: 0.22, speedUp: 0.03, rate: 1.4 },   // 全队加速、出刀更快，不怕减速和冰冻
-    ghost: { cool: 20, dur: 4.5, durUp: 0.4, cut: 0.5, cutUp: 0.05, see: 6 },          // 全队减伤，see 米外的人类看不见
-    call: { cool: 18, n: 4, nUp: 1, heal: 0.7, healUp: 0.1, rush: 4, speed: 0.25, rate: 1.3 },             // 倒下的队友在身边复活，全队回血，再小跑一阵
+    max: 8, coolUp: 0.5, coolMin: 12, refund: 5,
+    rush: { cool: 16, dur: 6, durUp: 0.2, speed: 0.32, speedUp: 0.012, rate: 1.4 },   // 全队加速、出刀更快，不怕减速和冰冻
+    ghost: { cool: 16, dur: 5.4, durUp: 0.2, cut: 0.58, cutUp: 0.03, see: 6 },          // 全队减伤，see 米外的人类看不见
+    call: { cool: 15, n: 5, nUp: 1, heal: 0.85, healUp: 0.05, rush: 4, speed: 0.25, rate: 1.3 },             // 倒下的队友在身边复活，全队回血，再小跑一阵
   },
   spawnAway: 26,         // 捣蛋鬼复活点离任何人类至少这么远
   pounce: { dist: 6, time: 0.3, cool: 7, hitR: 1.05 },

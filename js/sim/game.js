@@ -1,6 +1,6 @@
 // 对战模拟：玩家、弹道、雪量经济、道具、计分。固定步长 TICK，纯 JS，可在 Node 里无界面运行。
 // 渲染/音频/界面只读 Match 的状态，并消费 drain() 返回的事件；不要反向修改模拟状态。
-import { TICK, PLAYER, WEAPONS, SNOW, PICKUPS, MODES, OVERTIME, COUNTDOWN, XMAS, armOf } from '../config.js';
+import { TICK, PLAYER, WEAPONS, SNOW, PICKUPS, MODES, OVERTIME, COUNTDOWN, XMAS, armOf, SLOT_NADE } from '../config.js';
 import { clamp, mulberry } from '../core/util.js';
 import { Xmas } from './xmas.js';
 
@@ -60,7 +60,7 @@ export class Match {
       x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, px: 0, py: 0, pz: 0, grounded: true, landed: 0,
       yaw: 0, pitch: 0, ax: 0, ay: 0, az: 0,
       alive: false, hp: PLAYER.hp, shield: 0,
-      snow: SNOW.start, tier: 0, slot: 0, mag: [0, 1, 2, 3, 4, 5].map((i) => armOf(i).mag),
+      snow: SNOW.start, tier: 0, slot: 0, mag: [0, 1, 2, 3, 4, 5, 6].map((i) => armOf(i).mag),
       cool: 0, bloom: 0, shotAt: -99, charging: false, charge: 0, reloading: 0,
       collecting: false, collectPile: -1, upgrading: 0,
       speedUntil: 0, protectUntil: 0, respawnAt: 0, hurtAt: -99, snowed: 0,
@@ -145,7 +145,7 @@ export class Match {
     if (this.x && this.x.act(p, c, dt)) return;   // 捣蛋鬼：挥砍与飞扑
 
     // 切换武器
-    if (c.slot >= 0 && c.slot !== p.slot && c.slot <= p.tier) { p.dryFrom = 0; this._switch(p, c.slot); w = armOf(p.slot); }
+    if (c.slot >= 0 && c.slot !== p.slot && this.hasSlot(p, c.slot)) { p.dryFrom = 0; this._switch(p, c.slot); w = armOf(p.slot); }
 
     // 升级
     if (c.upgrade && !p.upHeld && p.upgrading <= 0) {
@@ -219,7 +219,9 @@ export class Match {
     this.emit('switch', { p: p.id, slot });
   }
 
-  canUpgrade(p) { return p.alive && p.tier < 3 && p.snow >= WEAPONS[p.tier + 1].cost && !(this.x && (p.team !== 0 || p.slot > 3)); }
+  canUpgrade(p) { return p.alive && p.tier < 3 && p.snow >= WEAPONS[p.tier + 1].cost && !(this.x && !this.x.canUpgrade(p)); }
+  /** 手上有没有这件武器：0–3 看等级，榴弹炮只有圣诞特供的人类有 */
+  hasSlot(p, slot) { return slot <= p.tier || (slot === SLOT_NADE && !!this.x && this.x.canUpgrade(p)); }
   /** 弹匣容量（圣诞特供的卡牌会加大） */
   magOf(p, slot) { return this.x ? this.x.magOf(p, slot) : armOf(slot).mag; }
 
@@ -253,9 +255,36 @@ export class Match {
     return out;
   }
 
-  /** 徒手蓄力时的预测轨迹：返回 [x,y,z,...]，最后一点为落点 */
+  /** 榴弹的初速度：按距离定飞行时间，正好落在 (tx,ty,tz)；超出射程就落在同方向最远处 */
+  _lob(from, tx, ty, tz, w, out) {
+    let dx = tx - from.x, dy = ty - from.y, dz = tz - from.z; const d = Math.hypot(dx, dz), k = d > w.lob ? w.lob / d : 1; dx *= k; dy *= k; dz *= k;
+    const T = clamp(0.36 + (d * k) / 30, 0.42, 1.2); out.x = dx / T; out.y = dy / T + w.gravity * T * 0.5; out.z = dz / T; return out;
+  }
+
+  /** 榴弹飞一步：碰到东西就弹开，慢下来后停住。返回撞击速度（没碰到为 0） */
+  _roll(q, w, dt) {
+    if (q.rest) return 0;
+    const dx = q.vx * dt, dy = q.vy * dt - 0.5 * q.g * dt * dt, dz = q.vz * dt, l = Math.hypot(dx, dy, dz) || 1e-6; q.vy -= q.g * dt;
+    const h = this.world.raycast(q.x, q.y, q.z, dx / l, dy / l, dz / l, l + q.r, { shot: true }); let nx = 0, ny = 1, nz = 0, on = false;
+    if (h) { const k = Math.max(0, h.t - q.r) / l; q.x += dx * k; q.y += dy * k; q.z += dz * k; nx = h.nx; ny = h.ny; nz = h.nz; on = true; } else { q.x += dx; q.y += dy; q.z += dz; }
+    const g = this.world.heightAt(q.x, q.z) + q.r; if (q.y < g) { q.y = g; on = true; if (!h) { nx = nz = 0; ny = 1; } }
+    if (!on) return 0;
+    const vn = q.vx * nx + q.vy * ny + q.vz * nz; if (vn >= 0) return 0;
+    const up = -vn * w.bounce, k = ny > 0.5 ? 1 - w.grip * Math.min(1, 0.25 - vn * 0.25) : 0.8;
+    q.vx = (q.vx - vn * nx) * k; q.vy = (q.vy - vn * ny) * k; q.vz = (q.vz - vn * nz) * k;
+    if (ny > 0.5 && up < 1.1) { if (Math.hypot(q.vx, q.vz) < 0.7) { q.rest = true; q.vx = q.vy = q.vz = 0; q.g = 0; } } else { q.vx += nx * up; q.vy += ny * up; q.vz += nz * up; }
+    return -vn;
+  }
+
+  /** 预测轨迹：返回 [x,y,z,...]，最后一点为落点（榴弹为爆炸点，前 land 个点为第一次落地之前） */
   predict(p, charge = p.charge, steps = 40) {
-    const w = armOf(p.slot), m = this.muzzle(p, {}), sp = w.speedMax ? w.speed + (w.speedMax - w.speed) * charge : w.speed;
+    const w = armOf(p.slot);
+    if (w.fuse) {
+      const o = this.muzzle(p, {}), v = this._lob(o, p.ax, p.ay, p.az, w, {}), q = { x: o.x, y: o.y, z: o.z, vx: v.x, vy: v.y, vz: v.z, g: w.gravity, r: w.radius, rest: false }, pts = [q.x, q.y, q.z]; pts.land = 0;
+      for (let i = 1, n = Math.round(w.fuse / TICK); i <= n && !q.rest; i++) { const hit = this._roll(q, w, TICK); if (hit && !pts.land) pts.land = pts.length / 3; if (i % 3 === 0 || hit || i === n) pts.push(q.x, q.y, q.z); }
+      return pts;
+    }
+    const m = this.muzzle(p, {}), sp = w.speedMax ? w.speed + (w.speedMax - w.speed) * charge : w.speed;
     const v = this.solve(m, p.ax, p.ay, p.az, sp, w.gravity, {}), pts = [m.x, m.y, m.z], h = 0.05;
     for (let i = 0; i < steps; i++) {
       const dx = v.x * h, dy = v.y * h - 0.5 * w.gravity * h * h, dz = v.z * h, l = Math.hypot(dx, dy, dz);
@@ -272,7 +301,7 @@ export class Match {
     const fx = ax - m.x, fz = az - m.z, fl = Math.hypot(fx, ay - m.y, fz);
     // 准星点贴脸、落在身后或无效时，改用视线方向
     if (!(fl >= 1) || -fx * Math.sin(p.yaw) - fz * Math.cos(p.yaw) < -0.2 * fl) { ax = m.x - Math.sin(p.yaw) * 20; ay = m.y + Math.tan(p.pitch) * 20; az = m.z - Math.cos(p.yaw) * 20; }
-    const v = this.solve(m, ax, ay, az, sp, w.gravity, {});
+    const v = w.fuse ? this._lob(m, ax, ay, az, w, {}) : this.solve(m, ax, ay, az, sp, w.gravity, {});
     const sd = w.spread + p.bloom + (p.grounded ? 0 : w.spread * 1.5);
     if (sd > 0) {
       const a = this.rng() * Math.PI * 2, r = Math.sqrt(this.rng()) * sd * sp, h = Math.hypot(v.x, v.z) || 1;
@@ -294,6 +323,7 @@ export class Match {
     for (let i = list.length - 1; i >= 0; i--) {
       const q = list[i];
       q.px = q.x; q.py = q.y; q.pz = q.z;
+      if (q.slot === SLOT_NADE) { this._nade(q, i, dt); continue; }
       const dx = q.vx * dt, dy = q.vy * dt - 0.5 * q.g * dt * dt, dz = q.vz * dt, l = Math.hypot(dx, dy, dz) || 1e-6;
       q.vy -= q.g * dt;
       const ux = dx / l, uy = dy / l, uz = dz / l;
@@ -324,6 +354,17 @@ export class Match {
     }
   }
 
+  /** 榴弹：碰到敌人会撞停掉在脚边，时间到了才爆 */
+  _nade(q, i, dt) {
+    let w = armOf(q.slot); const o = this.players[q.owner], dx = q.vx * dt, dy = q.vy * dt, dz = q.vz * dt;
+    if (!q.rest && !q.bump) for (const v of this.players) if (v.alive && this.isEnemy(o, v) && segCyl(q.x, q.y, q.z, dx, dy, dz, v.x, v.y, v.z, PLAYER.radius + q.r, PLAYER.height + q.r) >= 0) { q.bump = true; q.vx *= -0.12; q.vz *= -0.12; q.vy = Math.min(q.vy, 0); this.emit('bounce', { id: q.id, x: q.x, y: q.y, z: q.z, v: 5, mat: 'player' }); break; }
+    const hit = this._roll(q, w, dt); if (hit > 2) this.emit('bounce', { id: q.id, x: q.x, y: q.y, z: q.z, v: hit, mat: 'snow' });
+    if (this.time - q.born < w.fuse - 1e-6 && q.y > -20) return;
+    this.projectiles.splice(i, 1); if (this.x) w = this.x.blast(o, w);
+    if (q.pellet) w = { ...w, splash: w.splash * 0.5, splashMin: w.splashMin * 0.5, knock: w.knock * 0.6 };
+    q.y += 0.08; if (this._explode(q, w, o, null, null, 0, 0, 0)) o.stats.hits++;
+  }
+
   _explode(q, w, o, direct, wall, ux, uy, uz) {
     this.emit('explode', { x: q.x, y: q.y, z: q.z, r: w.splashRadius, owner: q.owner, kind: w.kind });
     this._noise(q.owner, q.x, q.z, w.noise);
@@ -337,9 +378,9 @@ export class Match {
       const d = Math.max(0, Math.hypot(dx, dy, dz) - PLAYER.radius);
       if (d > R) continue;
       if (v !== direct && !this.world.clear(bx, by, bz, v.x, cy, v.z) && !this.world.clear(bx, by, bz, v.x, v.y + 1.4, v.z)) continue;
-      const f = 1 - d / R, dmg = (w.splashMin + (w.splash - w.splashMin) * f) * (v === o ? w.selfMul : 1), h = Math.hypot(dx, dz) || 1;
+      const f = 1 - d / R, dmg = (w.splashMin + (w.splash - w.splashMin) * f) * (v === o ? w.selfMul : 1), h = Math.hypot(dx, dz) || 1, kf = w.knockMin ? w.knockMin + (1 - w.knockMin) * f : f;
       if (v.id !== o.id || this.time >= v.protectUntil) { if (!this._damage(v, o, dmg, q.slot, v.x, cy, v.z, dx / h, dz / h, false, q)) continue; if (v !== o) hits++; }
-      v.vx += (dx / h) * w.knock * f; v.vz += (dz / h) * w.knock * f; v.vy += w.knock * 0.55 * f; if (f > 0.15) v.grounded = false;
+      v.vx += (dx / h) * w.knock * kf; v.vz += (dz / h) * w.knock * kf; v.vy += w.knock * 0.55 * kf; if (kf > 0.15) v.grounded = false;
     }
     for (const pr of this.props) if (!pr.broken) {
       const d = Math.hypot(pr.x - q.x, pr.z - q.z); if (d < R + 0.6) this._hitProp(pr.id, w.splash * 1.6 * (1 - d / (R + 1.2)), q.owner);

@@ -1,7 +1,7 @@
 // 圣诞特供：人类（team 0）对捣蛋鬼（team 1）的感染模式 + 肉鸽卡牌。
 // Match 在 mode === 'xmas' 时创建一个 Xmas 挂在 match.x 上，并在少数几处钩子里调用它；
 // 其余模式完全不经过这里。规则、字段与事件说明见 docs/XMAS.md。
-import { PLAYER, WEAPONS, SNOW, XMAS, armOf, SLOT_SCYTHE, SLOT_SUPER } from '../config.js';
+import { PLAYER, WEAPONS, SNOW, XMAS, armOf, SLOT_SCYTHE, SLOT_SUPER, SLOT_NADE } from '../config.js';
 import { BRANCHES, PERKS, PERK, ULT_AT, branchOf } from '../data/perks.js';
 import { ULTS, ultStat } from '../data/ults.js';
 
@@ -76,7 +76,7 @@ export class Xmas {
   dmgMul(p) { return 1 + 0.3 * lv(p, 'r_dmg') + 0.35 * lv(p, 'b_radius'); }
   rateMul(p) { return 1 + 0.25 * lv(p, 'r_rof') + (lv(p, 'r_ult') ? 0.35 : 0); }
   reloadMul(p) { return 1 / (1 + 0.25 * lv(p, 'r_mag')); }
-  magOf(p, slot) { const m = armOf(slot).mag; return slot > 0 && slot < 4 && m !== Infinity ? Math.round(m * (1 + 0.4 * lv(p, 'r_mag'))) : m; }
+  magOf(p, slot) { const m = armOf(slot).mag; return slot > 0 && m !== Infinity ? Math.round(m * (1 + 0.4 * lv(p, 'r_mag'))) : m; }
   noAmmo(p) { return lv(p, 'r_ult') > 0; }
   radiusMul(p) { return 1 + 0.25 * lv(p, 'b_radius'); }
   knockMul() { return 1; }   // 推开敌人会把人群打散，反而削弱爆炸，所以“冲击波”只加踉跄和溅射伤害
@@ -86,6 +86,9 @@ export class Xmas {
   /** 环绕雪球 i 的世界坐标 */
   orbitPos(p, i, out, n = this.orbits(p), x = p.x, y = p.y, z = p.z) { const a = p.xs.orbitA + (i / Math.max(1, n)) * Math.PI * 2; out.x = x + Math.cos(a) * ORBIT_R; out.y = y + 1.0; out.z = z + Math.sin(a) * ORBIT_R; return out; }
 
+  /** 能不能升级、能不能用榴弹炮：活着的人类，且不在最后一战 */
+  canUpgrade(p) { return p.team === HUMAN && p.slot !== SLOT_SUPER; }
+
   // ---------- 出生 ----------
   onSpawn(p, first) {
     const X = p.xs, m = this.m;
@@ -93,7 +96,7 @@ export class Xmas {
     if (p.team === GHOUL) {
       X.hpMax = this.maxHp(p); p.hp = X.hpMax; p.tier = 0; p.slot = SLOT_SCYTHE; p.snow = 0; p.shield = 0;
     } else if (first) {
-      p.tier = XMAS.startTier; p.slot = p.tier; p.snow = XMAS.startSnow; for (let i = 1; i <= p.tier; i++) p.mag[i] = this.magOf(p, i);
+      p.tier = XMAS.startTier; p.slot = p.tier; p.snow = XMAS.startSnow; for (let i = 1; i <= p.tier; i++) p.mag[i] = this.magOf(p, i); p.mag[SLOT_NADE] = this.magOf(p, SLOT_NADE);
     }
     if (first) p.protectUntil = 0; else if (p.team === GHOUL) p.protectUntil = m.time + 1.2;
   }
@@ -245,6 +248,7 @@ export class Xmas {
     if (a !== v && a.team === HUMAN) {
       a.stats.dmg += d + Math.min(0, v.hp); if (head) a.stats.heads++;
       const r = v.dmgFrom.get(a.id) || { d: 0, t: 0 }; r.d = (t - r.t > 10 ? 0 : r.d) + d; r.t = t; v.dmgFrom.set(a.id, r);
+      if (slot === SLOT_NADE) { v.xs.pounceUntil = 0; v.xs.lungeUntil = 0; }   // 榴弹能把飞扑炸断
       if (src && src.boom) v.xs.stagUntil = t + XMAS.stagger.time + 0.25;   // 被炸到也会踉跄
       if (!(src && src.pal)) { v.xs.stagUntil = t + XMAS.stagger.time + 0.2 * lv(a, 'r_dmg') + 0.3 * lv(a, 'b_knock'); this._frost(v, a); }
     }
@@ -343,7 +347,7 @@ export class Xmas {
     if (frozen && lv(a, 'f_shatter')) { m.emit('shatter', { p: v.id, x, y, z }); this._boom(a, x, y, z, 2.6, 22 * lv(a, 'f_shatter'), 'shatter'); }
     const pop = lv(a, 'b_ko');
     if (pop) { this._boom(a, x, y, z, 4, 56 + 30 * pop, 'pop'); if (lv(a, 'b_ult')) this._fireworks(a, x, y, z); }
-    const mag = lv(a, 'r_mag') && a.slot > 0 && a.slot < 4 ? a.slot : 0;   // 大弹匣：击倒时手里的弹匣自动装满
+    const mag = lv(a, 'r_mag') && a.slot > 0 && a.slot !== SLOT_SUPER ? a.slot : 0;   // 大弹匣：击倒时手里的弹匣自动装满
     if (mag) { a.mag[mag] = this.magOf(a, mag); a.reloading = 0; }
     if (lv(a, 'r_rof')) a.xs.rushUntil = Math.max(a.xs.rushUntil, m.time + 1 + 0.5 * lv(a, 'r_rof'));   // 快手：击倒后小跑一阵
     const tur = lv(a, 'p_turret') || lv(a, 'p_ult') ? (lv(a, 'p_ult') ? 2 : 1) : 0;

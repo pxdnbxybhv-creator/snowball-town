@@ -9,7 +9,9 @@ A free 3D snowball fight in a Christmas town. It runs in the browser on phones, 
 - **Pack** a snowball by hand. It is always free, and holding longer makes it hit harder.
 - **Gather** snow from the ground or from snow piles, then **upgrade**: Snow Pistol, Snow Rifle, Snow Rocket. Snow is also your ammo, so spend it wisely.
 - **Free-for-all** with 8 players or **Team Battle** 5 v 5. The other players are bots with four difficulty levels. Win three matches on Hard to unlock Nightmare.
-- **Christmas Special**: pick a side. Six humans hold out with snow guns against four pumpkin-headed tricksters with scythes. Every trickster you down lets you choose an upgrade from five branches, but they come back tougher, and two hits turn you into one of them. As a trickster you pick one of three team ultimates (Stampede, Ghost Fog, Pumpkin Call) that grows each time you go down. The last human standing gets the Star Cannon and must survive 60 seconds.
+- **Christmas Special**: pick a side. Six humans hold out with snow guns against four pumpkin-headed tricksters with scythes. Every trickster you down lets you choose an upgrade from five branches, but they come back tougher, and two hits turn you into one of them. As a trickster you pick one of three team ultimates (Stampede, Ghost Fog, Pumpkin Call) that grows each time you go down. The last human standing gets the Star Cannon and must survive 60 seconds. Humans also carry a **Grenade Launcher** (fifth slot): the grenade lands where you aim, goes off 1.5 seconds after firing, and knocks tricksters away more than it hurts them.
+- Switch to the **high view** at any time (key V, the view button, or clicking the right stick) to look down from above and see what is behind you.
+- Rocket and grenade launchers **fire when you let go**: hold to aim and turn, release to shoot. You can turn this off in Settings.
 - Finish matches to earn 17 **achievements**, each unlocking a piece of clothing you can mix and match in the wardrobe. Pick a face and show it off with the emote button.
 - On touch screens, **move and resize every button** in Settings, under "Customize buttons".
 - Switch between English and Chinese from the lobby, or add `?lang=en` / `?lang=zh` to the link.
@@ -25,7 +27,9 @@ A free 3D snowball fight in a Christmas town. It runs in the browser on phones, 
 - **个人战**：8 人混战，先击倒 12 人获胜，限时 5 分钟
 - **团队战**：驯鹿队对雪人队，5 对 5，先得 45 分获胜，限时 6 分钟
 - 其他玩家由 AI 扮演，有轻松、普通、困难、噩梦四档；在困难难度赢三场解锁噩梦
-- **圣诞特供**：先选阵营，6 名人类用雪球武器对抗 4 个戴南瓜头、拿镰刀的捣蛋鬼。每击倒一个捣蛋鬼就从五个分支里选一次能力，但它们会带着更多血量回来；人类挨两下就会变成捣蛋鬼。变成捣蛋鬼后从三个全队大招里选一个（南瓜狂奔、幽灵迷雾、南瓜集结），每倒下一次就升一级。最后一名人类得到圣诞星炮，撑过 60 秒就赢
+- **圣诞特供**：先选阵营，6 名人类用雪球武器对抗 4 个戴南瓜头、拿镰刀的捣蛋鬼。每击倒一个捣蛋鬼就从五个分支里选一次能力，但它们会带着更多血量回来；人类挨两下就会变成捣蛋鬼。变成捣蛋鬼后从三个全队大招里选一个（南瓜狂奔、幽灵迷雾、南瓜集结），每倒下一次就升一级。最后一名人类得到圣诞星炮，撑过 60 秒就赢。人类还带着一把**榴弹炮**（第五格）：落在准星处，出膛 1.5 秒后爆炸，主要用来把捣蛋鬼推开，伤害不高
+- **高位视角**：随时可以切换到从高处往下看，身后的情况也看得见
+- 火箭筒和榴弹炮默认**松开才发射**：按住时先瞄准、转视角，松手打出去；可以在设置里关掉
 - 完成成就解锁 17 件服装，在衣柜里按部位搭配；另有三个表情可选，对局里按表情键展示
 - 触屏按键的位置和大小可以在设置里的“自定义按键”中调整并保存
 - 大厅右上角可以切换中文和英文，也可以在网址后加 `?lang=zh` 或 `?lang=en`
@@ -40,7 +44,8 @@ A free 3D snowball fight in a Christmas town. It runs in the browser on phones, 
 | 升级武器 | 升级按钮 | F 或 Q | Y |
 | 跳 | 靴子按钮 | 空格 | A |
 | 装填 | 装填按钮 | R | B |
-| 换武器 | 点武器格 | 1–4 或滚轮 | RB / 十字键 |
+| 换武器 | 点武器格 | 1–5 或滚轮 | RB / 十字键 |
+| 高位视角 | 视角按钮 | V | 按下右摇杆 |
 
 ## 武器
 
@@ -50,6 +55,7 @@ A free 3D snowball fight in a Christmas town. It runs in the browser on phones, 
 | 雪球手枪 | 45 份雪 | 21 | 稳定、精准 |
 | 雪球步枪 | 120 份雪 | 12 | 射速快，持续火力强 |
 | 雪球火箭筒 | 180 份雪 | 最高约 99 | 范围爆炸，能炸开雪墙 |
+| 榴弹炮 | 免费，圣诞特供人类专用 | 6–15 | 1.5 秒后爆炸，把敌人推开好几米 |
 
 数值全部集中在 `js/config.js`。平衡用 AI 对战批量模拟检验：同等水平 1 对 1 时，高一级武器的胜率约 61%–70%。
 
