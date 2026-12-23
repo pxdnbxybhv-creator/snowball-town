@@ -1,10 +1,15 @@
-# 圣诞雪仗
+# Snowball Town · 圣诞雪仗
 
-在浏览器里直接打开的 3D 雪仗游戏，地点是一座平安夜的小镇。
+![Snowball Town](docs/card.jpg)
 
-**开始玩：https://pxdnbxybhv-creator.github.io/snowball-town/**
+**Play now · 开始玩：https://pxdnbxybhv-creator.github.io/snowball-town/**
 
-![对战画面](docs/preview.jpg)
+A free 3D snowball fight in a Christmas town. It runs in the browser on phones, tablets and desktops, with touch, keyboard and mouse, or a gamepad. No install, no sign-up.
+
+- **Pack** a snowball by hand. It is always free, and holding longer makes it hit harder.
+- **Gather** snow from the ground or from snow piles, then **upgrade**: Snow Pistol, Snow Rifle, Snow Rocket. Snow is also your ammo, so spend it wisely.
+- **Free-for-all** with 8 players or **Team Battle** 5 v 5. The other players are bots with four difficulty levels. Win three matches on Hard to unlock Nightmare.
+- Switch between English and Chinese from the lobby, or add `?lang=en` / `?lang=zh` to the link.
 
 ## 怎么玩
 
@@ -16,7 +21,8 @@
 
 - **个人战**：8 人混战，先击倒 12 人获胜，限时 5 分钟
 - **团队战**：驯鹿队对雪人队，5 对 5，先得 45 分获胜，限时 6 分钟
-- 其他玩家由 AI 扮演，有轻松、普通、困难三档
+- 其他玩家由 AI 扮演，有轻松、普通、困难、噩梦四档；在困难难度赢三场解锁噩梦
+- 大厅右上角可以切换中文和英文，也可以在网址后加 `?lang=zh` 或 `?lang=en`
 
 | 操作 | 触屏 | 键盘鼠标 | 手柄 |
 |---|---|---|---|
@@ -65,6 +71,7 @@ python3 -m http.server 8000
 - `node tools/sim.mjs`：批量模拟，检验数值平衡
 - `node tools/shot.mjs`：自动截图
 - `node tools/stamp.mjs`：发布前更新版本号，避免浏览器缓存混用新旧文件
+- 界面文案用 `L('中文', 'English')`，见 `js/core/i18n.js`；改中文文案后要重跑 `assets/ui/build/subset_font.py`
 
 ## 素材与许可
 

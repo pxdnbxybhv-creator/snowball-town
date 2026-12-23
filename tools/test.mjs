@@ -1,7 +1,7 @@
 // 快速断言：node --test tools/test.mjs   （约 10 秒；不需要浏览器）
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { TICK, PLAYER, WEAPONS, SNOW, PICKUPS, MODES } from '../js/config.js';
+import { TICK, PLAYER, WEAPONS, SNOW, PICKUPS, MODES, DIFFICULTY, NIGHTMARE_WINS, nightmareOpen } from '../js/config.js';
 import { World } from '../js/sim/world.js';
 import { Match } from '../js/sim/game.js';
 import { Bots } from '../js/sim/bots.js';
@@ -194,4 +194,17 @@ test('热可可满体温也能喝：多余变护盾；再捡同类会提示而�
   assert.ok(at(cups[0]).includes('pickup')); assert.equal(p.hp, 100); assert.ok(p.shield > 0);
   assert.ok(at(cups[1]).includes('pickupFull')); assert.ok(cups[1].active);
   p.hp = 30; p.shield = 0; assert.ok(at(cups[2]).includes('pickup')); assert.ok(p.hp >= 80);
+});
+
+test('难度逐级变强，噩梦需要困难三胜解锁', () => {
+  const D = Object.values(DIFFICULTY); assert.equal(D.length, 4);
+  for (let i = 1; i < D.length; i++) { assert.ok(D[i].err < D[i - 1].err); assert.ok(D[i].react[0] < D[i - 1].react[0]); assert.ok(D[i].pace < D[i - 1].pace); }
+  assert.ok(!nightmareOpen({})); assert.ok(!nightmareOpen({ hardWins: NIGHTMARE_WINS - 1 })); assert.ok(nightmareOpen({ hardWins: NIGHTMARE_WINS }));
+});
+
+test('倒下掉落的雪包在雪人旁边、可达且能捡到', () => {
+  const w = new World(LAYOUT), m = new Match({ world: w, layout: LAYOUT, mode: 'ffa', roster: Array.from({ length: 6 }, (_, i) => ({ name: 'b' + i, team: i % 2, bot: true })), seed: 11, rules: { countdown: 0.01, target: 99, time: 200 } }), b = new Bots(m, 'nightmare', 3);
+  let near = 0, n = 0, bags = 0;
+  for (let i = 0; i < 60 * 150; i++) { b.update(TICK); const had = new Set(m.pickups.map((x) => x.id)); m.step(TICK); for (const e of m.drain()) { if (e.type === 'ko') { const v = m.players[e.victim], it = m.pickups.find((x) => x.kind === 'bag' && !had.has(x.id)); if (it) { n++; const d = Math.hypot(it.x - v.x, it.z - v.z); if (d > 0.6 && d < 1.2) near++; assert.ok(w.fits(it.x, it.z, 0.25, it.y, 0.8)); } } if (e.type === 'pickup' && e.kind === 'bag') bags++; } }
+  assert.ok(n > 5 && near / n > 0.85, `${near}/${n}`); assert.ok(bags > 0);
 });

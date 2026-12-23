@@ -25,25 +25,25 @@ export const PLAYER = {
 // slot / tier：0 徒手  1 手枪  2 步枪  3 火箭筒
 export const WEAPONS = [
   {
-    id: 'hand', name: '雪球', cost: 0,
+    id: 'hand', name: '雪球', en: 'Snowball', cost: 0,
     dmg: 20, dmgMax: 46, speed: 24, speedMax: 36, gravity: 13, radius: 0.13,
     interval: 0.5, chargeTime: 0.75, spread: 0, bloom: 0, headMul: 1.5,
     mag: Infinity, reload: 0, snowPerRound: 0, move: 1, knock: 1.6, range: 45, noise: 18,
   },
   {
-    id: 'pistol', name: '雪球手枪', cost: 45,
+    id: 'pistol', name: '雪球手枪', en: 'Snow Pistol', cost: 45,
     dmg: 21, speed: 48, gravity: 7, radius: 0.1,
     interval: 0.24, spread: 0.007, bloom: 0.004, headMul: 1.5,
     mag: 12, reload: 1.1, snowPerRound: 1, move: 1, knock: 0.7, range: 60, noise: 34,
   },
   {
-    id: 'rifle', name: '雪球步枪', cost: 120,
+    id: 'rifle', name: '雪球步枪', en: 'Snow Rifle', cost: 120,
     dmg: 12, speed: 62, gravity: 5, radius: 0.09,
     interval: 0.115, spread: 0.011, bloom: 0.003, headMul: 1.35,
     mag: 30, reload: 1.7, snowPerRound: 1, move: 0.94, knock: 0.45, range: 80, noise: 42,
   },
   {
-    id: 'rocket', name: '雪球火箭筒', cost: 180,
+    id: 'rocket', name: '雪球火箭筒', en: 'Snow Rocket', cost: 180,
     dmg: 20, splash: 79, splashMin: 18, splashRadius: 5.2, selfMul: 0.4,
     speed: 34, gravity: 2.2, radius: 0.24,
     interval: 1.05, spread: 0.002, bloom: 0, headMul: 1,
@@ -75,15 +75,15 @@ export const PICKUPS = {
 };
 
 export const MODES = {
-  ffa: { name: '个人战', players: 8, target: 12, time: 300 },
-  team: { name: '团队战', players: 10, target: 45, time: 360 },
+  ffa: { name: '个人战', en: 'Free-for-all', players: 8, target: 12, time: 300 },
+  team: { name: '团队战', en: 'Team Battle', players: 10, target: 45, time: 360 },
 };
 export const OVERTIME = 60;
 export const COUNTDOWN = 3;
 
 export const TEAMS = [
-  { id: 0, name: '驯鹿队', color: '#e5383b', dark: '#8d1a24' },
-  { id: 1, name: '雪人队', color: '#3aa0ff', dark: '#17508f' },
+  { id: 0, name: '驯鹿队', en: 'Reindeer', color: '#e5383b', dark: '#8d1a24' },
+  { id: 1, name: '雪人队', en: 'Snowmen', color: '#3aa0ff', dark: '#17508f' },
 ];
 
 // AI 难度（用法见 js/sim/bots.js）
@@ -91,9 +91,14 @@ export const TEAMS = [
 //  lead 提前量熟练度 0–1；vlag 对目标变向的反应滞后；pace 出手间隔倍率；burst 步枪连发数；rest 连发间歇；head 瞄头概率
 //  charge 徒手蓄力区间；think 决策间隔；strafe 横移幅度；dodge 闪避概率；cover 装填/残血时找掩体的概率；crowd 同时盯住同一个真人的上限；sight 视距
 export const DIFFICULTY = {
-  easy: { name: '轻松', react: [1.2, 2], turn: 3, aim: 3, err: 0.16, settle: 2.2, lead: 0.2, vlag: 0.7, pace: 2.3, burst: [2, 4], rest: [1.1, 2], head: 0, charge: [0.1, 0.5], think: 0.9, strafe: 0.35, dodge: 0.02, cover: 0.25, crowd: 1, sight: 32 },
-  normal: { name: '普通', react: [0.85, 1.45], turn: 4, aim: 4.2, err: 0.12, settle: 1.8, lead: 0.36, vlag: 0.54, pace: 1.9, burst: [3, 5], rest: [0.8, 1.5], head: 0, charge: [0.2, 0.7], think: 0.7, strafe: 0.5, dodge: 0.08, cover: 0.4, crowd: 1, sight: 38 },
-  hard: { name: '困难', react: [0.55, 1], turn: 5.2, aim: 5.6, err: 0.076, settle: 1.35, lead: 0.58, vlag: 0.4, pace: 1.48, burst: [4, 7], rest: [0.5, 1.05], head: 0.05, charge: [0.35, 0.95], think: 0.5, strafe: 0.7, dodge: 0.22, cover: 0.65, crowd: 2, sight: 46 },
+  easy: { name: '轻松', en: 'Easy', react: [1.2, 2], turn: 3, aim: 3, err: 0.16, settle: 2.2, lead: 0.2, vlag: 0.7, pace: 2.3, burst: [2, 4], rest: [1.1, 2], head: 0, charge: [0.1, 0.5], think: 0.9, strafe: 0.35, dodge: 0.02, cover: 0.25, crowd: 1, sight: 32 },
+  normal: { name: '普通', en: 'Normal', react: [0.85, 1.45], turn: 4, aim: 4.2, err: 0.12, settle: 1.8, lead: 0.36, vlag: 0.54, pace: 1.9, burst: [3, 5], rest: [0.8, 1.5], head: 0, charge: [0.2, 0.7], think: 0.7, strafe: 0.5, dodge: 0.08, cover: 0.4, crowd: 1, sight: 38 },
+  hard: { name: '困难', en: 'Hard', react: [0.55, 1], turn: 5.2, aim: 5.6, err: 0.076, settle: 1.35, lead: 0.58, vlag: 0.4, pace: 1.48, burst: [4, 7], rest: [0.5, 1.05], head: 0.05, charge: [0.35, 0.95], think: 0.5, strafe: 0.7, dodge: 0.22, cover: 0.65, crowd: 2, sight: 46 },
+  nightmare: { name: '噩梦', en: 'Nightmare', react: [0.2, 0.38], turn: 8.5, aim: 10, err: 0.028, settle: 0.5, lead: 0.95, vlag: 0.17, pace: 1.03, burst: [7, 14], rest: [0.15, 0.45], head: 0.3, charge: [0.75, 1], think: 0.3, strafe: 1, dodge: 0.7, cover: 0.95, crowd: 4, sight: 60 },
 };
+/** 噩梦难度的解锁条件：在困难难度累计赢这么多场（个人战、团队战都算） */
+export const NIGHTMARE_WINS = 3;
+export const nightmareOpen = (settings) => (settings.hardWins || 0) >= NIGHTMARE_WINS;
 
 export const BOT_NAMES = ['铃铛', '姜饼', '松果', '拐杖糖', '小鹿', '雪绒', '槲寄生', '热可可', '棉花糖', '圣诞袜', '雪橇', '红手套', '冬青', '肉桂卷', '蜡烛', '胡桃夹子'];
+export const BOT_NAMES_EN = ['Jingle', 'Ginger', 'Pinecone', 'Candy Cane', 'Dasher', 'Flurry', 'Mistletoe', 'Cocoa', 'Marshmallow', 'Stocking', 'Sleigh', 'Mittens', 'Holly', 'Cinnamon', 'Candle', 'Nutcracker'];

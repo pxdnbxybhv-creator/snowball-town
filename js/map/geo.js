@@ -146,7 +146,7 @@ export class Mesher {
       const [r0, y0] = pts[i], [r1, y1] = pts[i + 1], N = nr[i]; let A = N, B = N;
       if (i > 0) { const q = nr[i - 1]; if (q[0] * N[0] + q[1] * N[1] > sm) A = [q[0] + N[0], q[1] + N[1]]; } if (i < n - 2) { const q = nr[i + 1]; if (q[0] * N[0] + q[1] * N[1] > sm) B = [q[0] + N[0], q[1] + N[1]]; }
       const L = hypot(r1 - r0, y1 - y0) * s, base = this.vn;
-      for (let k = 0; k <= seg; k++) { const a = a0 + (a1 - a0) * k / seg, c = cos(a), d = sin(a), u = k / seg * us + o0, w = o.wob ? 1 + o.wob * noise(c * 2.1 + x + i, d * 2.1 + z) : 1; this.v(x + c * r0 * w, y + y0, z + d * r0 * w, c * A[0], A[1], d * A[0], u, vv); this.v(x + c * r1 * w, y + y1, z + d * r1 * w, c * B[0], B[1], d * B[0], u, vv + L); }
+      for (let k = 0; k <= seg; k++) { const a = a0 + (a1 - a0) * k / seg, c = cos(a), d = sin(a), u = k / seg * us + o0, w = o.wob ? 1 + o.wob * noise(c * 2.1 + x + i, d * 2.1 + z) : 1, W = o.wob ? 1 + o.wob * noise(c * 2.1 + x + i + 1, d * 2.1 + z) : 1; this.v(x + c * r0 * w, y + y0, z + d * r0 * w, c * A[0], A[1], d * A[0], u, vv); this.v(x + c * r1 * W, y + y1, z + d * r1 * W, c * B[0], B[1], d * B[0], u, vv + L); }
       for (let k = 0; k < seg; k++) { const a = base + k * 2; if (r0 > 1e-5) this.t(a, a + 1, a + 2); if (r1 > 1e-5) this.t(a + 2, a + 1, a + 3); }
       vv += L;
     }

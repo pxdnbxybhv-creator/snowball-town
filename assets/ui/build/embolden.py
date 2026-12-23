@@ -16,6 +16,10 @@ class Flat(BasePen):
     def _curveToOne(self, a, b, c): raise NotImplementedError
 
 
+def holes(s):
+    return [Polygon(r) for q in getattr(s, 'geoms', [s]) for r in q.interiors]
+
+
 def grow(font, chars, by):
     cm, gs = font.getBestCmap(), font.getGlyphSet()
     area = lambda c: sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(c, c[1:] + c[:1]))
@@ -30,6 +34,8 @@ def grow(font, chars, by):
         for c in sorted(cs, key=lambda c: -abs(area(c))):
             q = Polygon(c).buffer(0); solid = solid.union(q) if area(c) < 0 else solid.difference(q)
         k = by * (1 if len(cs) < 6 else 0.62 if len(cs) < 9 else 0.4)      # 笔画密的字少扩一点，免得糊
+        # “置”只有五条轮廓但内缝很窄：按镂空剩下多少再收一收
+        while k > 1 and any(h.area > 1500 and h.buffer(-k, join_style=2).area < h.area * 0.62 for h in holes(solid)): k *= 0.75
         done[g] = solid.buffer(k, join_style=2, mitre_limit=1.6).simplify(1.2)
     for g, shape in done.items():
         pen = TTGlyphPen(None)

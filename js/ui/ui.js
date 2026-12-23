@@ -4,6 +4,8 @@ import { installPaper } from './paper.js';
 import { buildLoading, buildMenu, buildHelp, buildSettings, buildPause, buildResults } from './menu.js';
 import { Hud } from './hud.js';
 import { LAYOUT } from '../map/layout.js';
+import { BOT_NAMES, BOT_NAMES_EN } from '../config.js';
+import { L, lang, setLang } from '../core/i18n.js';
 
 const FOCUS = 'button:not([disabled]),input:not([disabled]),select,[href]';
 
@@ -20,12 +22,31 @@ export class UI {
     addEventListener('keydown', (e) => this._key(e)); addEventListener('pointerdown', () => root.classList.remove('padnav', 'keynav'), true);
     document.addEventListener('pointerlockerror', () => { this.lockFails = (this.lockFails || 0) + 1; if (this.lockFails > 2) this.noLockHint = true; });
     this.view0 = ''; this.shift = { x: 0, y: 0, z: 1 };
+    document.fonts?.addEventListener?.('loadingdone', () => { this.view0 = ''; });   // 字体到位后面板高度会变，重算画面平移
   }
   sound(n) { this.hooks.sound(n); }
   save() { clearTimeout(this._sv); this._sv = setTimeout(() => this.hooks.settings(), 200); }
   /** 设置改动立即生效；拖动音量时合并 */
   apply() { clearTimeout(this._ap); this._ap = 0; this.hooks.settings(); }
   applySoon() { if (!this._ap) this._ap = setTimeout(() => this.apply(), 120); }
+
+  /** 切换语言：原地重建大厅、暂停、HUD，不重新载入；对局照常，打开着的对话框原样重开 */
+  setLanguage(v) {
+    if (v === lang()) return;
+    setLang(v); this.settings.lang = v; this.apply();
+    const q = new URLSearchParams(location.search);   // 网址里指定过语言的话去掉，不然刷新又变回去
+    if (q.has('lang')) { q.delete('lang'); try { history.replaceState(null, '', location.pathname + (q.size ? `?${q}` : '') + location.hash); } catch { /* 忽略 */ } }
+    const open = this.stack.map((s) => ({ name: s.name, y: s.el.querySelector('.dlg-body')?.scrollTop || 0 })), was = document.activeElement?.closest?.('.tongue') ? 'tongue' : '';
+    for (const s of this.stack) s.el.remove(); this.stack = [];
+    const swap = (old, el) => { el.hidden = old.hidden; el._v = old._v; old.replaceWith(el); };
+    const menu = buildMenu(this), hud = new Hud(this), m = this.hud.match;
+    if (m) { const from = L(BOT_NAMES_EN, BOT_NAMES), to = L(BOT_NAMES, BOT_NAMES_EN); for (const p of m.players) { const i = from.indexOf(p.name); if (p.id === 0) { if (!this.settings.name) p.name = L('你', 'You'); } else if (i >= 0) p.name = to[i]; } }
+    swap(this.menu.el, menu.el); this.menu = menu; hud.adopt(this.hud); swap(this.hud.el, hud.el); this.hud = hud; this.pauseBox = buildPause(this);
+    this.setInputMode(this.mode); this.hud.resize(); this.view0 = '';
+    for (const o of open) { this._push(o.name, o.name === 'pause' ? this.pauseBox.el : this._dialog(o.name)); const e = this.stack[this.stack.length - 1].el; e.classList.add('still'); const b = e.querySelector('.dlg-body'); if (b) b.scrollTop = o.y; }
+    if (open.length) this._focus(this.stack[this.stack.length - 1].el.querySelector('input[name=set-lang]:checked')); else if (was) this._focus(this.menu.tongue);
+    this._inert();
+  }
 
   progress(v, text) { this.loading.set(v, text); }
 
@@ -43,7 +64,8 @@ export class UI {
   }
 
   // ---------- 对话框 ----------
-  open(name) { const el = name === 'help' ? buildHelp(this) : buildSettings(this); this.sound('open'); this._push(name, el); }
+  _dialog(name) { return name === 'help' ? buildHelp(this) : buildSettings(this); }
+  open(name) { this.sound('open'); this._push(name, this._dialog(name)); }
   close(name) { const i = this.stack.findIndex((s) => s.name === name); if (i < 0) return; const s = this.stack.splice(i, 1)[0]; s.el.remove(); this.sound('close'); this._inert(); this._focus(s.back); }
   closeAll() { for (const s of this.stack) s.el.remove(); this.stack = []; this._inert(); }
   _push(name, el) { if (this.stack.some((s) => s.name === name)) return; this.stack.push({ name, el, back: document.activeElement }); this.layers.append(el); this._inert(); this._focus(el.querySelector('.btn') || el.querySelector('.x')); }

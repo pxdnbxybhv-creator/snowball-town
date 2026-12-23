@@ -79,10 +79,11 @@ export function pyramid(S, x, y, z, w, h, color = '#4c5a62', o = {}) {
 /** 一根松枝卡片：从 (x,y,z) 沿 (dx,dy,dz) 伸出，末端下垂 droop */
 export function frond(f, x, y, z, dx, dy, dz, len, wid, droop, segs = 3, fold = 0.18, nUp = 0.55, face = null) {
   const l = hypot(dx, dy, dz) || 1; dx /= l; dy /= l; dz /= l; let sx = dz, sz = -dx; const q = hypot(sx, sz); if (q < 1e-3) { sx = 1; sz = 0; } else { sx /= q; sz /= q; }
+  let sy = 0, ox = 0, oy = -1, oz = 0; if (face) { sx = dy * face[2] - dz * face[1]; sy = dz * face[0] - dx * face[2]; sz = dx * face[1] - dy * face[0]; const k = hypot(sx, sy, sz) || 1, n = hypot(face[0], face[1], face[2]); sx /= -k; sy /= -k; sz /= -k; ox = -face[0] / n; oy = -face[1] / n; oz = -face[2] / n; }   // 花环、花彩：卡片正对 face
   f._need((segs + 1) * 3, segs * 4); const b = f.vn;
   for (let i = 0; i <= segs; i++) {
     const t = i / segs, d = droop * t * t * len, px = x + dx * len * t, py = y + dy * len * t - d, pz = z + dz * len * t, w = wid / 2, ny = face ? face[1] : 1, nx = face ? face[0] : dx * nUp, nz = face ? face[2] : dz * nUp;
-    f.v(px - sx * w, py - fold * wid, pz - sz * w, nx - sx * 0.45, ny, nz - sz * 0.45, 0.14, t); f.v(px, py, pz, nx, ny, nz, 0.5, t); f.v(px + sx * w, py - fold * wid, pz + sz * w, nx + sx * 0.45, ny, nz + sz * 0.45, 0.86, t);
+    const e = fold * wid; f.v(px - sx * w + ox * e, py - sy * w + oy * e, pz - sz * w + oz * e, nx - sx * 0.45, ny - sy * 0.45, nz - sz * 0.45, 0.14, t); f.v(px, py, pz, nx, ny, nz, 0.5, t); f.v(px + sx * w + ox * e, py + sy * w + oy * e, pz + sz * w + oz * e, nx + sx * 0.45, ny + sy * 0.45, nz + sz * 0.45, 0.86, t);
   }
   for (let i = 0; i < segs; i++) for (let k = 0; k < 2; k++) { const a = b + i * 3 + k; f.t(a, a + 1, a + 3); f.t(a + 1, a + 4, a + 3); }
 }

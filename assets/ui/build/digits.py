@@ -14,17 +14,17 @@ S = {
 S['9'] = [[(100 - x, 140 - y) for x, y in c] for c in S['6']]
 
 
-def install(font):
-    """写进 glyf 表，替换原字体的数字"""
+def install(font, kx=5.15, pad=42):
+    """写进 glyf 表，替换原字体的数字；kx、pad 调整字宽与边距以配合不同的字体"""
     from fontTools.pens.ttGlyphPen import TTGlyphPen
-    cm, k, pad = font.getBestCmap(), 5.15, 42
+    cm, k = font.getBestCmap(), 5.15
     area = lambda c: sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(c, c[1:] + c[:1]))
     for ch, cs in S.items():
         w = 40 if ch == ':' else 100
         pen = TTGlyphPen(None)
         for i, c in enumerate(cs):
-            pts = [(round(pad + x * k), round((140 - y) * k)) for x, y in c]
+            pts = [(round(pad + x * kx), round((140 - y) * k)) for x, y in c]
             solid = i == 0 or ch == ':'
             if (area(pts) < 0) != solid: pts.reverse()      # 外形顺时针，镂空逆时针
             pen.moveTo(pts[0]); [pen.lineTo(p) for p in pts[1:]]; pen.closePath()
-        g = cm[ord(ch)]; q = pen.glyph(); q.recalcBounds(font['glyf']); font['glyf'][g] = q; font['hmtx'][g] = (round(w * k + pad * 2), pad)
+        g = cm[ord(ch)]; q = pen.glyph(); q.recalcBounds(font['glyf']); font['glyf'][g] = q; font['hmtx'][g] = (round(w * kx + pad * 2), pad)

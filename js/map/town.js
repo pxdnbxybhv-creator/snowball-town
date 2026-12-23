@@ -4,10 +4,10 @@ import { mulberry } from '../core/util.js';
 import { Mesher } from './geo.js';
 import { loadTextures, makeTownMat, makeFrondMat } from './mats.js';
 import { buildProp, buildStrings, buildOutskirts, buildPileMark } from './build-props.js';
-import { Dynamic } from './dynamic.js';
+import { Dynamic, onStage } from './dynamic.js';
 
 /** 各画质的距离分级（米，量到区块近侧）：[细节档消失, 常规档消失] */
-const LOD = { high: [16, 52], medium: [10, 38], low: [-99, 15] };
+const LOD = { high: [13, 47], medium: [10, 38], low: [-99, 15] };
 const CELL = 24;                                   // 区块边长（米）
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
@@ -25,7 +25,7 @@ export class Town {
       const p = P[i], S = sec(p.x, p.z); S.rng = mulberry(i * 7919 + 13); buildProp(S, p);
       if (performance.now() - t0 > 14) { progress?.(0.35 + 0.5 * i / P.length); await tick(); t0 = performance.now(); }
     }
-    { const S = sec(0, 0); S.rng = mulberry(5); buildStrings(sec, this.layout, mulberry(77)); this.layout.piles.forEach((p, i) => { const q = sec(p.x, p.z); q.rng = mulberry(i * 31 + 7); buildPileMark(q, p); }); } await tick();
+    { const S = sec(0, 0); S.rng = mulberry(5); buildStrings(sec, this.layout, mulberry(77)); this.layout.piles.forEach((p, i) => { if (onStage(p.x, p.z)) return; const q = sec(p.x, p.z); q.rng = mulberry(i * 31 + 7); buildPileMark(q, p); }); } await tick();
     // 镇外远景单独成块：不投影
     const fars = new Map(), farRng = mulberry(99), sector = (a) => { const i = Math.floor(((a / (Math.PI * 2)) % 1 + 1) % 1 * 8) & 7; let s = fars.get(i); if (!s) { fars.set(i, s = { m: new Mesher('far' + i, 6000, 9000), f: new Mesher('farf' + i, 16, 16), smoke, clock, spin, bulbs, q: k, world: this.world, rng: farRng }); s.m.gy = s.f.gy = null; s.m.noFine = s.m.lean = k < 1; } return s; };
     buildOutskirts(sector, this.layout); progress?.(0.9); await tick();

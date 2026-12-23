@@ -16,8 +16,8 @@ const kit = (fn, seed = 3) => { const S = { m: new Mesher('dyn', 1500, 4000), f:
 const pop = (t) => (t >= 1 ? 1 : 1 - Math.exp(-5.5 * t) * cos(9 * t));
 
 // ---------- 模型 ----------
-const moundGeo = () => kit((m, S) => { m.detail(0).snow(); m.lathe(0, 0, 0, [[1.5, -0.12], [1.28, -0.02], [1.08, 0.07], [0.88, 0.22], [0.66, 0.42], [0.4, 0.56], [0.16, 0.62], [0, 0.63]], 22, { smooth: -1, wob: 0.075 }); const G = S.rng; for (let i = 0; i < 9; i++) { const a = i / 9 * TAU + G() * 0.5, r = 0.5 + G() * 0.5; m.sphere(cos(a) * r, 0.62 * (1 - r) ** 0.7 * 0.95 + 0.02, sin(a) * r, 0.1 + G() * 0.09, 8, 0.8); } });
-const ballGeo = () => kit((m) => { m.detail(0).snow('#f4f9ff').sphere(0, 0, 0, 1, 10); });
+const moundGeo = () => kit((m, S) => { m.detail(0).snow(); m.lathe(0, 0, 0, [[1.5, -0.12], [1.28, -0.02], [1.08, 0.07], [0.88, 0.22], [0.66, 0.42], [0.4, 0.56], [0.16, 0.62], [0, 0.63]], 22, { smooth: -1, wob: 0.075 }); const G = S.rng; for (let i = 0; i < 4; i++) { const a = i / 4 * TAU + G() * 1.2, r = 1.2 + G() * 0.18, q = 0.075 + G() * 0.05; m.sphere(cos(a) * r, q * 0.7, sin(a) * r, q, 9, 1); } });
+const ballGeo = () => kit((m) => { m.detail(0).snow('#f4f9ff').sphere(0, 0, 0, 1, 14, 1, 8); });
 const cocoaGeo = () => kit((m, S) => {
   m.detail(0).mat('smooth', '#c9241f', { e: 0.12 }); m.lathe(0, 0, 0, [[0.17, 0], [0.225, 0.03], [0.25, 0.14], [0.25, 0.42], [0.262, 0.44], [0.24, 0.45], [0.23, 0.4]], 20); m.tube([[0.235, 0.36, 0], [0.36, 0.36, 0], [0.4, 0.25, 0], [0.36, 0.14, 0], [0.225, 0.12, 0]], 0.036, 7, { caps: false }); m.mat('smooth', '#fff6e4', { e: 0.15 }); m.lathe(0, 0, 0, [[0.253, 0.2], [0.262, 0.205], [0.262, 0.29], [0.253, 0.295]], 20); m.mat('smooth', '#6a3216', { e: 0.1 }).cyl(0, 0.385, 0, 0.232, 0.232, 0.02, 18, 0);
   const G = S.rng; m.mat('smooth', '#fffaf0', { e: 0.35 }); for (let i = 0; i < 7; i++) { const a = i * 2.4, r = i ? 0.13 : 0; m.push(cos(a) * r, 0.4 + (i ? 0 : 0.045), sin(a) * r, a, G() * 0.5); m.cyl(0, 0, 0, 0.055, 0.055, 0.07, 9, 0.018); m.pop(); } m.mat('candy', '#ffffff', { e: 0.15 }).tube([[-0.12, 0.3, -0.1], [-0.17, 0.62, -0.13], [-0.18, 0.7, -0.12], [-0.13, 0.76, -0.09], [-0.07, 0.72, -0.06]], 0.024, 7, { candy: 1.2 }); star(m, 0, 0.245, 0.27, 0.05, 0.015);
@@ -69,13 +69,13 @@ function smokeMesh(list, per) {
 const PILLAR = 2.9;
 function glowMesh(n) {
   const g = quad(n), pos = new Float32Array(n * 4), col = new Float32Array(n * 4); g.setAttribute('iPos', new THREE.InstancedBufferAttribute(pos, 4).setUsage(THREE.DynamicDrawUsage)); g.setAttribute('iCol', new THREE.InstancedBufferAttribute(col, 4).setUsage(THREE.DynamicDrawUsage));
-  const mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3, uniforms: { uT: { value: 0 } }, vertexShader: `attribute vec4 iPos; attribute vec4 iCol; varying vec2 vU; varying vec3 vC; varying float vK; varying float vS; void main(){ vC=iCol.rgb; vK=iCol.a; vS=iPos.x*3.1+iPos.z*1.7; vU=vec2(position.x,position.y-.5)*2.; vec3 p;
-      if(iCol.a>1.5){ vec3 d=cameraPosition-iPos.xyz; float l=length(d.xz); vec2 r=vec2(d.z,-d.x)/max(l,1e-3); float w=iPos.w*(1.+.012*l); p=iPos.xyz+vec3(r.x,0.,r.y)*position.x*2.*w; p.y+=position.y*${PILLAR.toFixed(1)}; vU.y=position.y; vC*=smoothstep(.9,2.6,l); }
+  const mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3, uniforms: { uT: { value: 0 } }, vertexShader: `attribute vec4 iPos; attribute vec4 iCol; varying vec2 vU; varying vec3 vC; varying float vK; varying float vS; void main(){ vC=iCol.rgb; vK=iCol.a; vS=iPos.x*3.1+iPos.z*1.7; vU=vec2(position.x,position.y-.5)*2.; vec3 p;
+      if(iCol.a>1.5){ vec3 d=cameraPosition-iPos.xyz; float l=length(d.xz); vec2 r=vec2(d.z,-d.x)/max(l,1e-3); float w=iPos.w*(1.+.02*min(l,40.)); p=iPos.xyz+vec3(r.x,0.,r.y)*position.x*2.*w; p.y+=position.y*${PILLAR.toFixed(1)}; vU.y=position.y; vC*=smoothstep(.9,2.6,l)*(1.+.045*min(l,32.)); }
       else if(iCol.a>.5){ vU*=1.12; p=iPos.xyz+vec3(position.x,0.,position.y-.5)*iPos.w*2.24; }
       else { vec3 r=vec3(viewMatrix[0][0],viewMatrix[1][0],viewMatrix[2][0]),u=vec3(viewMatrix[0][1],viewMatrix[1][1],viewMatrix[2][1]); p=iPos.xyz+(r*position.x+u*(position.y-.5))*iPos.w*2.; }
       gl_Position=projectionMatrix*viewMatrix*vec4(p,1.); }`,
     fragmentShader: `varying vec2 vU; varying vec3 vC; varying float vK; varying float vS; uniform float uT; void main(){ float a;
-      if(vK>1.5){ float x=abs(vU.x), y=vU.y, up=pow(1.-y,1.35)*smoothstep(0.,.05,y); float body=exp(-x*x*5.)*(1.-smoothstep(.75,1.,x)), core=exp(-x*x*42.); float st=.86+.14*sin(vU.x*9.+vS+uT*.7)*sin(vU.x*17.-uT*.5+vS); float band=.9+.1*sin(y*9.-uT*2.2+vS); a=up*(body*.42*st+core*.3)*band; }
+      if(vK>1.5){ float x=abs(vU.x), y=vU.y, up=pow(1.-y,1.35)*smoothstep(0.,.05,y); float body=exp(-x*x*5.)*(1.-smoothstep(.75,1.,x)), core=exp(-x*x*42.); float st=.86+.14*sin(vU.x*9.+vS+uT*.7)*sin(vU.x*17.-uT*.5+vS); float band=.9+.1*sin(y*9.-uT*2.2+vS); a=up*(body*.5*st+core*.34)*band; }
       else { float r=length(vU); if(vK>.5){ float w=1.+.012*sin(uT*2.4+vS); a=smoothstep(.075,0.,abs(r-w))*.85+smoothstep(1.,.35,r)*(1.-step(1.,r))*.16; } else a=pow(max(1.-r,0.),2.2)*.55; }
       if(a<.002) discard; gl_FragColor=vec4(vC*a,1.); }` });
   const m = new THREE.Mesh(g, mat); m.frustumCulled = false; m.renderOrder = 7; m.userData = { pos, col, n }; return m;
@@ -91,13 +91,16 @@ function bulbMesh(list) {
 
 const PICK_R = PICKUPS.radius ?? 1.4, GLOW = { cocoa: [1.55, 0.5, 0.14], gift: [1.5, 1.0, 0.2], bag: [0.3, 0.8, 1.6], pile: [0.3, 0.55, 0.95] };
 
+/** 大厅与领奖台镜头前的那片空地：结算和大厅时这里的雪堆、道具不显示 */
+export const onStage = (x, z) => abs(x) < 4.6 && z > 7.5 && z < 17.5;
+
 export class Dynamic {
   constructor(town, o) {
     LEAN = town.quality === 'low';
     this.town = town; this.stage = town.stage; const g = this.g = new THREE.Group(); town.group.add(g); this.t = 0; const L = town.layout, mat = town.mat;
     const inst = (geo, n, cast = true) => { const m = new THREE.InstancedMesh(geo, mat, n); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.castShadow = cast; m.receiveShadow = true; m.frustumCulled = false; const A = new Float32Array(n * 16), T = m.instanceMatrix.array; /* 先写进 all，再只把看得见的压紧提交 */ m.put = (i, x) => x.toArray(A, i * 16); m.flush = (see) => { let k = 0; for (let i = 0; i < n; i++) { const o = i * 16; if (A[o + 5] === 0 || !see(A[o + 12], A[o + 14])) continue; for (let q = 0; q < 16; q++) T[k + q] = A[o + q]; k += 16; } m.count = k / 16; m.visible = k > 0; if (k) m.instanceMatrix.needsUpdate = true; }; g.add(m); return m; };
     /** 粗略可见性：身边的（影子要用）、或在镜头水平视角内且不太远的 */
-    this.see = (x, z) => { const v = this._v, dx = x - v[0], dz = z - v[1], d = Math.hypot(dx, dz); return d < 13 || (d < v[5] && dx * v[2] + dz * v[3] > d * v[4] - 3); }; this._v = [0, 0, 0, -1, -1, 1e3];
+    this.see = (x, z) => { if (this.show && onStage(x, z)) return false; const v = this._v, dx = x - v[0], dz = z - v[1], d = Math.hypot(dx, dz); return d < 13 || (d < v[5] && dx * v[2] + dz * v[3] > d * v[4] - 3); }; this._v = [0, 0, 0, -1, -1, 1e3];
     // 转动物
     this.spin = o.spin.map((s) => { const r = new THREE.Group(), b = new THREE.Group(); r.position.set(...s.at); r.rotation.y = s.yaw || 0; r.add(b); const me = new THREE.Mesh(s.m.geometry(), mat); me.castShadow = me.receiveShadow = true; b.add(me); if (s.f.tris) b.add(new THREE.Mesh(s.f.geometry(), town.frondMat)); g.add(r); return { b, s }; });
     // 钟针
@@ -148,13 +151,13 @@ export class Dynamic {
       const me = this.pk[it.kind]; let s = this.pkS.get(it.id); if (!s) this.pkS.set(it.id, s = { a: it.active && this.t - this._mt > 0.5 ? 0 : 1, no: 0 }); s.seen = this.t; s.no = max(0, s.no - dt * 2.4);
       s.a = clamp(s.a + (it.active ? 1.3 : -8) * dt, 0, 1); if (s.a <= 0 || !this.see(it.x, it.z)) continue;
       const c = GLOW[it.kind], k = it.active ? pop(s.a) : s.a * (1 + 1.2 * (1 - s.a)), on = it.active ? s.a : 0;                    // 被取走：光柱与光圈当帧熄灭，物件自己缩没
-      if (play) { add(it.x, it.y + 0.02, it.z, 0.62, c, 1.15 * on * on, 2); add(it.x, it.y + 0.05, it.z, PICK_R * (0.4 + 0.6 * k), c, 0.85 * on, 1); }
+      if (play) { add(it.x, it.y + 0.02, it.z, 0.6, c, 1.9 * on * on, 2); add(it.x, it.y + 0.05, it.z, PICK_R * (0.4 + 0.6 * k), c, 0.85 * on, 1); }
       if (N[it.kind] >= me.instanceMatrix.count) continue;
       const bob = 0.56 + 0.08 * sin(this.t * 2.2 + it.id * 1.3), sh = s.no > 0 ? sin(this.t * 34) * 0.07 * s.no : 0; Q.setFromAxisAngle(AXY, this.t * 1.1 + it.id); me.put(N[it.kind]++, M.compose(P.set(it.x + sh, it.y + bob, it.z), Q, SC.setScalar(1.28 * k))); add(it.x, it.y + bob + 0.28, it.z, 0.95, c, 0.6 * on, 0);
     }
     for (const k in this.pk) { const me = this.pk[k]; M.makeScale(0, 0, 0); for (let i = N[k]; i < (me.userData.n || 0); i++) me.put(i, M); me.userData.n = N[k]; me.flush(() => true); }
     // 雪堆的淡蓝提示圈
-    const L = this.town.layout.piles; for (let i = 0; i < this.nP; i++) { const p = L[i]; if (this.see(p.x, p.z)) add(p.x, this.town.world.heightAt(p.x, p.z) + 0.05, p.z, p.r * 1.16, GLOW.pile, 0.42 * this.pAmt[i], 1); }
+    const L = this.town.layout.piles; for (let i = 0; i < this.nP; i++) { const p = L[i]; if (this.see(p.x, p.z)) add(p.x, this.town.world.heightAt(p.x, p.z) + 0.05, p.z, p.r * 1.42, GLOW.pile, 0.7 * this.pAmt[i], 1); }
     const g = this.glow.geometry; g.instanceCount = gi; this.glow.visible = gi > 0; g.attributes.iPos.needsUpdate = g.attributes.iCol.needsUpdate = true;
     if (this.pkS.size > 60) for (const [id, s] of this.pkS) if (s.seen < this.t - 2) this.pkS.delete(id);
   }
@@ -162,7 +165,7 @@ export class Dynamic {
   /** 相机这一帧由 main 稍后再定也没关系：留了 3 米与十几度余量 */
   _look() { const c = this.stage.camera, e = c.matrixWorld.elements, x = -e[8], z = -e[10], l = Math.hypot(x, z), v = this._v, h = Math.atan(Math.tan(c.fov * PI / 360) * c.aspect); v[0] = c.position.x; v[1] = c.position.z; v[2] = l > 0.35 ? x / l : 0; v[3] = l > 0.35 ? z / l : 0; v[4] = l > 0.35 ? cos(min(PI, h / l + 0.22)) : -1; v[5] = this.stage.quality === 'low' ? 60 : 95; }
   update(dt, view, match) {
-    this._look(); this.t += dt; const t = this.t; if (match !== this._m) { this._m = match; this._mt = t; this.pkS.clear(); this.pSeen.fill(-1); for (const s of this.pr) { s.dirty = true; s.grow = 1; s.shake = 0; } }
+    this.show = view?.screen === 'lobby' || view?.screen === 'results' || !match; this._look(); this.t += dt; const t = this.t; if (match !== this._m) { this._m = match; this._mt = t; this.pkS.clear(); this.pSeen.fill(-1); for (const s of this.pr) { s.dirty = true; s.grow = 1; s.shake = 0; } }
     for (const s of this.spin) s.b.rotation[s.s.axis] = t * s.s.speed; if (t - (this._ck || 0) > 1) { this._ck = t; this._clock(); }
     this._piles(match, dt); this._props(match, dt); this._pickups(match ? match.pickups : this.lobbyPk, dt, !!match); this.glow.material.uniforms.uT.value = t; if (this.bulbs) { const u = this.bulbs.material.uniforms, r = this.stage.renderer; u.uT.value = t; u.uH.value = r.domElement.height; } if (this.fire) this.fire.material.uniforms.uT.value = t; if (this.smoke) this.smoke.material.uniforms.uT.value = t;
   }

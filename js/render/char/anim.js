@@ -50,7 +50,7 @@ export class Kid {
   }
 
   reset() {
-    this.hq = null;
+    this.hq = null; this.tw = [null, null, null, null]; this.eo = [null, null];
     this.t = Math.random() * 10; this.phase = 0; this.vr = 0; this.vf = 0; this.lvr = 0; this.lvf = 0; this.hipYaw = 0; this.back = false;
     this.w = { move: 0, air: 0, col: 0, up: 0, rel: 0, chg: 0, ice: 0, gun: 0, act: 0 };
     this.sq = new Spring(260, 15); this.kickZ = new Spring(230, 19); this.kickP = new Spring(190, 15); this.push = new Spring(120, 13);
@@ -193,7 +193,7 @@ export class Kid {
     if (A) { rP.lerp(v3(A.r[0], A.r[1] + hy, A.r[2]), wA); lP.lerp(v3(A.l[0], A.l[1] + hy, A.l[2]), wA); rQ.slerp(qE(q4(), A.rq[0], A.rq[1], A.rq[2]), wA); lQ.slerp(qE(q4(), A.lq[0], A.lq[1], A.lq[2]), wA); if (A.rPole) rPole.set(A.rPole[0], A.rPole[1], A.rPole[2]); if (A.lPole) lPole.set(A.lPole[0], A.lPole[1], A.lPole[2]); if (A.ball > 0) { ballR = A.ball; } }
 
     // 手腕朝向做时间平滑，避免不同动作混合时四元数走远路造成翻腕
-    const hk2 = this.hq ? 1 - Math.exp(-34 * dt) : 1; if (!this.hq) this.hq = [new Q4(), new Q4()]; rQ.copy(this.hq[1].slerp(rQ, hk2)); lQ.copy(this.hq[0].slerp(lQ, hk2));
+    const hk2 = this.hq ? 1 - Math.exp(-34 * dt) : 1; this.tk = 1 - Math.exp(-15 * dt); if (!this.hq) this.hq = [new Q4(), new Q4()]; rQ.copy(this.hq[1].slerp(rQ, hk2)); lQ.copy(this.hq[0].slerp(lQ, hk2));
     this.str = 1.16 + 0.34 * wu; this._arm(1, rP, rQ, rPole, Pc, Qc); this._arm(0, lP, lQ, lPole, Pc, Qc);
     // 手中雪球：放在掌心前侧
     if (ballR > 0.02) { ballP.set(-0.062 - 0.03 * ballR, -0.075, -0.03).applyQuaternion(rQ).add(rP); if (A && A.ballP) ballP.set(A.ballP[0], A.ballP[1] + hy, A.ballP[2]); if (slot === 0 && wq < 0.5 && this.formT >= 0 && this.formT < 0.3 && !act) ballP.lerpVectors(rP, lP, 0.5); }
@@ -287,11 +287,22 @@ export class Kid {
   _rot(i, q, parent) { this.bones[i].quaternion.copy(parent).invert().multiply(q); }
 
   /** 双骨 IK：返回肘/膝位置（写入 mid），并给出拉伸系数 */
-  _ik(S, W, a, b, pole, mid, maxS) {
+  _ik(S, W, a, b, pole, mid, maxS, key = -1) {
     const d = v3().subVectors(W, S); let L = d.length(); const m = a + b; let st = 1; if (L > m * 0.998) { st = Math.min(maxS, L / (m * 0.998)); } a *= st; b *= st; d.multiplyScalar(1 / (L || 1)); L = Math.min(L, (a + b) * 0.9995); if (L < Math.abs(a - b) + 0.01) L = Math.abs(a - b) + 0.01;
     W.copy(d).multiplyScalar(L).add(S);
     const ca = clamp((a * a + L * L - b * b) / (2 * a * L), -1, 1), sa = Math.sqrt(1 - ca * ca), o = v3().copy(pole).addScaledVector(d, -pole.dot(d)); if (o.lengthSq() < 1e-6) o.set(0, 0, 1); o.normalize();
+    if (key >= 0) { // 手肘绕手臂轴转过去，不瞬移：极向量快与手臂平行时目标方位会突然翻到另一侧
+      const e = this.eo[key]; if (!e) this.eo[key] = new V3().copy(o);
+      else { e.addScaledVector(d, -e.dot(d)); if (e.lengthSq() > 1e-4) { e.normalize(); const x = v3().crossVectors(e, o).dot(d), an = Math.atan2(x, e.dot(o)) * this.tk; o.copy(e).applyAxisAngle(d, an); } e.copy(o); }
+    }
     mid.copy(S).addScaledVector(d, a * ca).addScaledVector(o, a * sa); return st;
+  }
+
+  /** 方向立即到位，只把绕骨骼自身的扭转做时间平滑：肘部折满或手臂举直时最小旋转的转轴会突然反向 */
+  _twist(k, q, f) {
+    let s = this.tw[k]; if (!s) s = this.tw[k] = { q: new Q4().copy(q), d: new V3().copy(f) };
+    else q.copy(q4().setFromUnitVectors(s.d, f).multiply(s.q).slerp(q, this.tk)).normalize();
+    s.q.copy(q); s.d.copy(f); return q;
   }
 
   /** side 1=右手。hand 为掌心目标，Qw 为臂空间朝向（-Y 指尖，-Z 拇指） */
@@ -300,9 +311,9 @@ export class Kid {
     const off = v3().copy(R[iU]), S = v3(), W = v3(0, HANDLEN, 0).applyQuaternion(Qw).add(hand);
     // 耸肩：肩关节向目标微移，扩大可达范围
     S.copy(off).applyQuaternion(Qc).add(Pc); const re = v3().subVectors(W, S), l = re.length(), sh = (0.05 + 0.05 * this.w.up) * smooth(0.22, 0.42, l); S.addScaledVector(re, sh / (l || 1)); off.copy(S).sub(Pc).applyQuaternion(q4().copy(Qc).invert()); bn[iU].position.copy(off);
-    const E = v3(), st = this._ik(S, W, ARM.up, ARM.fore, pole, E, this.str), dir = side ? dirR : dirL, ua = v3().subVectors(E, S).normalize(), fa = v3().subVectors(W, E).normalize();
+    const E = v3(), st = this._ik(S, W, ARM.up, ARM.fore, pole, E, this.str, side), dir = side ? dirR : dirL, ua = v3().subVectors(E, S).normalize(), fa = v3().subVectors(W, E).normalize();
     // 以胸腔带动的方向为基准做最小旋转，避免肩部扭麻花
-    const d0 = v3().copy(dir).applyQuaternion(Qc), Qu = q4().setFromUnitVectors(d0, ua).multiply(Qc), d1 = v3().copy(dir).applyQuaternion(Qu), Qf = q4().setFromUnitVectors(d1, fa).multiply(Qu);
+    const d0 = v3().copy(dir).applyQuaternion(Qc), Qu = this._twist(side * 2, q4().setFromUnitVectors(d0, ua).multiply(Qc), ua), d1 = v3().copy(dir).applyQuaternion(Qu), Qf = this._twist(side * 2 + 1, q4().setFromUnitVectors(d1, fa).multiply(Qu), fa);
     this._rot(iU, Qu, Qc); this._rot(iU + 1, Qf, Qu); bn[iU + 1].position.copy(R[iU + 1]).multiplyScalar(st); bn[iU + 2].position.copy(R[iU + 2]).multiplyScalar(st);
     this._rot(iU + 2, q4().copy(Qw).multiply(side ? bindR : bindL), Qf); void sg; iv = jv; iq = jq;
   }

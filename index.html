@@ -1,9 +1,21 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-v="1223-5ad4">
+<html lang="zh-CN" data-v="1223-ed92">
 <head>
 <meta charset="utf-8">
-<title>圣诞雪仗</title>
-<meta name="description" content="在圣诞小镇里打一场 3D 雪仗：徒手捏雪球，或者收集更多雪，把雪球升级成手枪、步枪和火箭筒。支持个人战与团队战，键鼠、触屏、手柄都能玩。">
+<title>Snowball Town · 圣诞雪仗</title>
+<meta name="description" content="A free 3D snowball fight in a Christmas town. Pack snowballs by hand, or gather snow to build a pistol, a rifle and a rocket launcher. Plays in your browser on phone, tablet and desktop. 圣诞小镇里的 3D 雪仗，打开网页就能玩。">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Snowball Town">
+<meta property="og:url" content="https://pxdnbxybhv-creator.github.io/snowball-town/">
+<meta property="og:title" content="Snowball Town: a 3D Christmas snowball fight">
+<meta property="og:description" content="Gather snow, upgrade your snowball into a rocket launcher, and win the town. Free, in your browser, no install.">
+<meta property="og:image" content="https://pxdnbxybhv-creator.github.io/snowball-town/docs/card.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Three kids in winter outfits aim snow launchers in front of a glowing Christmas tree in a snowy town square">
+<meta property="og:locale" content="en_US">
+<meta property="og:locale:alternate" content="zh_CN">
+<meta name="twitter:card" content="summary_large_image">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#16233f">
 <meta name="color-scheme" content="dark">
@@ -14,13 +26,30 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="icons/icon-180.png">
-<link rel="preload" href="assets/ui/display.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="css/game.css?v=2eabf216">
-<script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/addons/","./js/audio/audio.js":"./js/audio/audio.js?v=9702ca7e","./js/audio/bank.js":"./js/audio/bank.js?v=dd861aa9","./js/audio/music.js":"./js/audio/music.js?v=6596bc96","./js/audio/score.js":"./js/audio/score.js?v=2689b979","./js/audio/synth.js":"./js/audio/synth.js?v=667bfcb5","./js/config.js":"./js/config.js?v=a633c9f7","./js/control/camera.js":"./js/control/camera.js?v=43b062c6","./js/control/input.js":"./js/control/input.js?v=deb28044","./js/core/settings.js":"./js/core/settings.js?v=e5525ff1","./js/core/util.js":"./js/core/util.js?v=8c64fc89","./js/data/skins.js":"./js/data/skins.js?v=705d1763","./js/main.js":"./js/main.js?v=96ae4130","./js/map/build-core.js":"./js/map/build-core.js?v=f2dc7a9d","./js/map/build-houses.js":"./js/map/build-houses.js?v=6d9e7c88","./js/map/build-props.js":"./js/map/build-props.js?v=9d12f575","./js/map/build-trees.js":"./js/map/build-trees.js?v=39020e35","./js/map/dynamic.js":"./js/map/dynamic.js?v=b5392b58","./js/map/geo.js":"./js/map/geo.js?v=71aed53a","./js/map/layout.js":"./js/map/layout.js?v=267637aa","./js/map/mats.js":"./js/map/mats.js?v=7d00414c","./js/map/town.js":"./js/map/town.js?v=4f245fb7","./js/render/char/anim.js":"./js/render/char/anim.js?v=3083b6fe","./js/render/char/extras.js":"./js/render/char/extras.js?v=2faf1bf2","./js/render/char/material.js":"./js/render/char/material.js?v=5cf0a73c","./js/render/char/model.js":"./js/render/char/model.js?v=58a01df7","./js/render/char/rig.js":"./js/render/char/rig.js?v=a1dd180f","./js/render/char/skins.js":"./js/render/char/skins.js?v=343f39d1","./js/render/char/textures.js":"./js/render/char/textures.js?v=30a53afe","./js/render/characters.js":"./js/render/characters.js?v=99d0f232","./js/render/fx.js":"./js/render/fx.js?v=b632a94b","./js/render/fx/chunks.js":"./js/render/fx/chunks.js?v=85dc9f6b","./js/render/fx/common.js":"./js/render/fx/common.js?v=4d6684af","./js/render/fx/decals.js":"./js/render/fx/decals.js?v=d508ff26","./js/render/fx/particles.js":"./js/render/fx/particles.js?v=34479c88","./js/render/fx/shots.js":"./js/render/fx/shots.js?v=978905ad","./js/render/ground-bake.js":"./js/render/ground-bake.js?v=4d237f65","./js/render/ground-noise.js":"./js/render/ground-noise.js?v=70702721","./js/render/ground.js":"./js/render/ground.js?v=693a3841","./js/render/post-pass.js":"./js/render/post-pass.js?v=22e39704","./js/render/post.js":"./js/render/post.js?v=b3ad499a","./js/render/shading.js":"./js/render/shading.js?v=7a4531dd","./js/render/sky-palette.js":"./js/render/sky-palette.js?v=ab5677f4","./js/render/sky.js":"./js/render/sky.js?v=9ba6fd6b","./js/render/snowfall.js":"./js/render/snowfall.js?v=0f045e66","./js/render/stage.js":"./js/render/stage.js?v=85966c4c","./js/sim/bots.js":"./js/sim/bots.js?v=b76e5028","./js/sim/game.js":"./js/sim/game.js?v=d98e01bf","./js/sim/nav.js":"./js/sim/nav.js?v=af01a468","./js/sim/world.js":"./js/sim/world.js?v=d4986911","./js/ui/dom.js":"./js/ui/dom.js?v=3f39ac08","./js/ui/hud.js":"./js/ui/hud.js?v=5eb6d61c","./js/ui/icons.js":"./js/ui/icons.js?v=b107b5b2","./js/ui/menu.js":"./js/ui/menu.js?v=ef75bbf2","./js/ui/minimap.js":"./js/ui/minimap.js?v=508dd489","./js/ui/paper.js":"./js/ui/paper.js?v=8dcbb31e","./js/ui/plates.js":"./js/ui/plates.js?v=23f634a5","./js/ui/reticle.js":"./js/ui/reticle.js?v=debb5d81","./js/ui/ui.js":"./js/ui/ui.js?v=fc6a1771"}}</script>
+<script>
+// 首屏就用对的语言，并只预载对应的字体；判断规则与 js/core/i18n.js 相同
+(function (d) {
+  var q = (location.search.match(/[?&]lang=(en|zh)(?=&|$)/) || [])[1], s;
+  try { s = JSON.parse(localStorage.getItem('snowtown.settings.v1') || '{}').lang; } catch (e) { /* 忽略 */ }
+  var en = (q || (s === 'en' || s === 'zh' ? s : /^zh/i.test((navigator.languages && navigator.languages[0]) || navigator.language || 'en') ? 'zh' : 'en')) === 'en';
+  window.__lang = en ? 'en' : 'zh'; d.documentElement.lang = en ? 'en' : 'zh-CN'; d.title = en ? 'Snowball Town' : '圣诞雪仗';
+  d.querySelector('meta[name=apple-mobile-web-app-title]').content = d.title;
+  if (en) d.querySelector('link[rel=manifest]').href = 'manifest.en.webmanifest';
+  var l = d.createElement('link'); l.rel = 'preload'; l.as = 'font'; l.type = 'font/woff2'; l.crossOrigin = ''; l.href = en ? 'assets/ui/display-en.woff2' : 'assets/ui/display.woff2'; d.head.appendChild(l);
+})(document);
+</script>
+<link rel="stylesheet" href="css/game.css?v=d8db3eef">
+<script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/addons/","./js/audio/audio.js":"./js/audio/audio.js?v=9702ca7e","./js/audio/bank.js":"./js/audio/bank.js?v=dd861aa9","./js/audio/music.js":"./js/audio/music.js?v=6596bc96","./js/audio/score.js":"./js/audio/score.js?v=2689b979","./js/audio/synth.js":"./js/audio/synth.js?v=667bfcb5","./js/config.js":"./js/config.js?v=a8e973da","./js/control/camera.js":"./js/control/camera.js?v=43b062c6","./js/control/input.js":"./js/control/input.js?v=deb28044","./js/core/i18n.js":"./js/core/i18n.js?v=ff606405","./js/core/settings.js":"./js/core/settings.js?v=5a211598","./js/core/util.js":"./js/core/util.js?v=8c64fc89","./js/data/skins.js":"./js/data/skins.js?v=46cdc61a","./js/main.js":"./js/main.js?v=e4e3e74b","./js/map/build-core.js":"./js/map/build-core.js?v=86663006","./js/map/build-houses.js":"./js/map/build-houses.js?v=6d9e7c88","./js/map/build-props.js":"./js/map/build-props.js?v=ac8f51c7","./js/map/build-trees.js":"./js/map/build-trees.js?v=7e6fe280","./js/map/dynamic.js":"./js/map/dynamic.js?v=6eced75e","./js/map/geo.js":"./js/map/geo.js?v=23756bef","./js/map/layout.js":"./js/map/layout.js?v=267637aa","./js/map/mats.js":"./js/map/mats.js?v=7d00414c","./js/map/town.js":"./js/map/town.js?v=b85ea6c1","./js/render/char/anim.js":"./js/render/char/anim.js?v=3fff221f","./js/render/char/extras.js":"./js/render/char/extras.js?v=2faf1bf2","./js/render/char/material.js":"./js/render/char/material.js?v=5cf0a73c","./js/render/char/model.js":"./js/render/char/model.js?v=58a01df7","./js/render/char/rig.js":"./js/render/char/rig.js?v=a1dd180f","./js/render/char/skins.js":"./js/render/char/skins.js?v=343f39d1","./js/render/char/textures.js":"./js/render/char/textures.js?v=30a53afe","./js/render/characters.js":"./js/render/characters.js?v=99d0f232","./js/render/fx.js":"./js/render/fx.js?v=b632a94b","./js/render/fx/chunks.js":"./js/render/fx/chunks.js?v=85dc9f6b","./js/render/fx/common.js":"./js/render/fx/common.js?v=4d6684af","./js/render/fx/decals.js":"./js/render/fx/decals.js?v=d508ff26","./js/render/fx/particles.js":"./js/render/fx/particles.js?v=34479c88","./js/render/fx/shots.js":"./js/render/fx/shots.js?v=978905ad","./js/render/ground-bake.js":"./js/render/ground-bake.js?v=4d237f65","./js/render/ground-noise.js":"./js/render/ground-noise.js?v=70702721","./js/render/ground.js":"./js/render/ground.js?v=693a3841","./js/render/post-pass.js":"./js/render/post-pass.js?v=22e39704","./js/render/post.js":"./js/render/post.js?v=b3ad499a","./js/render/shading.js":"./js/render/shading.js?v=7a4531dd","./js/render/sky-palette.js":"./js/render/sky-palette.js?v=ab5677f4","./js/render/sky.js":"./js/render/sky.js?v=9ba6fd6b","./js/render/snowfall.js":"./js/render/snowfall.js?v=0f045e66","./js/render/stage.js":"./js/render/stage.js?v=85966c4c","./js/sim/bots.js":"./js/sim/bots.js?v=b76e5028","./js/sim/game.js":"./js/sim/game.js?v=aba08252","./js/sim/nav.js":"./js/sim/nav.js?v=af01a468","./js/sim/world.js":"./js/sim/world.js?v=d4986911","./js/ui/dom.js":"./js/ui/dom.js?v=b92c185e","./js/ui/hud.js":"./js/ui/hud.js?v=7704fcd3","./js/ui/icons.js":"./js/ui/icons.js?v=e4ed7c4b","./js/ui/menu.js":"./js/ui/menu.js?v=612c1205","./js/ui/minimap.js":"./js/ui/minimap.js?v=508dd489","./js/ui/paper.js":"./js/ui/paper.js?v=8dcbb31e","./js/ui/plates.js":"./js/ui/plates.js?v=7de086d1","./js/ui/reticle.js":"./js/ui/reticle.js?v=debb5d81","./js/ui/ui.js":"./js/ui/ui.js?v=4e92a13d"}}</script>
 </head>
 <body>
 <canvas id="view" aria-label="游戏画面"></canvas>
-<div id="ui"><div id="boot"><img src="assets/ui/logo.svg" alt="圣诞雪仗" width="320"><p>正在载入</p></div></div>
-<script type="module" src="js/main.js?v=96ae4130"></script>
+<div id="ui"><div id="boot"><img alt="" width="320"><p></p></div></div>
+<script>
+(function (en, b) {
+  b.firstChild.src = en ? 'assets/ui/logo-en-stack.svg' : 'assets/ui/logo.svg'; b.firstChild.alt = document.title; b.lastChild.textContent = en ? 'Loading' : '正在载入';
+  document.getElementById('view').setAttribute('aria-label', en ? 'Game view' : '游戏画面');
+})(window.__lang === 'en', document.getElementById('boot'));
+</script>
+<script type="module" src="js/main.js?v=e4e3e74b"></script>
 </body>
 </html>

@@ -375,10 +375,23 @@ export class Match {
     } else if (this.mode === 'team') { /* 自己炸倒自己不扣队伍分 */ } else v.stats.ko = Math.max(0, v.stats.ko - 1);
     this.emit('ko', { victim: v.id, attacker: a.id, slot, head, assist, ended });
     if (a !== v && a.streak >= 3) this.emit('streak', { p: a.id, n: a.streak });
-    this.pickups.push({ id: this._bagId++, kind: 'bag', x: v.x, y: this.world.floorAt(v.x, v.z, 0.3, v.y + 0.5), z: v.z, active: true, at: this.time + PICKUPS.bag.life, amount: SNOW.dropBag + Math.floor(v.snow * 0.3), spot: false });
+    const bag = this._bagSpot(v, a);
+    this.pickups.push({ id: this._bagId++, kind: 'bag', x: bag.x, y: bag.y, z: bag.z, active: true, at: this.time + PICKUPS.bag.life, amount: SNOW.dropBag + Math.floor(v.snow * 0.3), spot: false });
     v.snow = Math.floor(v.snow * SNOW.dropKeep);
     v.tier = Math.max(0, v.tier - 1);
     this._checkLead(); this._checkWin();
+  }
+
+  /** 雪包掉在雪人旁边约 0.95 m 的空位，优先朝击倒者一侧；四周都不行就落在原地 */
+  _bagSpot(v, a) {
+    const w = this.world, B = this.layout.bounds, base = a !== v ? Math.atan2(a.x - v.x, a.z - v.z) : 0;
+    for (const o of [0, 0.8, -0.8, 1.6, -1.6, 2.4, -2.4, Math.PI]) {
+      const x = v.x + Math.sin(base + o) * 0.95, z = v.z + Math.cos(base + o) * 0.95;
+      if (x < B.minX + 0.5 || x > B.maxX - 0.5 || z < B.minZ + 0.5 || z > B.maxZ - 0.5) continue;
+      const y = w.floorAt(x, z, 0.3, v.y + 0.5);
+      if (Math.abs(y - v.y) < 0.6 && w.fits(x, z, 0.35, y, 1) && w.clear(v.x, v.y + 0.6, v.z, x, y + 0.6, z)) return { x, y, z };
+    }
+    return { x: v.x, y: w.floorAt(v.x, v.z, 0.3, v.y + 0.5), z: v.z };
   }
 
   _checkLead() {

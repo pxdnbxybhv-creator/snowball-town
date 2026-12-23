@@ -1,5 +1,6 @@
 // DOM 小工具：建节点、值变了才写、键位提示。
 import { icon } from './icons.js';
+import { L } from '../core/i18n.js';
 
 /** h('div', { class:'a', onclick }, '文字', 节点, ...)；html 属性写入受信任的 SVG 字符串 */
 export function h(tag, attrs, ...kids) {
@@ -24,16 +25,21 @@ export const seticon = (e, name) => { if (e._i !== name) { e._i = name; e.innerH
 export const show = (e, on) => { on = !!on; if (e._v !== on) { e._v = on; e.hidden = !on; } };
 export const fmtTime = (s) => { s = Math.max(0, Math.ceil(s)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
 
-// 键位：字符串为文字键帽，{i} 为图标键帽；t 供读屏与说明文字
+/** 英文复数与序数：plural(1, 'KO') → 1 KO；ordinal(2) → 2nd */
+export const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+export const ordinal = (n) => { const t = n % 100, u = n % 10; return `${n}${t > 10 && t < 14 ? 'th' : u === 1 ? 'st' : u === 2 ? 'nd' : u === 3 ? 'rd' : 'th'}`; };
+
+// 键位：字符串为文字键帽，{i} 为图标键帽；t 供读屏与说明文字。[中文, 英文]
 const K = {
-  kbm: { fire: { i: 'mouseL', t: '鼠标左键' }, aim: { i: 'mouseR', t: '鼠标右键' }, collect: 'E', upgrade: 'F', reload: 'R', jump: '空格', scores: 'Tab', pause: 'Esc', slot: '1-4', move: 'WASD', look: '鼠标' },
-  pad: { fire: 'RT', aim: 'LT', collect: 'X', upgrade: 'Y', reload: 'B', jump: 'A', scores: 'View', pause: 'Menu', slot: 'RB', move: '左摇杆', look: '右摇杆' },
-  touch: { fire: { i: 'ball', t: '开火键' }, aim: { i: 'aim', t: '瞄准键' }, collect: { i: 'collect', t: '收集键' }, upgrade: { i: 'upgrade', t: '升级键' }, reload: { i: 'reload', t: '装填键' }, jump: { i: 'jump', t: '跳跃键' }, scores: '点比分牌', pause: { i: 'pause', t: '暂停键' }, slot: '点武器', move: '左侧摇杆', look: '右侧滑动' },
+  kbm: { fire: { i: 'mouseL', t: ['鼠标左键', 'Left click'] }, aim: { i: 'mouseR', t: ['鼠标右键', 'Right click'] }, collect: 'E', upgrade: 'F', reload: 'R', jump: ['空格', 'Space'], scores: 'Tab', pause: 'Esc', slot: '1-4', move: 'WASD', look: ['鼠标', 'Mouse'] },
+  pad: { fire: 'RT', aim: 'LT', collect: 'X', upgrade: 'Y', reload: 'B', jump: 'A', scores: 'View', pause: 'Menu', slot: 'RB', move: ['左摇杆', 'L stick'], look: ['右摇杆', 'R stick'] },
+  touch: { fire: { i: 'ball', t: ['开火键', 'Fire button'] }, aim: { i: 'aim', t: ['瞄准键', 'Aim button'] }, collect: { i: 'collect', t: ['收集键', 'Gather button'] }, upgrade: { i: 'upgrade', t: ['升级键', 'Upgrade button'] }, reload: { i: 'reload', t: ['装填键', 'Reload button'] }, jump: { i: 'jump', t: ['跳跃键', 'Jump button'] }, scores: ['点比分牌', 'Tap score'], pause: { i: 'pause', t: ['暂停键', 'Pause button'] }, slot: ['点武器', 'Tap weapon'], move: ['左侧摇杆', 'Left stick'], look: ['右侧滑动', 'Swipe right'] },
 };
+const say = (v) => (Array.isArray(v) ? L(v[0], v[1]) : v);
 let mode = 'kbm';
 function fill(e) {
   const v = K[mode][e.dataset.key];
-  if (typeof v === 'string') { e.textContent = v; e.removeAttribute('aria-label'); e.classList.remove('pic'); } else { e.innerHTML = icon(v.i); e.setAttribute('aria-label', v.t); e.setAttribute('role', 'img'); e.classList.add('pic'); }
+  if (!v.i) { e.textContent = say(v); e.removeAttribute('aria-label'); e.classList.remove('pic'); } else { e.innerHTML = icon(v.i); e.setAttribute('aria-label', say(v.t)); e.setAttribute('role', 'img'); e.classList.add('pic'); }
 }
 /** 键帽元素，输入方式变化时自动改写 */
 export const key = (act) => { const e = h('kbd', { class: 'key', 'data-key': act }); fill(e); return e; };

@@ -1,6 +1,7 @@
 // 头顶名牌、道具名牌与伤害飘字：DOM 池 + transform，投影自己算，不读布局。
 import { PICKUPS, PLAYER, SNOW } from '../config.js';
 import { clamp } from '../core/util.js';
+import { L } from '../core/i18n.js';
 import { h, ico, put, cls, sty, seticon } from './dom.js';
 import { TEAM_ICON } from './icons.js';
 
@@ -41,15 +42,22 @@ export class Plates {
       for (const [, it] of near) { if (k >= 2) break; if (!match.world.clear(c.x, c.y, c.z, it.x, it.y + 0.6, it.z)) continue; const q = this.items[k++]; q.it = it; this._label(q, it, me); }
       while (k < 2) this.items[k++].it = null;
     }
+    let px = -999, py = -999;
     for (const q of this.items) {
       const it = q.it, on = it && it.active && this._project(it.x, it.y + 1.12, it.z, W, H) && this.o[0] > 0 && this.o[0] < W && this.o[1] > 0 && this.o[1] < H;
-      if (on) q.e.style.transform = `translate3d(${this.o[0].toFixed(1)}px,${this.o[1].toFixed(1)}px,0) translate(-50%,-100%)`;
+      if (on) {
+        const x = this.o[0]; let y = this.o[1]; if (Math.abs(x - px) < 170 && Math.abs(y - py) < 27) y = py - 27; px = x; py = y;   // 两块名牌挨着时上下错开
+        q.e.style.transform = `translate3d(${x.toFixed(1)}px,${y.toFixed(1)}px,0) translate(-50%,-100%)`;
+      }
       sty(q.e, 'visibility', on ? 'visible' : 'hidden');
     }
   }
   _label(q, it, me) {
-    let name = '圣诞礼物', does = '随机惊喜', no = false; const C = PICKUPS.cocoa;
-    if (it.kind === 'cocoa') { name = '热可可'; const full = me.hp >= PLAYER.hp - 1; no = full && me.shield >= C.shield; does = no ? '现在用不上' : full ? `+${C.shield} 护盾` : `+${C.heal} 体温`; } else if (it.kind === 'bag') { name = '雪包'; no = me.snow >= SNOW.max; does = no ? '背包满了' : `+${Math.round(it.amount)} 雪`; }
+    let name = L('圣诞礼物', 'Christmas gift'), does = L('随机惊喜', 'Surprise!'), no = false; const C = PICKUPS.cocoa;
+    if (it.kind === 'cocoa') {
+      const full = me.hp >= PLAYER.hp - 1; no = full && me.shield >= C.shield; name = L('热可可', 'Hot cocoa');
+      does = no ? L('现在用不上', 'Not needed now') : full ? L(`+${C.shield} 护盾`, `+${C.shield} shield`) : L(`+${C.heal} 体温`, `+${C.heal} warmth`);
+    } else if (it.kind === 'bag') { const n = Math.round(it.amount); no = me.snow >= SNOW.max; name = L('雪包', 'Snow bag'); does = no ? L('背包满了', 'No room') : L(`+${n} 雪`, `+${n} snow`); }
     seticon(q.i, it.kind); put(q.n, name); put(q.f, does); cls(q.e, 'no', no);
   }
 

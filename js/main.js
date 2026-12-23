@@ -1,5 +1,6 @@
 // 装配与主循环。各模块接口见 docs/CONTRACT.md
-import { TICK, MODES, BOT_NAMES } from './config.js';
+import { TICK, MODES, BOT_NAMES, BOT_NAMES_EN, NIGHTMARE_WINS, nightmareOpen } from './config.js';
+import { L } from './core/i18n.js';
 import { clamp, lerp, dampAngle, wrapAngle } from './core/util.js';
 import { loadSettings, saveSettings } from './core/settings.js';
 import { SKINS } from './data/skins.js';
@@ -55,8 +56,8 @@ async function boot() {
   });
   ui.show('loading');
   const weights = { stage: 0.35, town: 0.4, characters: 0.15, fx: 0.1 }, got = {};
-  const prog = (k) => (v) => { got[k] = v; let s = 0; for (const i in weights) s += weights[i] * (got[i] || 0); ui.progress(s, '正在布置小镇'); };
-  ui.progress(0, '正在布置小镇');
+  const prog = (k) => (v) => { got[k] = v; let s = 0; for (const i in weights) s += weights[i] * (got[i] || 0); ui.progress(s, L('正在布置小镇', 'Decorating the town')); };
+  ui.progress(0, L('正在布置小镇', 'Decorating the town'));
   const stage = new Stage(canvas, settings); view.camera = stage.camera; stage.resize();
   await stage.load(LAYOUT, world, prog('stage')); await nextFrame();
   const town = new Town(stage, LAYOUT, world); await town.load(prog('town')); await nextFrame();
@@ -79,11 +80,12 @@ async function boot() {
   input.onPause = () => pause();
 
   function startMatch(o) {
+    if (o.difficulty === 'nightmare' && !nightmareOpen(settings) && !DBG) o = { ...o, difficulty: 'hard' };
     game.lastOpts = { ...o };
     if (game.match) game.match.dispose();
     const mode = o.mode, n = MODES[mode].players, seed = num('seed', (Math.random() * 1e9) | 0);
-    const names = [...BOT_NAMES].sort(() => Math.random() - 0.5), skins = SKINS.map((s) => s.id).filter((i) => i !== settings.skin).sort(() => Math.random() - 0.5);
-    const roster = [{ name: settings.name || '你', team: 0, bot: false, skin: settings.skin }];
+    const names = [...L(BOT_NAMES, BOT_NAMES_EN)].sort(() => Math.random() - 0.5), skins = SKINS.map((s) => s.id).filter((i) => i !== settings.skin).sort(() => Math.random() - 0.5);
+    const roster = [{ name: settings.name || L('你', 'You'), team: 0, bot: false, skin: settings.skin }];
     for (let i = 1; i < n; i++) roster.push({ name: names[i % names.length], team: i % 2, bot: true, skin: skins[(i - 1) % skins.length] });
     const match = new Match({ world, layout: LAYOUT, mode, roster, seed });
     if (Q.has('auto')) match.players[0].bot = true;          // 调试：让 AI 代打
@@ -106,8 +108,14 @@ async function boot() {
     const winners = team ? (m.winner < 0 ? r : r.filter((p) => p.team === m.winner)) : r;
     const top = winners.slice(0, team ? 5 : 3).map((p) => ({ skin: p.skin, team: p.team, name: p.name, me: p.id === 0 }));
     const won = team ? m.winner === m.players[0].team : m.winner === 0;
+    // 困难难度赢满场次解锁噩梦；progress 只在困难获胜且尚未解锁时给界面
+    let progress = null;
+    if (won && !game.auto && game.lastOpts.difficulty === 'hard' && !nightmareOpen(settings)) {
+      settings.hardWins = (settings.hardWins || 0) + 1; saveSettings(settings);
+      progress = { wins: settings.hardWins, need: NIGHTMARE_WINS, unlocked: nightmareOpen(settings) };
+    }
     input.enable(false); fx.reset(); characters.showPodium(top, LAYOUT.podium, won);
-    setState('results'); ui.show('results', { match: m, won, top }); guard('audio.music', () => audio.music('results'));
+    setState('results'); ui.show('results', { match: m, won, top, progress }); guard('audio.music', () => audio.music('results'));
   }
 
   function pause() { if (game.state !== 'match' || game.paused || game.match.state === 'over') return; game.paused = true; input.enable(false); ui.show('pause'); audio.pause(true); }
@@ -184,7 +192,7 @@ async function boot() {
 
   // 预编译着色器，避免开局卡顿
   if (stage.warmup) await stage.warmup();
-  ui.progress(1, '准备好了');
+  ui.progress(1, L('准备好了', 'Ready'));
   toLobby();
   if (Q.has('start')) startMatch({ mode: Q.get('start') || 'ffa', difficulty: Q.get('diff') || 'normal' });
   if (Q.has('ui') && Q.get('ui') === '0') document.getElementById('ui').style.display = 'none';
@@ -195,6 +203,6 @@ async function boot() {
 boot().catch((e) => {
   console.error(e);
   const d = document.createElement('div'); d.className = 'fatal'; d.setAttribute('role', 'alert');
-  d.textContent = /webgl/i.test(String(e)) ? '这个浏览器没有开启 WebGL 2，无法运行游戏。请换用最新版的 Safari、Chrome 或 Edge。' : `载入失败：${e && e.message || e}。请刷新重试。`;
+  d.textContent = /webgl/i.test(String(e)) ? L('这个浏览器没有开启 WebGL 2，无法运行游戏。请换用最新版的 Safari、Chrome 或 Edge。', 'WebGL 2 is not available in this browser. Please try the latest Safari, Chrome or Edge.') : L(`载入失败：${e && e.message || e}。请刷新重试。`, `Failed to load: ${e && e.message || e}. Please refresh.`);
   document.body.append(d);
 });
