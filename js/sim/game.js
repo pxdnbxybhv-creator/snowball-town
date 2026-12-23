@@ -52,7 +52,7 @@ export class Match {
 
   _makePlayer(id, r) {
     return {
-      id, name: r.name, team: this.mode === 'team' ? r.team : -1, bot: !!r.bot, skin: r.skin ?? id % 8,
+      id, name: r.name, team: this.mode === 'team' ? r.team : -1, bot: !!r.bot, skin: r.skin ?? id % 8, look: r.look || null,
       x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, px: 0, py: 0, pz: 0, grounded: true, landed: 0,
       yaw: 0, pitch: 0, ax: 0, ay: 0, az: 0,
       alive: false, hp: PLAYER.hp, shield: 0,

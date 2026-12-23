@@ -208,3 +208,21 @@ test('倒下掉落的雪包在雪人旁边、可达且能捡到', () => {
   for (let i = 0; i < 60 * 150; i++) { b.update(TICK); const had = new Set(m.pickups.map((x) => x.id)); m.step(TICK); for (const e of m.drain()) { if (e.type === 'ko') { const v = m.players[e.victim], it = m.pickups.find((x) => x.kind === 'bag' && !had.has(x.id)); if (it) { n++; const d = Math.hypot(it.x - v.x, it.z - v.z); if (d > 0.6 && d < 1.2) near++; assert.ok(w.fits(it.x, it.z, 0.25, it.y, 0.8)); } } if (e.type === 'pickup' && e.kind === 'bag') bags++; } }
   assert.ok(n > 5 && near / n > 0.85, `${near}/${n}`); assert.ok(bags > 0);
 });
+
+test('成就：累计、达成、解锁服装、存档', async () => {
+  const mem = {}; globalThis.localStorage = { getItem: (k) => mem[k] ?? null, setItem: (k, v) => { mem[k] = v; } };
+  const { Progress } = await import('../js/core/progress.js'), { ACHIEVEMENTS, ITEMS, SLOTS } = await import('../js/data/outfits.js');
+  assert.equal(new Set(ACHIEVEMENTS.map((a) => a.item)).size, ITEMS.length, '每件服装恰好对应一个成就');
+  for (const a of ACHIEVEMENTS) assert.ok(ITEMS.some((i) => i.id === a.item), a.id); for (const i of ITEMS) assert.ok(SLOTS.some((s) => s.id === i.slot), i.id);
+  const m = { players: [{ stats: { ko: 4, handKo: 1, rocketKo: 0, heads: 2, snow: 300.7, upgrades: 2, best: 6 } }] }, p = new Progress({ hardWins: 0 });
+  for (const a of ACHIEVEMENTS) assert.equal(p.value(a.key), 0, a.key + ' 是有效字段');
+  p.begin(m); assert.deepEqual(p.tick(1).map((a) => a.id), ['streak'], '对局中即时达成'); assert.ok(p.has('wings') && !p.has('santa'));
+  p.onEvent({ type: 'pickup', p: 0 }); p.onEvent({ type: 'pickup', p: 3 });
+  assert.deepEqual(p.end({ finished: true, won: true, mode: 'team', difficulty: 'hard' }).map((a) => a.id), ['first', 'win1']);
+  assert.equal(p.total.pickups, 1); assert.equal(p.total.teamWins, 1); assert.equal(p.total.hardWins, 1); assert.equal(p.total.snow, 300); assert.equal(p.gained.length, 3);
+  p.begin(m); p.end(); assert.equal(p.total.played, 1, '中途退出不算场次'); assert.equal(p.total.ko, 8);
+  p.begin(m, false); assert.equal(p.tick(1).length, 0); p.end({ finished: true, won: true }); assert.equal(p.total.played, 1, 'AI 代打不计');
+  const q = new Progress({}); assert.equal(q.total.ko, 8); assert.ok(q.isNew('santa')); q.seen('santa'); assert.ok(!new Progress({}).isNew('santa'));
+  assert.deepEqual([q.look({ look: { head: 'santa', face: 'beard', back: 'wings', mood: 'stars' } })].map((l) => [l.head, l.face, l.back, l.mood])[0], ['santa', '', 'wings', 'stars'], '没解锁的服装会被清掉');
+  delete globalThis.localStorage;
+});

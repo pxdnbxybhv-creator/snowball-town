@@ -3,6 +3,8 @@ import { h, setKeys, show } from './dom.js';
 import { installPaper } from './paper.js';
 import { buildLoading, buildMenu, buildHelp, buildSettings, buildPause, buildResults } from './menu.js';
 import { Hud } from './hud.js';
+import { buildPadEdit, placePads } from './padedit.js';
+import { buildCloset } from './wardrobe.js';
 import { LAYOUT } from '../map/layout.js';
 import { BOT_NAMES, BOT_NAMES_EN } from '../config.js';
 import { L, lang, setLang } from '../core/i18n.js';
@@ -17,7 +19,7 @@ export class UI {
     this.loading = buildLoading(); this.hud = new Hud(this); this.menu = buildMenu(this); this.pauseBox = buildPause(this);
     this.layers = h('div', { class: 'overlays' });
     root.append(this.loading.el, this.menu.el, this.hud.el, this.layers); show(this.menu.el, false); show(this.hud.el, false);
-    this.setInputMode('kbm');
+    this.setInputMode('kbm'); this.applyPads();
     addEventListener('resize', () => this._resize()); addEventListener('orientationchange', () => setTimeout(() => this._resize(), 260));
     addEventListener('keydown', (e) => this._key(e)); addEventListener('pointerdown', () => root.classList.remove('padnav', 'keynav'), true);
     document.addEventListener('pointerlockerror', () => { this.lockFails = (this.lockFails || 0) + 1; if (this.lockFails > 2) this.noLockHint = true; });
@@ -29,6 +31,9 @@ export class UI {
   /** 设置改动立即生效；拖动音量时合并 */
   apply() { clearTimeout(this._ap); this._ap = 0; this.hooks.settings(); }
   applySoon() { if (!this._ap) this._ap = setTimeout(() => this.apply(), 120); }
+
+  /** 自定义按键布局写到战斗界面上；转屏、改布局、重建 HUD 后都要重来 */
+  applyPads() { placePads(this.hud.el, this.settings.pads); show(this.hud.E.tFire2, this.settings.leftFire); }
 
   /** 切换语言：原地重建大厅、暂停、HUD，不重新载入；对局照常，打开着的对话框原样重开 */
   setLanguage(v) {
@@ -42,8 +47,8 @@ export class UI {
     const menu = buildMenu(this), hud = new Hud(this), m = this.hud.match;
     if (m) { const from = L(BOT_NAMES_EN, BOT_NAMES), to = L(BOT_NAMES, BOT_NAMES_EN); for (const p of m.players) { const i = from.indexOf(p.name); if (p.id === 0) { if (!this.settings.name) p.name = L('你', 'You'); } else if (i >= 0) p.name = to[i]; } }
     swap(this.menu.el, menu.el); this.menu = menu; hud.adopt(this.hud); swap(this.hud.el, hud.el); this.hud = hud; this.pauseBox = buildPause(this);
-    this.setInputMode(this.mode); this.hud.resize(); this.view0 = '';
-    for (const o of open) { this._push(o.name, o.name === 'pause' ? this.pauseBox.el : this._dialog(o.name)); const e = this.stack[this.stack.length - 1].el; e.classList.add('still'); const b = e.querySelector('.dlg-body'); if (b) b.scrollTop = o.y; }
+    this.setInputMode(this.mode); this.applyPads(); this.hud.resize(); this.view0 = '';
+    for (const o of open) { this._push(o.name, o.name === 'pause' ? this.pauseBox.el : this._dialog(o.name).el); const e = this.stack[this.stack.length - 1].el; e.classList.add('still'); const b = e.querySelector('.dlg-body'); if (b) b.scrollTop = o.y; }
     if (open.length) this._focus(this.stack[this.stack.length - 1].el.querySelector('input[name=set-lang]:checked')); else if (was) this._focus(this.menu.tongue);
     this._inert();
   }
@@ -64,12 +69,14 @@ export class UI {
   }
 
   // ---------- 对话框 ----------
-  _dialog(name) { return name === 'help' ? buildHelp(this) : buildSettings(this); }
-  open(name) { this.sound('open'); this._push(name, this._dialog(name)); }
-  close(name) { const i = this.stack.findIndex((s) => s.name === name); if (i < 0) return; const s = this.stack.splice(i, 1)[0]; s.el.remove(); this.sound('close'); this._inert(); this._focus(s.back); }
-  closeAll() { for (const s of this.stack) s.el.remove(); this.stack = []; this._inert(); }
-  _push(name, el) { if (this.stack.some((s) => s.name === name)) return; this.stack.push({ name, el, back: document.activeElement }); this.layers.append(el); this._inert(); this._focus(el.querySelector('.btn') || el.querySelector('.x')); }
-  _inert() { const top = this.stack.length; for (const e of [this.menu.el, this.hud.el, this.results?.el]) if (e) e.inert = top > 0; this.stack.forEach((s, i) => { s.el.inert = i < top - 1; }); }
+  _dialog(name, a) { return name === 'pads' ? buildPadEdit(this) : name === 'closet' ? buildCloset(this, ...a) : { el: name === 'help' ? buildHelp(this) : buildSettings(this) }; }
+  /** 'help' | 'settings' | 'pads'（自定义按键）| 'closet'（衣柜；参数为页签 wear/ach 与部位） */
+  open(name, ...a) { if (this.stack.some((s) => s.name === name)) return; this.sound('open'); const d = this._dialog(name, a); this._push(name, d.el, d); d.draw?.(); d.open?.(); }
+  toCloset(slot) { this.hooks.quit(); this.open('closet', 'wear', slot); }
+  close(name) { const i = this.stack.findIndex((s) => s.name === name); if (i < 0) return; const s = this.stack.splice(i, 1)[0]; s.el.remove(); s.ctl?.closed?.(); this.sound('close'); this._inert(); this._focus(s.back); }
+  closeAll() { for (const s of this.stack) { s.el.remove(); s.ctl?.closed?.(); } this.stack = []; this._inert(); }
+  _push(name, el, ctl) { if (this.stack.some((s) => s.name === name)) return; this.stack.push({ name, el, ctl, back: document.activeElement }); this.layers.append(el); this._inert(); this._focus(el.querySelector('.btn') || el.querySelector('.x')); }
+  _inert() { const top = this.stack.length; for (const e of [this.menu.el, this.hud.el, this.results?.el]) if (e) e.inert = top > 0; this.stack.forEach((s, i) => { s.el.inert = i < top - 1; }); const n = this.stack[top - 1]?.name; this.root.classList.toggle('editing', n === 'pads'); this.dressing = n === 'closet'; this.root.classList.toggle('dressing', this.dressing); }
   _focus(e) { if (e && e.isConnected && this.mode !== 'touch') e.focus({ preventScroll: true }); }
 
   _key(e) {
@@ -109,11 +116,25 @@ export class UI {
   bindMatch(match, layout) { const c = this._cam; if (c?.view?.enabled) c.clearViewOffset(); this.view0 = ''; this.hud.bind(match, layout); }
   setInputMode(mode) { this.mode = mode; this.root.dataset.input = mode; setKeys(this.root, mode); this.hud.stepSig = this.hud.hintSig = ''; }
   onEvent(ev, match, view) { this.hud.onEvent(ev, match, view); }
+  /** 对局中刚达成的成就 */
+  achieved(list) { this.hud.achieved(list); }
 
   /** 大厅与领奖台：平移（必要时缩小）画面，让主体落在面板之外的空白处；只在尺寸或界面变化时计算 */
   _frame(view) {
     const cam = view.camera, W = innerWidth, H = innerHeight; if (!cam || !W || !H) return; this._cam = cam; if (this.settle-- > 0) return;
-    const res = this.screen === 'results', sig = `${this.screen}|${W}|${H}`; if (sig === this.view0 && cam.view?.enabled) return;
+    const res = this.screen === 'results', sig = `${this.screen}|${W}|${H}`;
+    // 衣柜有自己的机位：平移量平滑收回到零，关上后再平滑放回去
+    if (this.dressing || this._ease > 0) {
+      const g = this.dressing ? this.wearing === 'feet' && W < H ? [-0.09, -0.034, 1.18] : [0, 0, 1] :   // 竖屏看鞋：退远一点，脚露在面板上方
+        this._goalSig === sig ? this._goal : null, v = cam.view;
+      if (g) {
+        const k = 1 - Math.exp(-6 * view.dt), z = v?.enabled ? [v.offsetX / W, v.offsetY / H, v.width / W] : [0, 0, 1], n = z.map((a, i) => a + (g[i] - a) * k);
+        this._ease = this.dressing ? 1.6 : this._ease - view.dt; if (this._ease <= 0) n.splice(0, 3, ...g);
+        cam.setViewOffset(W, H, n[0] * W, n[1] * H, n[2] * W, n[2] * H); return;
+      }
+      if (cam.view?.enabled) cam.clearViewOffset(); this.view0 = ''; if ((this._ease -= view.dt) > 0) return;   // 在衣柜里转过屏：等镜头回到大厅机位再重算
+    }
+    if (sig === this.view0 && cam.view?.enabled) return;
     const box = (q) => (res ? this.results.el : this.menu.el).querySelector(q)?.getBoundingClientRect();
     const card = box(res ? '.res-sheet' : '.menu-card'); if (!card || !card.width) return; this.view0 = sig;
     (res ? this.results.el : this.menu.el).style.setProperty('--card', `${Math.round(card.height)}px`);
@@ -127,8 +148,9 @@ export class UI {
     const foot = proj(spot.x, gy - 0.1, spot.z), head = proj(spot.x, gy + (res ? 2.6 : 1.95), spot.z), ppm = foot[2];
     const wide = (res ? (this.results.el.classList.contains('is-team') ? 7.4 : 4.6) : 1.6) * ppm, tall = foot[1] - head[1];
     const k = Math.min(1.9, Math.max(1, wide / (x1 - x0 - 16), tall / (y1 - y0 - 12)));
-    const tx = (x0 + x1) / 2 + (res || !side ? 0 : (x1 - x0) * 0.07), ty = Math.min((foot[1] - H / 2) / k + H / 2, y1 - 8);
-    cam.setViewOffset(W, H, foot[0] - tx * k, foot[1] - ty * k, W * k, H * k);
+    let tx = (x0 + x1) / 2 + (res || !side ? 0 : (x1 - x0) * 0.07); if (!res && side && low) tx = Math.min(tx, W - 18 - low.width / 2);   // 换装牌不贴屏幕边
+    const ty = Math.min((foot[1] - H / 2) / k + H / 2, y1 - 8);
+    this._goal = [(foot[0] - tx * k) / W, (foot[1] - ty * k) / H, k]; this._goalSig = sig; cam.setViewOffset(W, H, this._goal[0] * W, this._goal[1] * H, W * k, H * k);
     if (!res) this.menu.el.style.setProperty('--char', `${Math.round(tx)}px`);
   }
 
@@ -136,5 +158,5 @@ export class UI {
     if (this.screen === 'hud' && match) this.hud.update(dt, view, match);
     else if (this.screen !== 'loading') { if (!match) this._frame(view); this._pad(); }
   }
-  _resize() { this.view0 = ''; this.hud.resize(); }
+  _resize() { this.view0 = ''; this.applyPads(); this.hud.resize(); this.stack[this.stack.length - 1]?.ctl?.draw?.(); }
 }

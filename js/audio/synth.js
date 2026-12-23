@@ -186,6 +186,11 @@ export const SFX = {
   need: { v: 1, render: () => { const o = buf(0.3); modes(o, 0, [[311, 0.7, 0.09], [622, 0.25, 0.05]]); modes(o, 0.09, [[262, 0.7, 0.12], [524, 0.25, 0.06]]); return fadeOut(norm(o, 0.55), 0.06); } },
   // 道具
   cocoa: { v: 1, render: () => { const o = buf(1.3); chord(o, [[0, 72, 0.5], [0.08, 76, 0.5], [0.16, 79, 0.6]], 'box'); for (let k = 0; k < 3; k++) { let ph = 0; const s = Math.round((0.02 + k * 0.075) * SR); for (let i = 0; i < 0.06 * SR; i++) { const t = i / SR; ph += (TAU * (300 + k * 90 + 3400 * t)) / SR; o[s + i] += Math.sin(ph) * Math.sin((Math.PI * t) / 0.06) * 0.2; } } return fadeOut(norm(o, 0.7), 0.4); } },
+  // 成就解锁；三种表情各一声：眨眼“叮”、星星眼一串上行、鬼脸噗噗声
+  unlock: { v: 1, render: () => { const o = buf(2); chord(o, [[0, 74, 0.45], [0.09, 78, 0.45], [0.18, 81, 0.5], [0.27, 86, 0.7], [0.27, 90, 0.4]]); mix(o, PERC.shake.render(0), 0.27, 0.35); return fadeOut(norm(o, 0.75), 0.6); } },
+  moodwink: { v: 1, render: () => { const o = buf(0.8); chord(o, [[0, 88, 0.4], [0.07, 93, 0.6]], 'box'); return fadeOut(norm(o, 0.6), 0.3); } },
+  moodstars: { v: 1, render: () => { const o = buf(1.1); chord(o, [[0, 81, 0.4], [0.05, 85, 0.4], [0.1, 88, 0.45], [0.15, 93, 0.5], [0.2, 97, 0.55]], 'box'); return fadeOut(norm(o, 0.6), 0.4); } },
+  moodtongue: { v: 1, render: () => { const o = buf(0.5); let ph = 0; for (let i = 0; i < o.length; i++) { const t = i / SR, f = 150 - 90 * t; ph += f / SR; const flap = 0.55 + 0.45 * Math.sin(2 * Math.PI * 27 * t); o[i] = (2 * (ph % 1) - 1 + 0.5 * Math.sin(4 * Math.PI * ph)) * flap * Math.min(1, t / 0.02) * Math.exp(-t * 5); } return fadeOut(norm(o, 0.5), 0.15); } },
   gift: { v: 1, render: () => { const o = buf(1.4); chord(o, [[0, 79, 0.45], [0.06, 83, 0.45], [0.12, 86, 0.5], [0.18, 91, 0.65]]); mix(o, sleigh(705), 0.02, 0.35); return fadeOut(norm(o, 0.72), 0.5); } },
   bag: { v: 1, render: () => { const o = buf(0.9), r = mulberry(710); crunch(o, 0, 0.1, r, 0.9); chord(o, [[0.05, 84, 0.45]], 'box'); return fadeOut(norm(o, 0.7), 0.3); } },
   speed: { v: 1, render: () => { const o = buf(1.3), r = mulberry(715); hiss(o, 0, 0.5, bell(0.5, 1.6), 0.5, r, [['bp', (t) => 500 + 7000 * t, 1.3]]); mix(o, PERC.shake.render(1), 0.05, 0.5); chord(o, [[0.05, 84, 0.35], [0.12, 88, 0.35], [0.19, 93, 0.5]]); return fadeOut(norm(o, 0.72), 0.4); } },

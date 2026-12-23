@@ -3,6 +3,7 @@ import { TICK, MODES, BOT_NAMES, BOT_NAMES_EN, NIGHTMARE_WINS, nightmareOpen } f
 import { L } from './core/i18n.js';
 import { clamp, lerp, dampAngle, wrapAngle } from './core/util.js';
 import { loadSettings, saveSettings } from './core/settings.js';
+import { Progress, randomLook } from './core/progress.js';
 import { SKINS } from './data/skins.js';
 import { LAYOUT } from './map/layout.js';
 import { World } from './sim/world.js';
@@ -24,6 +25,7 @@ const num = (k, d) => (Q.has(k) ? +Q.get(k) : d);
 
 const settings = loadSettings();
 if (Q.has('q')) settings.quality = Q.get('q');
+const progress = new Progress(settings); settings.look = progress.look(settings);
 const canvas = /** @type {HTMLCanvasElement} */ (document.getElementById('view'));
 
 /** 传给各模块的每帧视图信息 */
@@ -34,7 +36,7 @@ const view = {
   inputMode: 'kbm', scores: false, ghost: false,
 };
 
-const game = { settings, view, Q, state: 'boot', match: null, bots: null, lastOpts: null };
+const game = { settings, progress, ward: null, view, Q, state: 'boot', match: null, bots: null, lastOpts: null };
 if (DBG) /** @type {any} */ (window).__game = game;
 
 /** 隔离各模块：任何一个出错都不能拖垮主循环，画面必须继续。同一处最多记录 3 次 */
@@ -44,13 +46,21 @@ function guard(name, fn) {
 }
 game.faults = faults;
 
+/** 衣柜镜头对准的高度（离脚底，米） */
+const WARD_Y = { head: 1.25, face: 1.2, neck: 1.05, mood: 1.2, body: 0.9, back: 0.95, feet: 0.6 };
+
 const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r(0)));
 
 async function boot() {
   const world = new World(LAYOUT);
   const ui = new UI(document.getElementById('ui'), settings, {
     start: (o) => startMatch(o), resume: () => resume(), quit: () => toLobby(), rematch: () => startMatch(game.lastOpts),
-    skin: (id) => { settings.skin = id; saveSettings(settings); if (game.state === 'lobby') characters.showLobby(id, LAYOUT.lobby); },
+    skin: (id) => { settings.skin = id; saveSettings(settings); if (game.state === 'lobby') characters.showLobby(id, LAYOUT.lobby, settings.look); },
+    progress,
+    // 衣柜：界面改好 settings.look 后调用 look()；wardrobe(部位|null) 拉近镜头并转到对应朝向；spin(弧度) 手动转身
+    look: () => { saveSettings(settings); if (game.state === 'lobby') characters.showLobby(settings.skin, LAYOUT.lobby, settings.look); },
+    wardrobe: (slot) => { game.ward = slot; characters.turnTo?.(slot === 'back' ? Math.PI * 0.86 : 0); },
+    spin: (d) => characters.spin?.(d),
     settings: () => { saveSettings(settings); stage.setQuality(settings.quality); stage.resize(); audio.applySettings(); },
     sound: (n) => audio.ui(n),
   });
@@ -81,15 +91,16 @@ async function boot() {
 
   function startMatch(o) {
     if (o.difficulty === 'nightmare' && !nightmareOpen(settings) && !DBG) o = { ...o, difficulty: 'hard' };
-    game.lastOpts = { ...o };
+    game.lastOpts = { ...o }; progress.end();      // 中途重开：上一局已发生的数据照样累计
     if (game.match) game.match.dispose();
     const mode = o.mode, n = MODES[mode].players, seed = num('seed', (Math.random() * 1e9) | 0);
     const names = [...L(BOT_NAMES, BOT_NAMES_EN)].sort(() => Math.random() - 0.5), skins = SKINS.map((s) => s.id).filter((i) => i !== settings.skin).sort(() => Math.random() - 0.5);
-    const roster = [{ name: settings.name || L('你', 'You'), team: 0, bot: false, skin: settings.skin }];
-    for (let i = 1; i < n; i++) roster.push({ name: names[i % names.length], team: i % 2, bot: true, skin: skins[(i - 1) % skins.length] });
+    const roster = [{ name: settings.name || L('你', 'You'), team: 0, bot: false, skin: settings.skin, look: settings.look }];
+    for (let i = 1; i < n; i++) roster.push({ name: names[i % names.length], team: i % 2, bot: true, skin: skins[(i - 1) % skins.length], look: randomLook() });
     const match = new Match({ world, layout: LAYOUT, mode, roster, seed });
     if (Q.has('auto')) match.players[0].bot = true;          // 调试：让 AI 代打
     game.match = match; game.bots = new Bots(match, o.difficulty, seed + 1); game.auto = Q.has('auto');
+    progress.begin(match, !game.auto); game.emoteAt = -9; game.ward = null;
     view.me = match.players[0]; view.meId = 0; game.acc = 0; game.overT = 0;
     for (const p of match.players) { p.rx = p.x; p.ry = p.y; p.rz = p.z; p.ryaw = p.yaw; }
     fx.reset(); characters.setMatch(match); ui.bindMatch(match, LAYOUT); rig.reset(view.me);
@@ -98,24 +109,32 @@ async function boot() {
   }
 
   function toLobby() {
+    progress.end(); game.ward = null;
     if (game.match) { game.match.dispose(); game.match = null; }
     view.me = null; view.meId = -1; fx.reset(); input.enable(false);
-    characters.showLobby(settings.skin, LAYOUT.lobby); setState('lobby'); ui.show('menu'); guard('audio.music', () => audio.music('menu')); audio.pause(false);
+    characters.showLobby(settings.skin, LAYOUT.lobby, settings.look); setState('lobby'); ui.show('menu'); guard('audio.music', () => audio.music('menu')); audio.pause(false);
   }
 
   function toResults() {
     const m = game.match, r = m.ranking(), team = m.mode === 'team';
     const winners = team ? (m.winner < 0 ? r : r.filter((p) => p.team === m.winner)) : r;
-    const top = winners.slice(0, team ? 5 : 3).map((p) => ({ skin: p.skin, team: p.team, name: p.name, me: p.id === 0 }));
+    const top = winners.slice(0, team ? 5 : 3).map((p) => ({ skin: p.skin, look: p.look, team: p.team, name: p.name, me: p.id === 0 }));
     const won = team ? m.winner === m.players[0].team : m.winner === 0;
     // 困难难度赢满场次解锁噩梦；progress 只在困难获胜且尚未解锁时给界面
-    let progress = null;
+    let night = null;
     if (won && !game.auto && game.lastOpts.difficulty === 'hard' && !nightmareOpen(settings)) {
       settings.hardWins = (settings.hardWins || 0) + 1; saveSettings(settings);
-      progress = { wins: settings.hardWins, need: NIGHTMARE_WINS, unlocked: nightmareOpen(settings) };
+      night = { wins: settings.hardWins, need: NIGHTMARE_WINS, unlocked: nightmareOpen(settings) };
     }
+    progress.end({ finished: true, won, mode: m.mode, difficulty: game.lastOpts.difficulty });
     input.enable(false); fx.reset(); characters.showPodium(top, LAYOUT.podium, won);
-    setState('results'); ui.show('results', { match: m, won, top, progress }); guard('audio.music', () => audio.music('results'));
+    setState('results'); ui.show('results', { match: m, won, top, progress: night, gained: game.auto ? [] : [...progress.gained] }); guard('audio.music', () => audio.music('results'));
+  }
+
+  /** 做表情：角色动作 + 头顶气泡；纯表现，不进模拟 */
+  function emote(p) {
+    const e = { type: 'emote', p: p.id, mood: p.look?.mood || 'wink', t: game.match.time };
+    guard('characters.ev', () => characters.onEvent(e, game.match, view)); guard('ui.ev', () => ui.onEvent(e, game.match, view)); guard('audio.ev', () => audio.onEvent(e, game.match, view));
   }
 
   function pause() { if (game.state !== 'match' || game.paused || game.match.state === 'over') return; game.paused = true; input.enable(false); ui.show('pause'); audio.pause(true); }
@@ -132,7 +151,7 @@ async function boot() {
   function tick(dt) {
     view.dt = dt; view.t += dt;
     const m = game.match;
-    if (game.state === 'match') matchFrame(game.paused ? 0 : dt, m); else staticCam(game.state === 'results' ? LAYOUT.podium.cam : LAYOUT.lobby.cam);
+    if (game.state === 'match') matchFrame(game.paused ? 0 : dt, m); else staticCam(game.state === 'results' ? LAYOUT.podium.cam : LAYOUT.lobby.cam, dt);
     if (Q.has('cam')) { const c = Q.get('cam').split(',').map(Number); stage.camera.position.set(c[0], c[1], c[2]); stage.camera.lookAt(c[3], c[4], c[5]); stage.camera.updateMatrixWorld(); view.camDist = 9; }
     const live = game.state === 'match' ? m : null, vd = game.paused ? 0 : dt;
     guard('town', () => town.update(vd, view, live)); guard('characters', () => characters.update(vd, view, live));
@@ -143,11 +162,19 @@ async function boot() {
   }
   game.tick = tick;
 
-  function staticCam(c) {
-    const cam = stage.camera, sway = Math.sin(view.t * 0.25) * 0.12, wide = cam.aspect < 1;
+  let wardK = 0, wardY = 0;
+  function staticCam(c, dt) {
+    const cam = stage.camera, sway = Math.sin(view.t * 0.25) * 0.12, wide = cam.aspect < 1, W = game.state === 'lobby' && game.ward;
     // 竖屏时后退，保证角色完整可见
-    const k = wide ? 1.35 : 1, x = c.tx + (c.x - c.tx) * k, y = c.ty + (c.y - c.ty) * k, z = c.tz + (c.z - c.tz) * k;
-    cam.position.set(x + sway, y + Math.sin(view.t * 0.19) * 0.05, z); cam.lookAt(c.tx, c.ty, c.tz);
+    const k = wide ? 1.35 : 1; let x = c.tx + (c.x - c.tx) * k + sway, y = c.ty + (c.y - c.ty) * k + Math.sin(view.t * 0.19) * 0.05, z = c.tz + (c.z - c.tz) * k, tx = c.tx, ty = c.ty, tz = c.tz;
+    // 衣柜：镜头推到角色面前；横屏把角色让到右侧，竖屏让到上方，给面板留位置
+    const q = 1 - Math.exp(-6 * dt); wardK += ((W ? 1 : 0) - wardK) * q; if (W) wardY += ((WARD_Y[game.ward] ?? 0.95) - wardY) * q;
+    if (wardK > 0.002 && game.state === 'lobby') {
+      const s = LAYOUT.lobby, e = wardK * wardK * (3 - 2 * wardK), fl = world.heightAt(s.x, s.z), d = wide ? 4.6 : 3.7, dx = c.x - s.x, dz = c.z - s.z, l = Math.hypot(dx, dz), ux = dx / l, uz = dz / l;
+      const off = wide ? 0 : Math.min(0.62, 0.36 * cam.aspect), low = wide ? 0.75 : 0, px = s.x - uz * off, pz = s.z + ux * off;   // off 沿镜头左侧平移目标点，角色就落在画面右侧
+      x = lerp(x, px + ux * d, e); z = lerp(z, pz + uz * d, e); y = lerp(y, fl + wardY + 0.22, e); tx = lerp(tx, px, e); tz = lerp(tz, pz, e); ty = lerp(ty, fl + wardY - low, e);
+    }
+    cam.position.set(x, y, z); cam.lookAt(tx, ty, tz);
     const fov = c.fov || 50; if (cam.fov !== fov) { cam.fov = fov; cam.updateProjectionMatrix(); }
     cam.updateMatrixWorld(); view.camDist = 9; view.ads = 0;
   }
@@ -158,6 +185,7 @@ async function boot() {
       if (me.alive) {
         rig.look(lk.x, lk.y, dt, m, me, input.mode, Math.abs(act.mx) + Math.abs(act.mz) > 0.1);
         const c = me.cmd, A = rig.aim; c.mx = act.mx; c.mz = act.mz; c.yaw = rig.yaw; c.pitch = rig.pitch; c.ax = A.x; c.ay = A.y; c.az = A.z;
+        if (act.emote && view.t - game.emoteAt > 1.6) { game.emoteAt = view.t; emote(me); }
         c.fire = act.fire; c.jump = act.jump; c.collect = act.collect; c.reload = act.reload; c.upgrade = act.upgrade; if (act.slot >= 0) c.slot = act.slot;
       }
     } else if (me.alive) { rig.yaw = dampAngle(rig.yaw, me.yaw, 8, dt); rig.pitch = lerp(rig.pitch, me.pitch - 0.05, 0.1); }
@@ -181,8 +209,11 @@ async function boot() {
       if (e.type === 'hit' && e.victim === 0) game.hurt = 0.35;
       guard('stage.ev', () => stage.onEvent?.(e, m)); guard('town.ev', () => town.onEvent(e, m)); guard('characters.ev', () => characters.onEvent(e, m, view));
       guard('fx.ev', () => fx.onEvent(e, m, view)); guard('ui.ev', () => ui.onEvent(e, m, view)); guard('audio.ev', () => audio.onEvent(e, m, view));
+      progress.onEvent(e);
+      if (e.type === 'ko' && e.attacker > 0 && m.players[e.attacker].bot && m.players[e.attacker].look?.mood && Math.random() < 0.3) { const b = m.players[e.attacker]; if (b.alive) emote(b); }
       if (e.type === 'overtime') guard('audio.music', () => audio.music('overtime'));
     }
+    if (dt > 0) { const got = progress.tick(dt); if (got.length) { guard('ui.ach', () => ui.achieved?.(got)); guard('audio.ach', () => audio.ui('unlock')); } }
     if (me.alive) rig.update(dt, m, me, act.aim); else rig.death(dt, me.rx, me.ry, me.rz, me.killer > 0 ? m.players[me.killer] : null);
     view.camDist = rig.dist; view.ads = rig.ads; Object.assign(view.aim, rig.aim);
     game.hurt = Math.max(0, (game.hurt || 0) - dt * 0.9);

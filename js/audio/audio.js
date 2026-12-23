@@ -133,6 +133,7 @@ export class GameAudio {
     if (me) { this._play('hurt', { g: clamp(0.45 + e.dmg / 70, 0.45, 1), cat: 'me', force: true }); this._play('hitBody', { g: 0.5, cat: 'body', force: true }); } else this._at('hitBody', e.x, e.y, e.z, { g: mine ? 0.8 : 0.6, cat: 'body', ref: 6, far: 45 });
     if (mine) { if (e.ko) this._play('komark', { g: 0.62, cat: 'me', rate: 1, wet: 0.08 }); else if (e.head) this._play('headmark', { g: 0.5, cat: 'me', rate: 1, wet: 0.05 }); else this._play('hitmark', { g: 0.4, cat: 'me', rate: 0.96 + clamp(e.dmg / 90, 0, 0.3), wet: 0 }); }
   }
+  on_emote(e, m) { const p = this._who(e.p, m), n = `mood${e.mood || 'wink'}`; if (this._mine(e.p)) this._play(n, { g: 0.5, cat: 'me', wet: 0.1 }); else this._at(n, p.x, p.y + 1.4, p.z, { g: 0.6, cat: 'misc', ref: 6, far: 28 }); }
   on_blocked(e) { this._at('blocked', e.x, e.y, e.z, { g: this._mine(e.attacker) || this._mine(e.victim) ? 0.7 : 0.35, cat: 'body', ref: 6, far: 40 }); }
   on_shieldBreak(e, m) { const p = this._who(e.p, m); if (this._mine(e.p)) this._play('shieldBreak', { g: 0.75, cat: 'me' }); else this._at('shieldBreak', p.x, p.y + 1, p.z, { g: 0.75, cat: 'misc', ref: 7, far: 45 }); }
   on_ko(e, m) { const p = this._who(e.victim, m); if (this._mine(e.victim)) { this._play('poof', { g: 0.7, cat: 'me' }); this._play('downed', { g: 0.5, cat: 'me', rate: 1, delay: 0.12, wet: 0.2 }); this._duck(0.35, 1.2); } else this._at('poof', p.x, p.y + 0.8, p.z, { g: 0.85, cat: 'body', ref: 8, far: 55, force: true }); }

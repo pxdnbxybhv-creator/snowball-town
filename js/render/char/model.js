@@ -26,13 +26,13 @@ export async function loadModel(url) {
 
 const cat = (T, arrs) => { const o = new T(arrs.reduce((s, a) => s + a.length, 0)); let k = 0; for (const a of arrs) { o.set(a, k); k += a.length; } return o; };
 /** 合并若干块为一个几何体 */
-export function toGeometry(list, { skin = true, xf = null } = {}) {
+export function toGeometry(list, { skin = true, xf = null, info = null } = {}) {
   const g = new THREE.BufferGeometry(), idx = []; let b = 0; for (const c of list) { idx.push(b ? c.idx.map((v) => v + b) : c.idx); b += c.nv; }
   const pos = cat(Float32Array, list.map((c) => c.pos)); if (xf) xf(pos);
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setAttribute('normal', new THREE.BufferAttribute(cat(Int16Array, list.map((c) => c.nrm)), 4, true));
   g.setAttribute('uv', new THREE.BufferAttribute(cat(Float32Array, list.map((c) => c.uv)), 2));
-  g.setAttribute('aInfo', new THREE.BufferAttribute(cat(Uint8Array, list.map((c) => c.info)), 4));
+  const inf = cat(Uint8Array, list.map((c) => c.info)); if (info) info(inf); g.setAttribute('aInfo', new THREE.BufferAttribute(inf, 4));
   if (skin) { g.setAttribute('skinIndex', new THREE.BufferAttribute(cat(Uint8Array, list.map((c) => c.si)), 4)); g.setAttribute('skinWeight', new THREE.BufferAttribute(cat(Uint8Array, list.map((c) => c.sw)), 4, true)); }
   g.setIndex(new THREE.BufferAttribute(cat(Uint16Array, idx), 1));
   g.computeBoundingSphere(); return g;

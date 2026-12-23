@@ -25,21 +25,22 @@ export const BONES = [
   ['tailB1', 2, [0.02, 1.0, -0.19]], ['tailB2', 22, [0.045, 0.88, -0.225]],
   ['hatA', 4, [0, 1.6, 0.02]], ['hatB', 24, [0, 1.7, 0.05]], ['hatC', 25, [0, 1.75, 0.1]],
   ['hairL', 4, [-0.22, 1.16, 0.06]], ['hairR', 4, [0.22, 1.16, 0.06]],
+  ['wingL', 2, [-0.06, 0.88, 0.2]], ['wingR', 2, [0.06, 0.88, 0.2]],
 ];
 export const B = Object.fromEntries(BONES.map((b, i) => [b[0], i]));
 
 /** 调色板下标。0–15 随角色变化，其余固定 */
 export const PAL = {
   SKIN: 0, SKIN2: 1, HAIR: 2, JACKET: 3, JACKET2: 4, PANTS: 5, SCARF: 6, SCARF2: 7, ACCENT: 8, HAT: 9, HATTRIM: 10, BOOT: 11, BOOTCUFF: 12, MITT: 13, BAG: 14, LEATHER: 15,
-  GOLD: 16, COAL: 17, WHITE: 18, SNOW: 19, RED: 20, GREEN: 21, ICE: 22, WOOD: 23, COPPER: 24, CARROT: 25, CREAM: 26, TINT: 27,
+  GOLD: 16, COAL: 17, WHITE: 18, SNOW: 19, RED: 20, GREEN: 21, ICE: 22, WOOD: 23, COPPER: 24, CARROT: 25, CREAM: 26, TINT: 27, PINK: 28,
 };
-export const PAL_N = 28;
+export const PAL_N = 29;
 
 /** 表面类型：决定细节贴图层、粗糙度、绒毛感等 */
 export const MAT = { SKIN: 0, FACE: 1, PUFFER: 2, KNIT: 3, FUR: 4, CANVAS: 5, LEATHER: 6, HAIR: 7, METAL: 8, GLOSS: 9, WOOD: 10, SNOW: 11, CANDY: 12, FELT: 13, GLASS: 14, STRIPE: 15 };
 
 /** 帽子骨骼是否串成一条（精灵帽尖）；其余帽子左右两件各自独立挂在头上 */
-export const HAT_CHAIN = { elf: true };
+export const HAT_CHAIN = { elf: true, santa: true };
 
 /** 各帽子活动部件（毛球、帽尖、护耳）的绑定位置，覆盖 BONES 里的默认值 */
 export const HAT_BONES = {
@@ -51,4 +52,8 @@ export const HAT_BONES = {
   earflap: { hatA: [-0.262, 1.27, 0.0], hatB: [0.262, 1.27, 0.0] },
   beanie: { hatA: [0, 1.52, 0.1] },
   bear: { hatA: [-0.17, 1.5, 0.0], hatB: [0.17, 1.5, 0.0] },
+  // 服装头饰
+  santa: { hatA: [0.01, 1.57, 0.03], hatB: [0.06, 1.675, 0.06], hatC: [0.16, 1.675, 0.1] },
+  tree: { hatA: [0, 1.6, 0.01] },
+  crown: { hatA: [0, 1.5, 0] },
 };

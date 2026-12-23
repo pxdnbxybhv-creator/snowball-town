@@ -47,6 +47,8 @@
 
 玩家状态字段见 `game.js` 的 `_makePlayer`。
 
+表情 `emote{p,mood}` 不来自模拟，由 `main.js` 的 `emote()` 直接发给角色、界面、声音。
+
 ## 地图数据（js/map/layout.js 导出 LAYOUT，纯数据，Node 可用）
 - `bounds{minX,maxX,minZ,maxZ}`；`heightAt(x,z)`（全平则 null）；`surfaceAt(x,z)` → `'snow'|'road'|'stone'|'wood'|'ice'`，只有 snow 能随地收集
 - `colliders[]`：格式见 `world.js` 顶部注释。`noCam` 相机可穿、`noShot` 弹体可穿、`noWalk` 人可穿

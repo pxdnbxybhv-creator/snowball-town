@@ -5,16 +5,19 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { Mesh, bakeAO, stat } from './geo.mjs';
-import { buildBody } from './kid.mjs';
-import { SKIN_BUILD } from './hats.mjs';
+import { buildParts } from './kid.mjs';
+import { SKIN_BUILD, SKIN_PARTS } from './hats.mjs';
+import { OUTFITS } from './outfits.mjs';
 
 const fast = process.argv.includes('--fast'), OUT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../assets/char/kids.bin');
 const chunks = [], add = (name, m) => { chunks.push([name, m]); console.log(name.padEnd(10), stat(m)); };
 const ao = (m, occ, o) => bakeAO(m, occ, { rays: fast ? 14 : 56, dist: 0.2, power: 1.15, floor: 0.2, ...o });
 
-const body = [buildBody(true), buildBody(false)], skins = SKIN_BUILD.map((f) => [0, 1].map((l) => { const m = new Mesh(); f(m, l === 0); return m; }));
-for (const l of [0, 1]) { ao(body[l], [body[l], skins[0][l]]); add(`body${l}`, body[l]); }
-skins.forEach((s, i) => { for (const l of [0, 1]) { ao(s[l], [body[l], s[l]]); add(`skin${i}_${l}`, s[l]); } });
+const body = [buildParts(true), buildParts(false)], all = (o, skip = []) => Object.keys(o).filter((k) => !skip.includes(k) && k !== 'hairB' && o[k].nv).map((k) => o[k]);
+const skins = SKIN_BUILD.map((f) => [0, 1].map((l) => { const P = Object.fromEntries(SKIN_PARTS.map((k) => [k, new Mesh()])); f(P, l === 0); return P; }));
+for (const l of [0, 1]) for (const [k, m] of Object.entries(body[l])) { ao(m, [...all(body[l]), ...all(skins[0][l])]); add(`${k}_${l}`, m); }
+skins.forEach((s, i) => { for (const l of [0, 1]) for (const [k, m] of Object.entries(s[l])) if (m.nv) { ao(m, [...all(body[l]), ...all(s[l], k === 'hairB' ? ['hair', 'hat'] : [])]); add(`${k}${i}_${l}`, m); } });
+for (const [id, [f, drop]] of Object.entries(OUTFITS)) for (const l of [0, 1]) { const m = new Mesh(); f(m, l === 0); ao(m, [...all(body[l], drop), ...all(skins[0][l], drop), m]); add(`${id}_${l}`, m); }
 let W = null; try { W = await import('./weapons.mjs'); } catch (e) { if (e.code !== 'ERR_MODULE_NOT_FOUND') throw e; }
 if (W) for (const [name, parts] of Object.entries(W.buildWeapons())) for (const [k, m] of Object.entries(parts)) { if (!k.startsWith('glass')) ao(m, [m], { dist: 0.1 }); add(`${name}_${k}`, m); }
 

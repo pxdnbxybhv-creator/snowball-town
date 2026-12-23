@@ -25,6 +25,9 @@ export const HOLD = [
   { g: [0.2, -0.005, -0.15], left: [0, 0.03, -0.3], lrot: [-0.35, 0.1, 1.15], stance: -0.62, muz: [0, 0.085, -0.67], scale: 1.05, drop: 0.03 },
   { g: [0.355, 0.065, -0.09], left: [0, -0.01, -0.235], lrot: [0, 0.15, 0.1], stance: -0.42, muz: [0, 0.165, -0.6], scale: 1.0, drop: 0.045 },
 ];
+/** 常态表情：r / l 为角色右眼、左眼 */
+const MOODS = { wink: { r: EYE.open, l: EYE.happy, m: MOUTH.smirk, b: 0.1 }, stars: { r: EYE.star, l: EYE.star, m: MOUTH.laugh, b: 0.16 }, tongue: { r: EYE.hurt, l: EYE.wide, m: MOUTH.tongue, b: 0.12 } };
+const CAN_BLINK = new Set([EYE.open, EYE.focus, EYE.sad, EYE.wide]), NO_SHINE = new Set([EYE.closed, EYE.happy, EYE.hurt, EYE.star]);
 const PIV = [0, 1.0, 0.02];
 const KICK = [0, 1, 0.5, 2.6];
 const bindR = new Q4().setFromAxisAngle(Z, -ARM.ang), bindL = new Q4().setFromAxisAngle(Z, ARM.ang);
@@ -34,22 +37,29 @@ const HANDLEN = 0.066 * 1.12;
 export class Kid {
   /** @param {{skin:number, team:number, hat:string}} o */
   constructor(o) {
-    this.o = o; const ov = HAT_BONES[o.hat] || {};
+    this.o = { ...o, hat: '' }; this.mood = '';
     this.root = new THREE.Group(); this.root.matrixAutoUpdate = false;
     this.bones = BONES.map(([n]) => { const b = new THREE.Bone(); b.name = n; return b; });
-    const W = BONES.map(([n, , p]) => ov[n] || p); this.rest = [];
-    BONES.forEach(([, par0], i) => { const par = (i === B.hatB || i === B.hatC) && !HAT_CHAIN[o.hat] ? B.head : par0, p = W[i], q = par < 0 ? [0, 0, 0] : W[par]; this.rest.push(new V3(p[0] - q[0], p[1] - q[1], p[2] - q[2])); this.bones[i].position.copy(this.rest[i]); if (par >= 0) this.bones[par].add(this.bones[i]); });
-    this.root.add(this.bones[0]); this.root.updateMatrixWorld(true); this.skeleton = new THREE.Skeleton(this.bones);
+    const W = BONES.map(([, , p]) => p); this.rest = [];
+    BONES.forEach(([, par], i) => { const p = W[i], q = par < 0 ? [0, 0, 0] : W[par]; this.rest.push(new V3(p[0] - q[0], p[1] - q[1], p[2] - q[2])); this.bones[i].position.copy(this.rest[i]); if (par >= 0) this.bones[par].add(this.bones[i]); });
+    this.root.add(this.bones[0]); this.root.updateMatrixWorld(true); this.skeleton = new THREE.Skeleton(this.bones); this.setHat(o.hat);
     this.bones[B.head].scale.setScalar(1.1); this.bones[B.handL].scale.setScalar(1.12); this.bones[B.handR].scale.setScalar(1.12);
     for (const f of [B.footL, B.footR]) this.bones[f].scale.setScalar(1.04);
     // 输出：武器/手中雪球（根空间矩阵 + 缩放）
     this.gun = { slot: 0, m: new THREE.Matrix4(), scale: 0, ammo: 1, spin: 0 }; this.ball = { p: new V3(), r: 0 }; this.clump = { p: new V3(), r: 0 };
-    this.face = { eye: EYE.open, mouth: MOUTH.smile, brow: 0, lit: 1 };
+    this.face = { eye: EYE.open, mouth: MOUTH.smile, brow: 0, lit: 3 };
     this.feet = [[0, 0, 0], [0, 0, 0]]; this.pos = new V3(); this.yaw = 0; this.scale = new V3(1, 1, 1);
     this.reset();
   }
 
+  /** 换帽型：重设帽子骨骼的绑定位置与父子关系 */
+  setHat(hat) {
+    if (this.o.hat === hat) return; this.o.hat = hat; const ov = HAT_BONES[hat] || {}, at = (i) => ov[BONES[i][0]] || BONES[i][2];
+    for (const i of [B.hatA, B.hatB, B.hatC]) { const par = i === B.hatA || !HAT_CHAIN[hat] ? B.head : i - 1, p = at(i), q = at(par); this.rest[i].set(p[0] - q[0], p[1] - q[1], p[2] - q[2]); this.bones[i].position.copy(this.rest[i]); this.bones[par].add(this.bones[i]); this.skeleton.boneInverses[i].makeTranslation(-p[0], -p[1], -p[2]); }
+  }
+
   reset() {
+    this.emo = null;
     this.hq = null; this.tw = [null, null, null, null]; this.eo = [null, null];
     this.t = Math.random() * 10; this.phase = 0; this.vr = 0; this.vf = 0; this.lvr = 0; this.lvf = 0; this.hipYaw = 0; this.back = false;
     this.w = { move: 0, air: 0, col: 0, up: 0, rel: 0, chg: 0, ice: 0, gun: 0, act: 0 };
@@ -61,6 +71,10 @@ export class Kid {
   }
 
   // ---------- 事件 ----------
+  /** 做表情：约 1.4 秒的上半身动作；开火、装填等会立即打断 */
+  onEmote(mood) { this.emo = { name: 'emo', mood: mood || 'wink', t: 0, len: 1.45 }; }
+  /** 打断表情并让持枪姿势立刻归位；返回是否真的打断了 */
+  cutEmote() { if (!this.emo) return false; this.emo = null; this.w.act = 0; this.w.gun = this.lastSlot > 0 ? 1 : 0; this.hq = null; return true; }
   onShoot(slot) { const k = KICK[slot]; this.kickZ.v += k * 1.05; this.kickP.v += k * (slot === 3 ? 1.7 : 2.4); this.push.v += slot === 3 ? 3.4 : k * 0.28; this.sq.v -= slot === 3 ? 1.3 : 0.15; this.spinV += slot === 2 ? 9 : 0; this.fireT = 0; }
   onThrow(c) { this.throwT = 0; this.throwC = c; this.formT = -0.17; }
   onHit(dx, dz, dmg) { const s = Math.sin(this.yaw), k = Math.cos(this.yaw), r = dx * k - dz * s, f = -dx * s - dz * k, a = clamp(dmg / 38, 0.25, 1.25); this.tx.v -= f * 5.2 * a; this.tz.v -= r * 5.2 * a; this.hx.v -= f * 8 * a; this.hz.v -= r * 8 * a; this.sq.v -= 0.9 * a; this.flash = Math.min(1, 0.35 + a * 0.5); this.hurtT = 0; }
@@ -78,7 +92,8 @@ export class Kid {
     c.vr = p.vx * k - p.vz * s; c.vf = -p.vx * s - p.vz * k; c.vy = p.vy; c.grounded = p.grounded; c.pitch = p.pitch; c.slot = p.slot;
     c.charging = p.charging; c.charge = p.charge; c.collecting = p.collecting; c.up = p.upgrading > 0 ? 1 - p.upgrading / SNOW.upgradeTime : -1;
     c.reload = p.reloading > 0 ? 1 - p.reloading / (WEAPONS[p.slot].reload || 1) : -1; c.snow = p.snow / SNOW.max; c.ice = surf === 'ice';
-    c.ammo = p.slot > 0 ? p.mag[p.slot] / WEAPONS[p.slot].mag : 1; c.cool = p.cool; c.snowed = p.snowed; c.hp = p.hp / PLAYER.hp; c.speedy = p.speedUntil > time; c.act = null;
+    c.ammo = p.slot > 0 ? p.mag[p.slot] / WEAPONS[p.slot].mag : 1; c.cool = p.cool; c.snowed = p.snowed; c.hp = p.hp / PLAYER.hp; c.speedy = p.speedUntil > time;
+    const e = this.emo; if (e) { e.t += dt; if (p.charging || p.reloading > 0 || p.collecting || p.upgrading > 0) this.cutEmote(); else if (e.t >= e.len) this.emo = null; } c.act = this.emo;
     this.step(c, dt);
   }
 
@@ -208,10 +223,12 @@ export class Kid {
     const b1 = clamp(-sx * 0.7 - lx, -0.15, 0.9); qE(bn[B.tailB1].quaternion, b1 * 0.6 + 0.03 * Math.sin(t * 5), 0, sz * 0.6); qE(bn[B.tailB2].quaternion, b1 * 0.35 + stream(1) * 0.7, 0, sz * 0.5);
     const hvx = this.hatx.step(dt, clamp(fw * 0.045 + lx * 0.4, -0.3, 0.5)), hvz = this.hatz.step(dt, -this.vr * 0.04), hvy = this.haty.step(dt, clamp(-c.vy * 0.05, -0.35, 0.35) * wa) + 0.05 * run * wm * Math.cos(TAU * 2 * ph + 1);
     const wig = 0.03 * Math.sin(t * 3.1) + 0.05 * run * wm * Math.sin(TAU * 2 * ph);
-    if (this.o.hat === 'elf') { qE(bn[B.hatA].quaternion, hvx * 0.7 - hvy, 0, hvz + wig * 0.6); qE(bn[B.hatB].quaternion, hvx * 0.7 - hvy * 1.2, 0, hvz + wig); qE(bn[B.hatC].quaternion, hvx * 0.9 - hvy * 1.6, 0, hvz * 1.4 + wig * 1.6); }
+    if (HAT_CHAIN[this.o.hat]) { qE(bn[B.hatA].quaternion, hvx * 0.7 - hvy, 0, hvz + wig * 0.6); qE(bn[B.hatB].quaternion, hvx * 0.7 - hvy * 1.2, 0, hvz + wig); qE(bn[B.hatC].quaternion, hvx * 0.9 - hvy * 1.6, 0, hvz * 1.4 + wig * 1.6); }
     else if (this.o.hat === 'earflap') { const o = clamp(hvy * 1.6 + 0.12 * run * wm * (0.5 + 0.5 * Math.cos(TAU * 2 * ph)), -0.02, 0.9); qE(bn[B.hatA].quaternion, hvx * 1.5, 0, -o); qE(bn[B.hatB].quaternion, hvx * 1.5, 0, o); }
-    else { const k = this.o.hat === 'antler' || this.o.hat === 'bear' ? 0.5 : 1.3; qE(bn[B.hatA].quaternion, (hvx - hvy) * k, 0, (hvz + wig) * k); qE(bn[B.hatB].quaternion, (hvx - hvy) * k, 0, (hvz - wig) * k); }
+    else { const k = this.o.hat === 'antler' || this.o.hat === 'bear' ? 0.5 : this.o.hat === 'tree' ? 0.8 : 1.3; qE(bn[B.hatA].quaternion, (hvx - hvy) * k, 0, (hvz + wig) * k); qE(bn[B.hatB].quaternion, (hvx - hvy) * k, 0, (hvz - wig) * k); }
     qE(bn[B.hairL].quaternion, clamp(hvx * 1.6 + 0.25 * run * wm * Math.sin(TAU * 2 * ph), -0.5, 0.9), 0, -Math.max(0, hvy) + hvz); qE(bn[B.hairR].quaternion, clamp(hvx * 1.6 - 0.25 * run * wm * Math.sin(TAU * 2 * ph), -0.5, 0.9), 0, Math.max(0, hvy) + hvz);
+    // 翅膀：平时缓缓开合，跑动随步伐扇，腾空时快扇
+    const wf = 0.1 * Math.sin(t * 2.3) + 0.2 * run * wm * Math.sin(TAU * 2 * ph) + wa * (0.12 + 0.34 * Math.sin(t * 24)) - hvy * 0.4, wy = -0.12 - 0.05 * Math.sin(t * 2.3 + 0.8) - 0.22 * run * wm; qE(bn[B.wingR].quaternion, 0, wy, wf); qE(bn[B.wingL].quaternion, 0, -wy, -wf);
     const bj = this.bagj.step(dt, 0) + 0.02 * run * wm * Math.sin(TAU * 2 * ph), sn = (this.snow = damp(this.snow ?? c.snow, c.snow, 8, dt)), bg = bn[B.bag];
     bg.scale.set((0.9 + 0.2 * sn) * (1 + bj * 0.25), (0.93 + 0.13 * sn) * (1 - bj * 0.35), (0.84 + 0.42 * sn) * (1 + bj * 0.3)); qE(bg.quaternion, -0.04 - 0.1 * bj, 0, 0.05 * Math.sin(TAU * ph) * wm);
     const bs = bn[B.bagSnow]; bs.scale.set(0.9 + 0.12 * sn, 0.05 + 1.35 * smooth(0.02, 1, sn), 0.92 + 0.1 * sn); bs.position.copy(R[B.bagSnow]); bs.position.y += -0.075 * (1 - smooth(0, 0.25, sn));
@@ -251,6 +268,14 @@ export class Kid {
     const jump = (h, T, off = 0) => { const u = ((t + off) / T) % 1, up = u < 0.62 ? S(Math.PI * (u / 0.62)) : 0, cr = u >= 0.62 ? S(Math.PI * ((u - 0.62) / 0.38)) : 0; o.hy = up * h - cr * 0.07; for (const f of o.f) { f[1] = up * h; f[3] = -0.6 * up; } this.haty.v += (up - (this._lu || 0)) * -6; this._lu = up; return up; };
     switch (a.name) {
       case 'wave': { const k = smooth(0, 0.3, t) * (1 - smooth(a.len - 0.35, a.len, t)), s = S(t * 9); set('r', lerp(0.3, 0.42 + 0.05 * s, k), lerp(0.63, 1.38, k), lerp(-0.05, -0.12, k)); set('rq', lerp(0.25, 3.0, k), 0, lerp(0.16, 0.25 + 0.4 * s, k)); o.rPole = [1, -0.6, 0.1]; o.hl = -0.12 * k; o.lz = 0.05 * k; o.hr = -0.03 * k; o.hy = 0.012 * S(t * 9) * k; break; }
+      case 'emo': { // 表情动作：眨眼挥手、星星眼举手小跳、吐舌扇手
+        const k = smooth(0, 0.16, t) * (1 - smooth(a.len - 0.25, a.len, t)), s = S(t * (a.mood === 'tongue' ? 21 : 13)), still = 1 - this.w.move; o.rPole = [1, -0.6, 0.1]; o.lPole = [-1, -0.6, 0.1];
+        const pose = (x, y, z, rx, ry, rz, L) => { const g = L ? -1 : 1; set(L ? 'l' : 'r', g * lerp(0.3, x, k), lerp(0.63, y, k), lerp(-0.05, z, k)); set(L ? 'lq' : 'rq', lerp(0.25, rx, k), g * ry * k, g * lerp(0.16, rz, k)); };
+        if (a.mood === 'stars') { jump(0.17 * k * still, 0.62); for (const f of o.f) f[3] *= k * still; o.hy *= still; pose(0.37 + 0.03 * s, 1.5, -0.08, 3.0, 0, 0.25, 0); pose(0.37 + 0.03 * s, 1.5, -0.08, 3.0, 0, 0.25, 1); o.hp = 0.14 * k; o.lx = 0.05 * k; }
+        else if (a.mood === 'tongue') { pose(0.37, 1.2, -0.12, 2.9, 0.5, 0.1 + 0.55 * s, 0); pose(0.37, 1.2, -0.12, 2.9, 0.5, 0.1 + 0.55 * s, 1); o.hl = 0.14 * S(t * 8) * k; o.lx = -0.1 * k; o.hp = 0.06 * k; }
+        else { pose(0.42 + 0.05 * s, 1.36, -0.16, 3.0, 0, 0.2 + 0.4 * s, 0); pose(0.27, 0.66, 0.03, 0.5, 0.9, 0.7, 1); o.lPole = [-1, 0, 0.4]; o.hl = -0.17 * k; o.lz = 0.06 * k; o.hr = -0.05 * k; o.cy = -0.12 * k; }
+        break;
+      }
       case 'stamp': { const k = smooth(0, 0.25, t) * (1 - smooth(a.len - 0.3, a.len, t)), u = t * 5.2, l = Math.max(0, S(u)) * k, r = Math.max(0, -S(u)) * k, rb = S(t * 22) * 0.02 * k; o.f[0][1] = l * 0.1; o.f[1][1] = r * 0.1; o.f[0][3] = -l * 0.35; o.f[1][3] = -r * 0.35; o.hr = 0.05 * S(u) * k; o.hy = -0.02 * k + 0.012 * Math.abs(S(u)); set('r', lerp(0.3, 0.075, k), lerp(0.63, 1.03, k) + rb, lerp(-0.05, -0.32, k)); set('l', lerp(-0.3, -0.075, k), lerp(0.63, 1.03, k) - rb, lerp(-0.05, -0.32, k)); set('rq', lerp(0.25, 2.3, k), 0.4 * k, lerp(0.16, -0.2, k)); set('lq', lerp(0.25, 2.3, k), -0.4 * k, lerp(-0.16, 0.2, k)); o.hp = -0.16 * k; o.lx = -0.06 * k; break; }
       case 'toss': { const u = (t % 0.95) / 0.95, k = smooth(0, 0.25, t) * (1 - smooth(a.len - 0.3, a.len, t)), air = u > 0.15 && u < 0.85, h = air ? S(Math.PI * ((u - 0.15) / 0.7)) : 0, dip = u <= 0.15 ? S(Math.PI * (u / 0.15)) : u >= 0.85 ? S(Math.PI * ((u - 0.85) / 0.15)) : 0; const y = 0.84 - 0.05 * dip; set('r', lerp(0.3, 0.2, k), lerp(0.63, y, k), lerp(-0.05, -0.32, k)); set('rq', lerp(0.25, 1.45, k), 0, lerp(0.16, -1.35, k)); o.ball = k > 0.5 ? 1.05 : 0; o.ballP = [0.17, y + 0.085 + h * 0.46, -0.4]; o.hp = (0.05 + 0.3 * h) * k; o.hw = -0.18 * k; o.hy = -0.014 * dip * k; break; }
       case 'cheer': { const u = jump(0.2, 0.86, a.off), s = S(t * 14); set('r', 0.36 + 0.03 * s, 1.5 + 0.12 * u, -0.06); set('l', -0.36 - 0.03 * s, 1.5 + 0.12 * u, -0.06); set('rq', 3.0, 0, 0.2); set('lq', 3.0, 0, -0.2); o.rPole = [1, -0.4, 0.1]; o.lPole = [-1, -0.4, 0.1]; o.hp = 0.12; o.lz = 0.05 * S(t * 3.6); break; }
@@ -265,8 +290,10 @@ export class Kid {
 
   // ---------- 表情 ----------
   _face(c, dt) {
-    const f = this.face; let e = EYE.open, m = MOUTH.smile, b = 0;
-    if (c.act) { const n = c.act.name; if (n === 'cheer') { e = Math.sin(this.t * 1.3) > -0.2 ? EYE.happy : EYE.open; m = MOUTH.laugh; b = 0.1; } else if (n === 'wave' || n === 'fist') { e = EYE.open; m = MOUTH.grin; b = 0.12; } else if (n === 'clap') { e = EYE.happy; m = MOUTH.grin; } else if (n === 'sad') { e = EYE.sad; m = MOUTH.sad; b = 0.38; } else if (n === 'stamp') { m = MOUTH.oh; b = 0.15; } else if (n === 'toss') { m = MOUTH.grin; } }
+    const f = this.face, md = MOODS[this.emo ? this.emo.mood : c.act?.mood || this.mood]; let e = EYE.open, m = MOUTH.smile, b = 0, l = -1;
+    // 选中的表情是常态脸；受击、击倒、用力、虚弱这些强表情优先
+    if (md && ((c.act?.name === 'emo' && this.hurtT > 0.42) || !(c.act?.name === 'sad' || this.hurtT < 0.42 || c.up >= 0 || c.collecting || c.hp < 0.32 || (c.charging && c.charge > 0.6)))) { e = md.r; l = md.l; m = md.m; b = md.b; }
+    else if (c.act) { const n = c.act.name; if (n === 'cheer') { e = Math.sin(this.t * 1.3) > -0.2 ? EYE.happy : EYE.open; m = MOUTH.laugh; b = 0.1; } else if (n === 'wave' || n === 'fist') { e = EYE.open; m = MOUTH.grin; b = 0.12; } else if (n === 'clap') { e = EYE.happy; m = MOUTH.grin; } else if (n === 'sad') { e = EYE.sad; m = MOUTH.sad; b = 0.38; } else if (n === 'stamp') { m = MOUTH.oh; b = 0.15; } else if (n === 'toss') { m = MOUTH.grin; } }
     else if (this.hurtT < 0.42) { e = EYE.hurt; m = MOUTH.wavy; b = 0.35; }
     else if (this.joyT < 1.5) { e = EYE.happy; m = MOUTH.laugh; }
     else if (c.up >= 0) { e = EYE.focus; m = MOUTH.effort; b = -0.3; }
@@ -278,8 +305,8 @@ export class Kid {
     else if (c.hp < 0.32) { e = EYE.sad; m = MOUTH.wavy; b = 0.32; }
     else if (c.slot > 0 && this.kickP.x > 0.02) { e = EYE.focus; m = MOUTH.effort; b = -0.3; }
     else if (c.speedy) { m = MOUTH.grin; }
-    this.blinkT -= dt; if (this.blinkT < 0) this.blinkT = 2 + Math.random() * 3.2; if (this.blinkT < 0.13 && (e === EYE.open || e === EYE.focus || e === EYE.sad || e === EYE.wide)) e = this.blinkT > 0.09 || this.blinkT < 0.03 ? EYE.half : EYE.closed;
-    f.eye = e; f.mouth = m; f.brow = damp(f.brow, b, 16, dt); f.lit = e === EYE.closed || e === EYE.happy || e === EYE.hurt ? 0 : 1;
+    if (l < 0) l = e; this.blinkT -= dt; if (this.blinkT < 0) this.blinkT = 2 + Math.random() * 3.2; if (this.blinkT < 0.13) { const q = this.blinkT > 0.09 || this.blinkT < 0.03 ? EYE.half : EYE.closed; if (CAN_BLINK.has(e)) e = q; if (CAN_BLINK.has(l)) l = q; }
+    f.eye = e + 16 * l; f.mouth = m; f.brow = damp(f.brow, b, 16, dt); f.lit = (NO_SHINE.has(e) ? 0 : 1) + (NO_SHINE.has(l) ? 0 : 2);
   }
 
   // ---------- 基础工具 ----------

@@ -2,6 +2,8 @@
 import { MODES, WEAPONS, DIFFICULTY, TEAMS, SNOW, PICKUPS, NIGHTMARE_WINS, nightmareOpen } from '../config.js';
 import { SKINS } from '../data/skins.js';
 import { L, TITLE, lang, nameOf } from '../core/i18n.js';
+import { ITEMS } from '../data/outfits.js';
+import { wear } from './icons-wear.js';
 import { h, ico, key, put, plural, ordinal } from './dom.js';
 import { ICONS, WEAPON_ICON, TEAM_ICON } from './icons.js';
 
@@ -92,7 +94,11 @@ export function buildMenu(ui) {
   const skinName = h('b', { class: 'skin-name', 'aria-live': 'polite' }), dots = h('div', { class: 'skin-dots' });
   const setSkin = (i, quiet) => { i = (i + SKINS.length) % SKINS.length; S.skin = i; if (!quiet) { ui.sound('click'); ui.hooks.skin(i); } sync(); };
   SKINS.forEach((s, i) => dots.append(h('button', { type: 'button', class: 'dot', 'aria-label': nameOf(s), title: nameOf(s), style: `--a:${s.jacket};--b:${s.scarf};--c:${s.accent}`, onclick: () => setSkin(i) }, h('i'))));
-  const ward = h('div', { class: 'wardrobe', role: 'group', 'aria-label': L('换装', 'Outfit') }, h('div', { class: 'skin-tag' }, h('button', { type: 'button', class: 'arrow', 'aria-label': L('上一套', 'Previous outfit'), onclick: () => setSkin(S.skin - 1), html: ICONS.prev }), skinName, h('button', { type: 'button', class: 'arrow', 'aria-label': L('下一套', 'Next outfit'), onclick: () => setSkin(S.skin + 1), html: ICONS.next })), dots);
+  // 换装牌两侧：成就、衣柜
+  const side = (i, t, page) => h('button', { type: 'button', class: `side-tag ${page}`, onclick: () => ui.open('closet', page) }, ico(i), h('span', null, t));
+  const closet = side('closet', L('衣柜', 'Outfits'), 'wear'), awards = side('cup', L('成就', 'Awards'), 'ach');
+  const ward = h('div', { class: 'wardrobe', role: 'group', 'aria-label': L('换装', 'Outfit') }, h('div', { class: 'ward-row' }, awards, h('div', { class: 'skin-tag' }, h('button', { type: 'button', class: 'arrow', 'aria-label': L('上一套', 'Previous outfit'), onclick: () => setSkin(S.skin - 1), html: ICONS.prev }), skinName, h('button', { type: 'button', class: 'arrow', 'aria-label': L('下一套', 'Next outfit'), onclick: () => setSkin(S.skin + 1), html: ICONS.next })), closet), dots);
+  const fresh = () => closet.classList.toggle('has-new', ITEMS.some((i) => ui.hooks.progress?.isNew(i.id)));
   const canFull = document.fullscreenEnabled || /** @type {any} */ (document).webkitFullscreenEnabled;
   // 语言牌写对方的语言，看不懂当前界面的人也找得到
   const other = lang() === 'zh' ? { v: 'en', t: 'EN', full: 'English', tag: 'en' } : { v: 'zh', t: '中文', full: '中文', tag: 'zh-CN' };
@@ -104,10 +110,10 @@ export function buildMenu(ui) {
     put(note, S.mode === 'team'
       ? L(`${TEAMS[0].name}对${TEAMS[1].name}，每队 ${half} 人。${minutes(m.time)}到了就比总分。`, `${TEAMS[0].en} vs ${TEAMS[1].en}. Top score in ${minutes(m.time)} wins.`)
       : L(`人人都是对手。${minutes(m.time)}到了，击倒最多的人赢。`, `No friends here. Most KOs in ${minutes(m.time)} wins.`));
-    drawLevels(); put(skinName, nameOf(SKINS[S.skin])); [...dots.children].forEach((d, i) => { d.setAttribute('aria-pressed', i === S.skin); });
+    fresh(); drawLevels(); put(skinName, nameOf(SKINS[S.skin])); [...dots.children].forEach((d, i) => { d.setAttribute('aria-pressed', i === S.skin); });
   }
   sync();
-  return { el, sync, start, tongue };
+  return { el, sync, start, tongue, fresh };
 }
 const hanger = (i, t, f, attrs) => h('button', { type: 'button', class: 'hanger', onclick: f, ...attrs }, h('span', { class: 'hanger-tag' }, ico(i), h('span', null, t)));
 
@@ -135,7 +141,7 @@ export function buildHelp(ui) {
       card(0, L('收雪', 'Gather snow'), L('站在雪地上按住 ', 'Stand on snow and hold '), key('collect'), L('。雪堆比雪地快得多，石板路上没有雪。', '. Piles fill you up much faster than open ground. Stone paths have none.')),
       card(1, L('升级', 'Upgrade'), L('雪攒够了按 ', 'Got enough snow? Press '), key('upgrade'), L('，徒手升手枪，再升步枪、火箭筒。', '. Bare hands become a pistol, then a rifle, then a rocket launcher.')),
       card(2, L('开打', 'Fight'), L('按 ', 'Press '), key('fire'), L(' 开火。体温打到零，对手就会变成雪人。', ' to fire. Bare hands? Hold it to pack a harder snowball. At zero warmth, they turn into a snowman.'))),
-    h('ul', { class: 'keys' }, row('move', L('走动', 'Move')), row('look', L('转视角', 'Look')), row('fire', L('开火；徒手时按住蓄力', 'Fire or throw')), row('aim', L('瞄准', 'Aim')), row('collect', L('收集雪', 'Gather snow')), row('upgrade', L('升级武器', 'Upgrade')), row('reload', L('装填', 'Reload')), row('jump', L('跳', 'Jump')), row('slot', L('换武器', 'Switch weapon')), row('scores', L('看比分', 'Scores'))),
+    h('ul', { class: 'keys' }, row('move', L('走动', 'Move')), row('look', L('转视角', 'Look')), row('fire', L('开火；徒手时按住蓄力', 'Fire or throw')), row('aim', L('瞄准', 'Aim')), row('collect', L('收集雪', 'Gather snow')), row('upgrade', L('升级武器', 'Upgrade')), row('reload', L('装填', 'Reload')), row('jump', L('跳', 'Jump')), row('slot', L('换武器', 'Switch weapon')), row('scores', L('看比分', 'Scores')), row('emote', L('做表情', 'Emote'))),
     h('ul', { class: 'facts' },
       h('li', null, ico('ball'), L(`雪也是弹药：手枪、步枪一发 1 份，火箭筒一发 ${WEAPONS[3].snowPerRound} 份。徒手捏雪球不花雪。`, `Snow is ammo too: 1 per pistol or rifle shot, ${WEAPONS[3].snowPerRound} per rocket. Throwing by hand is free.`)),
       h('li', null, ico('gift'), L('道具走过去自动拾取，不用按键。礼物里可能是雪、加速或护盾。', 'Walk over an item to pick it up, no button needed. Gifts hold snow, a speed boost or a shield.')),
@@ -162,14 +168,15 @@ export function buildSettings(ui) {
     row(L('音乐', 'Music'), range('music', L('音乐音量', 'Music volume'), 0, 1, 0.05, pct, true)), row(L('音效', 'Sound effects'), range('sfx', L('音效音量', 'Sound effects volume'), 0, 1, 0.05, pct, true)),
     row(L('鼠标与手柄灵敏度', 'Look speed'), range('sens', L('鼠标与手柄灵敏度', 'Look speed, mouse and controller'), 0.3, 3, 0.1, x), L('', 'Mouse and controller')), row(L('触屏灵敏度', 'Touch look speed'), range('touchSens', L('触屏灵敏度', 'Touch look speed'), 0.3, 3, 0.1, x)),
     row(L('震屏', 'Screen shake'), range('shake', L('震屏强度', 'Screen shake strength'), 0, 1, 0.1, pct)),
-    row(L('辅助瞄准', 'Aim assist'), toggle('aimAssist', L('辅助瞄准', 'Aim assist')), L('触屏和手柄有效', 'Touch and controller only')), row(L('上下视角反转', 'Invert up and down'), toggle('invertY', L('上下视角反转', 'Invert up and down'))), row(L('左手开火键', 'Left-hand fire button'), toggle('leftFire', L('左手开火键', 'Left-hand fire button')), L('触屏有效', 'Touch only')), ver && h('p', { class: 'ver' }, L(`版本 ${ver}`, `Version ${ver}`)));
+    row(L('辅助瞄准', 'Aim assist'), toggle('aimAssist', L('辅助瞄准', 'Aim assist')), L('触屏和手柄有效', 'Touch and controller only')), row(L('上下视角反转', 'Invert up and down'), toggle('invertY', L('上下视角反转', 'Invert up and down'))), row(L('左手开火键', 'Left-hand fire button'), toggle('leftFire', L('左手开火键', 'Left-hand fire button')), L('触屏有效', 'Touch only')),
+    row(L('自定义按键', 'Customize buttons'), btn('pine slim', L('调整', 'Edit'), 'move', () => ui.open('pads')), L('触屏有效', 'Touch only')), ver && h('p', { class: 'ver' }, L(`版本 ${ver}`, `Version ${ver}`)));
 }
 
 // ---------- 暂停 ----------
 export function buildPause(ui) {
   let armed = false;
   const quit = btn('pine', L('退出对局', 'Leave match'), 'home', () => { if (armed) { ui.sound('close'); ui.hooks.quit(); } else { armed = true; put(quit.lastChild, L('再按一次退出', 'Press again to leave')); quit.classList.add('armed'); ui.sound('click'); } });
-  const d = dialog('pause', L('歇一会儿', 'Taking a break'), null, btn('red big', L('继续', 'Resume'), 'play', () => { ui.sound('close'); ui.hooks.resume(); }), btn('pine', L('玩法', 'How to play'), 'book', () => ui.open('help')), btn('pine', L('设置', 'Settings'), 'gear', () => ui.open('settings')), quit);
+  const d = dialog('pause', L('歇一会儿', 'Taking a break'), null, btn('red big', L('继续', 'Resume'), 'play', () => { ui.sound('close'); ui.hooks.resume(); }), btn('pine', L('玩法', 'How to play'), 'book', () => ui.open('help')), btn('pine', L('设置', 'Settings'), 'gear', () => ui.open('settings')), btn('pine', L('自定义按键', 'Customize buttons'), 'move', () => ui.open('pads')), quit);
   return { el: d, reset() { armed = false; put(quit.lastChild, L('退出对局', 'Leave match')); quit.classList.remove('armed'); } };
 }
 
@@ -199,7 +206,7 @@ export function honours(match) {
   for (const mine of [true, false]) for (const [i, t, b, f] of list) if (out.length < 4 && !used.has(b.p.id) && (b.p.id === 0) === mine) { used.add(b.p.id); out.push({ icon: i, title: t, name: b.p.name, me: b.p.id === 0, value: f(b.v) }); }
   return out.slice(0, 3);
 }
-export function buildResults(ui, { match, won, progress }) {
+export function buildResults(ui, { match, won, progress, gained = [] }) {
   const team = match.mode === 'team', r = match.ranking(), place = r.findIndex((p) => p.id === 0) + 1, me = match.players[0];
   const w = team && match.winner >= 0 ? TEAMS[match.winner] : null, [A, B] = match.teamScore || [];
   const title = team ? (!w ? L('握手言和', 'It’s a draw!') : L(won ? `${w.name}获胜` : `${w.name}赢了`, won ? `${w.en} win!` : `${w.en} win`)) : won ? L('你是雪仗冠军', 'Snowball champion!') : L(`你拿了第 ${place} 名`, `You finished ${ordinal(place)}`);
@@ -212,10 +219,15 @@ export function buildResults(ui, { match, won, progress }) {
     const pop = h('div', { class: 'nm-pop', role: 'status' }, h('div', { class: 'nm-burst', 'aria-hidden': 'true' }, Array.from({ length: 16 }, (_, i) => h('i', { style: `--a:${i * 22.5}deg;--d:${i % 2 ? 1 : 0.72}` }))), h('div', { class: 'nm-stamp' }, ico('nightmare'), h('b', null, L(`${nm.name}难度已解锁！`, `${nm.en} unlocked!`)), h('small', null, L('他们几乎不会失手', 'They hardly ever miss'))));
     bits.push(pop); setTimeout(() => pop.remove(), 4200); ui.sound('start');
   } else if (progress) bits.push(h('p', { class: 'nm-chip' }, ico('lock'), h('b', null, L(`${nm.name}解锁进度 ${progress.wins}/${progress.need}`, `${nm.en} unlock: ${progress.wins}/${progress.need}`)), winDots(progress.wins, progress.need)));
+  // 本局达成的成就
+  const got = gained.map((a) => ITEMS.find((i) => i.id === a.item)).filter(Boolean), gain = got.length > 0 && h('div', { class: 'res-gain' },
+    h('span', { class: 'gain-pics', 'aria-hidden': 'true' }, got.slice(0, 4).map((i) => h('span', { class: 'wico', html: wear(i.id) }))),
+    h('p', null, h('b', null, L('解锁了 ', 'Unlocked ')), got.length > 2 ? L(`${got.length} 件服装`, `${got.length} new outfits`) : got.map(nameOf).join(L('、', ' and '))),
+    h('button', { type: 'button', onclick: () => ui.toCloset(got[0].slot) }, L('去衣柜看看', 'Try it on')));
   const el = h('section', { class: `screen results ${won ? 'won' : 'lost'} ${team ? 'is-team' : ''} ${progress ? 'has-nm' : ''}` },
     h('header', { class: 'res-title' }, h('div', { class: 'ribbon' }, ico(won ? 'crown' : 'snowman'), h('h2', null, title)), h('p', null, sub), bits[0]),
     h('ul', { class: 'honours' }, honours(match).map((o, i) => h('li', { class: o.me ? 'me' : '', style: `--i:${i}` }, ico(o.icon), h('b', null, o.title), h('span', null, o.name), h('small', null, o.value)))),
-    h('div', { class: 'sheet snowy res-sheet' }, h('div', { class: 'res-tables' }, rankTable(match, L('完整排名', 'Full standings'))), h('div', { class: 'res-btns' }, again, home)), bits[1]);
+    h('div', { class: 'sheet snowy res-sheet' }, h('div', { class: 'res-tables' }, rankTable(match, L('完整排名', 'Full standings'))), gain, h('div', { class: 'res-btns' }, again, home)), bits[1]);
   return { el, focus: again };
 }
 export { WEAPON_ICON };

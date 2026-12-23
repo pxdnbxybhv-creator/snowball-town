@@ -4,14 +4,16 @@ import { clamp } from '../core/util.js';
 import { L } from '../core/i18n.js';
 import { h, ico, put, cls, sty, seticon } from './dom.js';
 import { TEAM_ICON } from './icons.js';
+import { wear } from './icons-wear.js';
 
 export class Plates {
   constructor(root) { this.root = root; this.list = []; this.nums = []; this.m = new Float64Array(16); this.o = [0, 0, 0]; this.seen = new Map(); this.shot = new Map(); this.dealt = new Map(); this.rr = 0; for (let i = 0; i < 12; i++) { const e = h('b', { class: 'dmg num' }); e.style.visibility = 'hidden'; root.append(e); this.nums.push({ e, t: -9, v: 0, id: -1 }); }
     this.items = [0, 1].map(() => { const i = h('span', { class: 'ico' }), n = h('b'), f = h('em'), e = h('div', { class: 'plate-i' }, i, n, f); e.style.visibility = 'hidden'; root.append(e); return { e, i, n, f, it: null }; }); this.itemAt = 0;
+    this.faces = Array.from({ length: 4 }, () => { const i = h('span'), e = h('div', { class: 'mood-pop' }, i); e.style.visibility = 'hidden'; root.append(e); return { e, i, t: -9, p: -1 }; });
   }
 
   bind(match) {
-    for (const p of this.list) p?.e.remove(); this.list = []; this.seen.clear(); this.shot.clear(); this.dealt.clear(); for (const n of this.nums) n.t = -9; for (const q of this.items) { q.it = null; sty(q.e, 'visibility', 'hidden'); } this.itemAt = 0;
+    for (const p of this.list) p?.e.remove(); this.list = []; this.seen.clear(); this.shot.clear(); this.dealt.clear(); for (const n of this.nums) n.t = -9; for (const q of this.items) { q.it = null; sty(q.e, 'visibility', 'hidden'); } this.itemAt = 0; for (const f of this.faces) { f.t = -9; sty(f.e, 'visibility', 'hidden'); }
     const me = match.players[0];
     for (const p of match.players) {
       if (p === me) { this.list.push(null); continue; }
@@ -31,6 +33,21 @@ export class Plates {
     if (!n) { n = this.nums.reduce((a, b) => (b.t < a.t ? b : a)); n.id = ev.victim; n.v = 0; n.head = false; n.dx = (Math.random() - 0.5) * 26; }
     n.v += ev.dmg; n.head = n.head || ev.head; n.ko = ev.ko; n.t = t; n.x = ev.x; n.y = ev.y + 0.35; n.z = ev.z;
     put(n.e, Math.max(1, Math.round(n.v))); cls(n.e, 'head', n.head); cls(n.e, 'ko', ev.ko);
+  }
+
+  /** 头顶冒一个表情气泡 */
+  emote(ev, t) {
+    const f = this.faces.find((q) => q.p === ev.p) || this.faces.reduce((a, b) => (b.t < a.t ? b : a)); f.p = ev.p; f.t = t;
+    if (f.mood !== ev.mood) { f.mood = ev.mood; f.i.innerHTML = wear(ev.mood || 'face'); } f.e.getAnimations?.({ subtree: true }).forEach((a) => { a.currentTime = 0; });
+  }
+  _faces(t, match, c, W, H) {
+    for (const f of this.faces) {
+      const p = t - f.t < 1.5 ? match.players[f.p] : null, q = p && this.list[f.p];
+      // 敌人躲在墙后时不显示，免得暴露位置
+      const on = p && p.alive && (!q || q.mate || t - q.los < 0.4) && Math.hypot(p.rx - c.x, p.rz - c.z) < 45 && this._project(p.rx, p.ry + (q ? 2.02 : 1.95), p.rz, W, H);
+      if (on) f.e.style.transform = `translate3d(${this.o[0].toFixed(1)}px,${(Math.max(74, this.o[1] - (q ? 24 : 0))).toFixed(1)}px,0) translate(-50%,-100%)`;
+      sty(f.e, 'visibility', on ? 'visible' : 'hidden');
+    }
   }
 
   /** 身边 7 米内看得见的道具，最近的两个标出名称和作用（6 Hz 挑选，每帧只做投影） */
@@ -79,7 +96,7 @@ export class Plates {
       q.e.style.transform = `translate3d(${this.o[0].toFixed(1)}px,${this.o[1].toFixed(1)}px,0) translate(-50%,-100%) scale(${s.toFixed(2)})`;
       sty(q.e, 'visibility', 'visible'); sty(q.fill, 'transform', `scaleX(${(Math.ceil(p.hp / 2) / 50).toFixed(2)})`); cls(q.e, 'far', q.mate && d > 30); cls(q.e, 'hurt', p.hp < 35);
     }
-    this._items(t, match, me, c, W, H);
+    this._items(t, match, me, c, W, H); this._faces(t, match, c, W, H);
     for (const q of this.nums) {
       const a = (t - q.t) / 0.85;
       if (a >= 1 || a < 0 || !this._project(q.x, q.y, q.z, W, H)) { sty(q.e, 'visibility', 'hidden'); continue; }

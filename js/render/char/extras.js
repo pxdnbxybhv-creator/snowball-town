@@ -115,23 +115,22 @@ export class Extras {
   burst(x, y, z, n, sp, up = 2.4, size = 0.6) { for (let i = 0; i < n && this.chunksFx.length < 140; i++) { const a = Math.random() * TAU, k = sp * (0.35 + Math.random() * 0.75); this.chunksFx.push({ x: x + Math.cos(a) * 0.2, y: y + (Math.random() - 0.5) * 0.5, z: z + Math.sin(a) * 0.2, vx: Math.cos(a) * k, vz: Math.sin(a) * k, vy: up * (0.4 + Math.random()), s: size * (0.5 + Math.random() * 0.9), t: 0, life: 0.7 + Math.random() * 0.5, r: Math.random() * 6, w: (Math.random() - 0.5) * 16 }); } }
 
   // ---------- KO 雪人 ----------
-  _manGeo(skin, lod) {
-    const k = skin * 2 + lod; let g = this.geo.get(k); if (g) return g; const c = this.chunks[`skin${skin}_${lod}`], HY = HEAD[1];
-    const hat = subset(c, (b, pal, i) => { if (pal === PAL.HAIR || pal === PAL.SKIN || pal === PAL.SKIN2) return false; if (b === B.hatA || b === B.hatB || b === B.hatC) return true; if (b !== B.head) return false; const x = c.pos[i * 3], y = c.pos[i * 3 + 1], z = c.pos[i * 3 + 2]; return y > HY - 0.055 && !(Math.abs(x) < 0.05 && y < HY + 0.01 && z < -0.2); });
-    // 与角色的头同样放大 1.1 倍
-    const p = hat.pos; for (let i = 0; i < p.length; i += 3) { p[i] *= 1.1; p[i + 1] = 1.08 + (p[i + 1] - 1.08) * 1.1; p[i + 2] *= 1.1; }
-    g = toGeometry([this.chunks[`snowman_${lod}`], hat], { skin: false }); this.geo.set(k, g); return g;
+  /** hat 为 kids.bin 里的头饰块名 */
+  _manGeo(hat, lod) {
+    const k = `${hat}_${lod}`; let g = this.geo.get(k); if (g) return g;
+    const h = subset(this.chunks[k], (b, pal) => pal !== PAL.HAIR), p = h.pos; for (let i = 0; i < p.length; i += 3) { p[i] *= 1.1; p[i + 1] = 1.08 + (p[i + 1] - 1.08) * 1.1; p[i + 2] *= 1.1; }   // 与角色的头同样放大 1.1 倍
+    g = toGeometry([this.chunks[`snowman_${lod}`], h], { skin: false }); this.geo.set(k, g); return g;
   }
-  addSnowman(id, skin, palette, x, y, z, yaw, until) {
+  addSnowman(id, hat, palette, x, y, z, yaw, until) {
     let m = this.men.find((q) => q.id === id && q.free);
-    if (!m) { const { mat, u } = kidMaterial({ palette, wrap: 0.5, rim: 1 }); m = { id, u, mesh: new THREE.Mesh(this._manGeo(skin, 0), mat) }; m.mesh.castShadow = m.mesh.receiveShadow = true; this.group.add(m.mesh); this.men.push(m); }
-    m.free = false; m.skin = skin; m.u.uPal.value = palette; m.t = 0; m.until = until; m.end = -1; m.x = x; m.y = y; m.z = z; m.yaw = yaw; m.mesh.visible = true; m.mesh.position.set(x, y, z); m.mesh.rotation.set(0, yaw, 0); this.burst(x, y + 0.7, z, 14, 2.6, 2.6, 0.7);
+    if (!m) { const { mat, u } = kidMaterial({ palette, wrap: 0.5, rim: 1 }); m = { id, u, mesh: new THREE.Mesh(this._manGeo(hat, 0), mat) }; m.mesh.castShadow = m.mesh.receiveShadow = true; this.group.add(m.mesh); this.men.push(m); }
+    m.free = false; m.hat = hat; m.u.uPal.value = palette; m.t = 0; m.until = until; m.end = -1; m.x = x; m.y = y; m.z = z; m.yaw = yaw; m.mesh.visible = true; m.mesh.position.set(x, y, z); m.mesh.rotation.set(0, yaw, 0); this.burst(x, y + 0.7, z, 14, 2.6, 2.6, 0.7);
     for (let i = 0; i < 6; i++) this.sparks.emit({ x: x + (Math.random() - 0.5) * 0.7, y: y + 0.3 + Math.random() * 1.1, z: z + (Math.random() - 0.5) * 0.7, vx: (Math.random() - 0.5) * 2, vy: 0.6 + Math.random(), vz: (Math.random() - 0.5) * 2, life: 0.5, size: 0.3, grow: 1.2, r: 0.2, gg: 0.23, b: 0.3, kind: 2, alpha: 0.45 });
   }
   melt(id) { for (const m of this.men) if (m.id === id && !m.free && m.end < 0) m.end = 0; }
   updateMen(dt, cam, time, normal) {
     for (const m of this.men) {
-      if (m.free) continue; m.t += dt; if (m.end < 0 && time !== null && time > m.until) m.end = 0; const o = m.mesh, d = Math.hypot(cam.x - m.x, cam.z - m.z); o.geometry = this._manGeo(m.skin, d > 11 ? 1 : 0); this.blobs.add(m.x, m.y, m.z, 0.62, 0.62, 0, m.end >= 0 ? 0.2 : 0.6, 0.35, normal(m.x, m.z, m.y));
+      if (m.free) continue; m.t += dt; if (m.end < 0 && time !== null && time > m.until) m.end = 0; const o = m.mesh, d = Math.hypot(cam.x - m.x, cam.z - m.z); o.geometry = this._manGeo(m.hat, d > 11 ? 1 : 0); this.blobs.add(m.x, m.y, m.z, 0.62, 0.62, 0, m.end >= 0 ? 0.2 : 0.6, 0.35, normal(m.x, m.z, m.y));
       if (m.end >= 0) { const f = m.end === 0; m.end += dt; if (f) { this.burst(m.x, m.y + 0.8, m.z, 26, 2.2, 2.4, 1.1); } const q = m.end / 0.32; if (q >= 1) { m.free = true; o.visible = false; continue; } const s = 1 - q * q; o.scale.set(1 + 0.35 * q, Math.max(0.02, s), 1 + 0.35 * q); continue; }
       // 砰地鼓起来，晃两下站稳
       const t = m.t, g = t < 0.16 ? 0.25 + 0.75 * (t / 0.16) : 1, w = t > 0.1 ? Math.exp(-(t - 0.1) * 5.5) * Math.cos((t - 0.1) * 21) : 0; o.scale.set(g * (1 + 0.24 * w), g * (1 - 0.3 * w), g * (1 + 0.24 * w)); o.rotation.set(0, m.yaw, 0.09 * Math.exp(-t * 2.2) * Math.sin(t * 13));

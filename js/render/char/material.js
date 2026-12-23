@@ -57,6 +57,7 @@ vec4 kidAtlas(vec2 cell, vec2 q, vec2 dx, vec2 dy) { // q∈[-.5,.5]
   vec2 s = vec2(0.125, 0.25); return textureGrad(uAtlas, vec2(cell.x + 0.5 + q.x, 3.5 - cell.y + q.y) * s, dx * s, dy * s);
 }
 float kidIGN(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
+float kidHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 vec3 kidCandy(vec2 uv, vec3 a, vec3 b) { float x = uv.x, w = fwidth(x) * 0.8 + 1e-4, t = abs(fract(x) - 0.5); return mix(a, b, smoothstep(0.25 - w, 0.25 + w, t)); }
 `;
 const FCOLOR = /* glsl */`
@@ -70,15 +71,29 @@ const FCOLOR = /* glsl */`
   else if (fl == 2) { float q = fract(vDuv.y * 1.0 + 0.1), w = fwidth(vDuv.y) + 0.01; c = mix(c, vCol2, smoothstep(0.62 - w, 0.62, q) * smoothstep(0.94 + w, 0.94, q)); }
   else if (fl == 3) { vec2 q = vDuv - 0.5; q.x = -q.x; float r = length(q), e = kidAtlas(vec2(uEmblem, 2.0), q * 1.32, dFdx(q) * 1.32, dFdy(q) * 1.32).a; c = mix(uPal[${PAL.JACKET}] * 0.75, c, smoothstep(0.455, 0.445, r)); vec3 em = uPal[${PAL.JACKET}]; em = mix(em, uPal[${PAL.GREEN}], step(0.55, dot(em, vec3(0.33)))); c = mix(c, em * 0.9, e * 0.97); }
   else if (fl == 4) { vec2 q = vec2(fract(vDuv.x) - 0.5, (vDuv.y - 0.33) / 0.42), d = vec2(vDuv.x, vDuv.y / 0.42); float e = kidAtlas(vec2(0.0, 3.0), q, dFdx(d), dFdy(d)).a; c = mix(c, vCol2, e); vec2 g = vec2(vDuv.x * 2.0, vDuv.y * 7.0); g = fract(g + vec2(step(1.0, mod(g.y, 2.0)) * 0.5, 0.0)) - 0.5; c = mix(c, vCol2, step(0.62, vDuv.y) * step(vDuv.y, 0.92) * smoothstep(0.2, 0.14, length(g * vec2(1.0, 1.0)))); }
+  else if (fl == 7) { // 星空外套：底部渐深，散落的四角星与小亮点
+    c *= mix(0.62, 1.12, smoothstep(0.42, 0.95, vBind.y)); vec2 g = vec2(vDuv.x * 0.9, vDuv.y * 1.35), id = floor(g), q = fract(g) - 0.5; float h = kidHash(id), h2 = kidHash(id + 7.3); q -= vec2(h - 0.5, h2 - 0.5) * 0.4;
+    float r = mix(0.36, 0.56, h2), w = fwidth(g.x) + fwidth(g.y), sp = pow(abs(q.x) + 1e-4, 0.62) + pow(abs(q.y) + 1e-4, 0.62), st = smoothstep(r + w * 0.6, r - 0.05 - w * 0.4, sp) * step(0.3, h);
+    vec2 g2 = g * 2.7 + 3.1, q2 = fract(g2) - 0.5; float h3 = kidHash(floor(g2)); st = max(st, smoothstep(0.13, 0.06, length(q2)) * step(0.62, h3) * 0.8); vec3 sc = mix(vec3(1.0, 0.93, 0.72), vec3(1.0, 0.75, 0.25), h);
+    c = mix(c, sc, st); totalEmissiveRadiance += sc * st * (0.22 + 0.3 * pow(0.5 + 0.5 * sin(uGlowT * 2.2 + h * 40.0), 3.0));
+  }
+  else if (fl == 8) { // 丑毛衣：锯齿、树与驯鹿、圆点三条花带
+    float y = vDuv.y, w = fwidth(y) + 0.01, z = abs(fract(vDuv.x * 2.0) - 0.5) * 0.2; float t = smoothstep(0.05 + w, 0.05, abs(y - 0.42 - z)) + smoothstep(0.05 + w, 0.05, abs(y - 2.0 - z)) + smoothstep(0.035 + w, 0.035, abs(y - 0.72)) + smoothstep(0.035 + w, 0.035, abs(y - 1.86));
+    vec2 q = vec2(fract(vDuv.x) - 0.5, (y - 1.29) / 0.98), d = vec2(vDuv.x, y / 0.98); t += kidAtlas(vec2(4.0 + mod(floor(vDuv.x), 2.0), 3.0), q, dFdx(d), dFdy(d)).a; vec2 g = vec2(fract(vDuv.x * 2.0) - 0.5, (y - 2.45) * 2.0); t += smoothstep(0.24, 0.16, length(g)); c = mix(c, vCol2, clamp(t, 0.0, 1.0));
+  }
+  else if (fl == 11) { float y = fract(vDuv.y), w = fwidth(vDuv.y), z = abs(fract(vDuv.x * 2.0) - 0.5) * 0.36; c = mix(c, vCol2, max(smoothstep(0.1 + w, 0.1, abs(y - 0.4 - z)), 0.0)); }
+  else if (fl == 9) { float b = 0.5 + 0.5 * sin(uGlowT * 3.4 + vDuv.x * 6.283); totalEmissiveRadiance += vCol * (0.5 + 1.45 * b * b); }
+  else if (fl == 10) totalEmissiveRadiance += vCol * 0.2;
   if (m == ${MAT.FACE}) {
     vec2 p = vDuv, px = dFdx(p), py = dFdy(p); float ax = abs(p.x);
     float bl = exp(-(pow((ax - 0.142) / 0.043, 2.0) + pow((p.y + 0.072) / 0.032, 2.0))), ns = exp(-dot((p - vec2(0.0, -0.043)) / 0.024, (p - vec2(0.0, -0.043)) / 0.024));
     c = mix(c, c * vec3(1.02, 0.52, 0.46) + vec3(0.09, 0.0, 0.0), clamp(bl * 0.72 + ns * 0.35, 0.0, 1.0));
     vec2 es = vec2(0.09, 0.092), e = (vec2(ax - 0.09, p.y + 0.014)) / es, ed = vec2(sign(p.x), 1.0);
-    vec4 k = kidAtlas(vec2(uFace.x, 0.0), e, px * ed / es, py * ed / es); c = mix(c, k.rgb, k.a); kidEye = k.a;
+    float rt = step(0.0, p.x), ec = mix(floor(uFace.x / 16.0), mod(uFace.x, 16.0), rt), lt = mix(floor(uFace.z / 2.0), mod(uFace.z, 2.0), rt);   // 左右眼可以不同
+    vec4 k = kidAtlas(ec > 7.5 ? vec2(ec - 8.0, 3.0) : vec2(ec, 0.0), e, px * ed / es, py * ed / es); c = mix(c, k.rgb, k.a); kidEye = k.a;
     vec2 h = p - vec2(sign(p.x) * 0.09, -0.014), h1 = h - vec2(0.009, 0.016), h2 = h - vec2(-0.0095, -0.015); float hw = fwidth(p.y);
-    float hi = max(smoothstep(0.0098 + hw, 0.0098 - hw, length(h1)), 0.8 * smoothstep(0.0052 + hw, 0.0052 - hw, length(h2))) * k.a * step(0.5, uFace.z); c = mix(c, vec3(1.0), hi); totalEmissiveRadiance += hi * 0.35;
-    vec2 ms = vec2(0.098), mo = (p - vec2(0.0, -0.112)) / ms; vec4 mk = kidAtlas(vec2(uFace.y, 1.0), mo, px / ms, py / ms); c = mix(c, mk.rgb, mk.a);
+    float hi = max(smoothstep(0.0098 + hw, 0.0098 - hw, length(h1)), 0.8 * smoothstep(0.0052 + hw, 0.0052 - hw, length(h2))) * k.a * step(0.5, lt); c = mix(c, vec3(1.0), hi); totalEmissiveRadiance += hi * 0.35;
+    vec2 ms = vec2(0.098), mo = (p - vec2(0.0, -0.112)) / ms; vec4 mk = kidAtlas(uFace.y > 7.5 ? vec2(uFace.y - 8.0, 3.0) : vec2(uFace.y, 1.0), mo, px / ms, py / ms); c = mix(c, mk.rgb, mk.a);
     float ba = uFace.w; vec2 b = vec2(ax - 0.088, p.y - 0.056 - abs(ba) * 0.008); b = vec2(b.x * cos(ba) + b.y * sin(ba), -b.x * sin(ba) + b.y * cos(ba)); b.y += b.x * b.x * 9.0; float bd = length(vec2(max(abs(b.x) - 0.02, 0.0), b.y)) - 0.0068 * (1.0 - smoothstep(0.0, 0.034, b.x) * 0.45);
     c = mix(c, uPal[${PAL.HAIR}] * 0.75, smoothstep(hw, -hw, bd) * 0.92); rough = mix(rough, 0.16, kidEye);
   }
@@ -155,7 +170,7 @@ export function kidMaterial({ palette, emblem = 0, wrap = 0.42, rim = 0.95, pivo
 }
 
 /** 固定色（线性） */
-const FIX = { GOLD: '#e9ac3a', COAL: '#1d1a20', WHITE: '#f4f1ea', SNOW: '#eef4fb', RED: '#d3262f', GREEN: '#23744a', ICE: '#9fdcf5', WOOD: '#a5683a', COPPER: '#d2803f', CARROT: '#ee7d2b', CREAM: '#f0dfbd', TINT: '#d8343a' };
+const FIX = { GOLD: '#e9ac3a', COAL: '#1d1a20', WHITE: '#f4f1ea', SNOW: '#eef4fb', RED: '#d3262f', GREEN: '#23744a', ICE: '#9fdcf5', WOOD: '#a5683a', COPPER: '#d2803f', CARROT: '#ee7d2b', CREAM: '#f0dfbd', TINT: '#d8343a', PINK: '#f2a3b6' };
 export function makePalette(o) {
   const a = Array.from({ length: PAL_N }, () => new THREE.Color('#ffffff')); for (const k in FIX) a[PAL[k]].set(FIX[k]); for (const k in o) if (PAL[k] !== undefined) a[PAL[k]].set(o[k]); return a;
 }

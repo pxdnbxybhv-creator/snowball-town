@@ -12,7 +12,7 @@ from fontTools.ttLib import TTFont
 
 ROOT = pathlib.Path(__file__).resolve().parents[3]
 URL = 'https://raw.githubusercontent.com/google/fonts/main/ofl/'
-SCAN = [*sorted((ROOT / 'js/ui').glob('*.js')), ROOT / 'js/config.js', ROOT / 'js/core/i18n.js', ROOT / 'js/data/skins.js', ROOT / 'js/main.js', ROOT / 'index.html', ROOT / 'css/game.css']
+SCAN = [*sorted((ROOT / 'js/ui').glob('*.js')), ROOT / 'js/config.js', ROOT / 'js/core/i18n.js', *sorted((ROOT / 'js/data').glob('*.js')), ROOT / 'js/main.js', ROOT / 'index.html', ROOT / 'css/game.css']
 ALWAYS = ''.join(map(chr, range(0x20, 0x7f))) + '，。！？：；、“”‘’《》（）·—…％×＋－０１２３４５６７８９一二三四五六七八九十百千万零年月日时分秒'
 
 def source(i, path):

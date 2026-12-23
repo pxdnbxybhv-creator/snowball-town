@@ -87,41 +87,51 @@ function hair(m, hi, type, o = {}) {
 /** 糖霜波浪线，贴着躯干一圈 */
 const icing = (m, hi, y, n, amp) => m.surf((u, v) => { const th = u * TAU, q = v * TAU, yy = y + amp * Math.sin(th * n), r = hi ? 0.0085 : 0.011, p = torso(th, yy, (hi ? 0.006 : 0.012) + Math.cos(q) * r); p[1] += Math.sin(q) * r * 1.5; return p; }, { nu: hi ? 84 : 28, nv: hi ? 5 : 3, pal: PAL.WHITE, mat: MAT.GLOSS, w: torsoW, uv: [9, 0.2], out: [0, y, 0], torus: 1 });
 
+/** 换上别的头饰时统一用的帽檐线（各套头发的裁切线都落在它的帽圈范围内） */
+export const STD_BRIM = { yc: 0.03, yf: 0.055 };
+const CURLY_BANGS = [[-0.15, -0.19, 0.06, 0.045], [-0.07, -0.1, 0.09, 0.045], [0.02, 0.0, 0.1, 0.045], [0.1, 0.11, 0.09, 0.045], [0.17, 0.2, 0.05, 0.04]];
+/** 部件：hat 帽子，hair 头发，hairB 换帽后的头发（仅小雪人），nose 鼻子，ears 尖耳，trim 外套上的装饰 */
+export const SKIN_PARTS = ['hat', 'hair', 'hairB', 'nose', 'ears', 'trim'];
 export const SKIN_BUILD = [
   // 0 红帽子：大毛球帽 + 齐耳短发
-  (m, hi) => {
+  (P, hi) => {
+    const m = P.hat;
     const o = { yc: 0.035, yf: 0.052, top: 0.335, px: 0.8, bulge: 0.03, jig: 0.35, back: 0.035 };
-    dome(m, hi, o); cuff(m, hi, { ...o, fur: 1, ct: 0.03, ch: 0.08 }); pom(m, hi, [0, HY + 0.378, 0.04], 0.09, B.hatA); hair(m, hi, 'bob', { brim: o });
+    dome(m, hi, o); cuff(m, hi, { ...o, fur: 1, ct: 0.03, ch: 0.08 }); pom(m, hi, [0, HY + 0.378, 0.04], 0.09, B.hatA); hair(P.hair, hi, 'bob', { brim: o });
   },
   // 1 小驯鹿：鹿角帽 + 鹿耳 + 红鼻头
-  (m, hi) => {
+  (P, hi) => {
+    const m = P.hat;
     const o = { yc: 0.02, yf: 0.07, top: 0.285, px: 0.75, bulge: 0.015 };
-    dome(m, hi, { ...o, mat: MAT.FELT }); cuff(m, hi, { ...o, ct: 0.017, ch: 0.05, fur: 1 }); hair(m, hi, 'short', { brim: o });
+    dome(m, hi, { ...o, mat: MAT.FELT }); cuff(m, hi, { ...o, ct: 0.017, ch: 0.05, fur: 1 }); hair(P.hair, hi, 'short', { brim: o });
     const a = new Mesh(), w = () => [[B.hatB, 1]], A = { pal: PAL.CREAM, mat: MAT.FELT, w, nu: hi ? 9 : 5, uv: [1, 3] };
     tube(a, [[0.105, 1.545, 0], [0.15, 1.62, 0.005], [0.205, 1.68, 0.0], [0.232, 1.755, -0.012], [0.222, 1.82, -0.03]].map((p, i) => [...p, [0.032, 0.03, 0.028, 0.025, 0.02][i]]), { ...A, nv: hi ? 12 : 6 });
     tube(a, [[0.17, 1.64, 0, 0.024], [0.158, 1.7, -0.02, 0.024], [0.135, 1.75, -0.04, 0.018]], { ...A, nv: hi ? 6 : 3 }); tube(a, [[0.215, 1.69, 0, 0.024], [0.27, 1.725, -0.005, 0.023], [0.31, 1.775, -0.015, 0.018]], { ...A, nv: hi ? 6 : 3 });
     a.surf((u, v) => { const q = u * TAU, t = v, r = Math.sin(Math.PI * Math.pow(clamp(t, 0.001, 0.999), 0.72)); return [0.235 + t * 0.13 + 0, 1.475 + 0.02 * t + Math.cos(q) * r * 0.042, 0.01 + Math.sin(q) * r * 0.02 + 0.02 * t]; }, { nu: hi ? 10 : 6, nv: hi ? 8 : 4, pal: PAL.HAT, mat: MAT.FELT, w: () => [[B.head, 0.6], [B.hatB, 0.4]], out: [0.3, 1.485, 0.02] });
     a.surf((u, v) => { const q = u * TAU, r = v * 0.7, X = 0.3 + Math.sin(q) * r * 0.05, Y = 1.486 + Math.cos(q) * r * 0.032; return [X, Y, -0.004 + 0.02 * (X - 0.3) * 6 - 0.006 * (1 - v)]; }, { nu: hi ? 10 : 6, nv: 2, pal: PAL.ACCENT, mat: MAT.FELT, w: () => [[B.head, 0.6], [B.hatB, 0.4]], out: [0.3, 1.486, 0.1] });
     m.append(a); m.append(a, MIR, { map: mirrorMap });
-    ball(m, [0, HY - 0.042, HZ - 0.273], [0.031, 0.028, 0.026], { n: hi ? 14 : 8, pal: PAL.RED, mat: MAT.GLOSS });
+    ball(P.nose, [0, HY - 0.042, HZ - 0.273], [0.031, 0.028, 0.026], { n: hi ? 14 : 8, pal: PAL.RED, mat: MAT.GLOSS });
     holly(m, hi, [0.0, HY + 0.155, -0.262], 0.85);
   },
   // 2 小雪人：礼帽 + 卷发 + 胡萝卜鼻子
-  (m, hi) => {
+  (P, hi) => {
+    const m = P.hat;
     const tilt = -0.16, c = Math.cos(tilt), s = Math.sin(tilt), C = [0.012, HY + 0.152, 0.012], X = (x, y, z) => [C[0] + x * c - y * s, C[1] + x * s + y * c, C[2] + z + y * 0.1];
     const prof = [[0, 0.0], [0.2, 0.002], [0.268, 0.012], [0.282, 0.026], [0.274, 0.036], [0.2, 0.02], [0.176, 0.026], [0.172, 0.05], [0.176, 0.12], [0.186, 0.215], [0.182, 0.232], [0.16, 0.238], [0, 0.236]], pc = curve(prof.map((p, i) => [i, ...p]));
     m.surf((u, v) => { const [r, y] = pc(v * 12), a = u * TAU; return X(Math.sin(a) * r * 1.02, y + (r > 0.2 ? 0.012 * Math.cos(a * 2) * (r - 0.2) / 0.08 : 0), -Math.cos(a) * r); }, { nu: hi ? 34 : 16, nv: hi ? 24 : 12, pal: PAL.HAT, mat: MAT.FELT, w: onHead, uv: [8, 6], out: [0, HY + 0.24, 0] });
     m.surf((u, v) => { const a = u * TAU, r = 0.176 + 0.007 * Math.sin(Math.PI * v) + v * 0.004; return X(Math.sin(a) * r * 1.02, 0.03 + v * 0.052, -Math.cos(a) * r); }, { nu: hi ? 30 : 14, nv: hi ? 4 : 2, pal: PAL.HATTRIM, mat: MAT.FELT, w: onHead, uv: [8, 0.4], out: [0, HY + 0.2, 0] });
-    holly(m, hi, [0.1, HY + 0.225, -0.172], 1.05, -0.5); hair(m, hi, 'curly', { full: true, bangs: [[-0.15, -0.19, 0.06, 0.045], [-0.07, -0.1, 0.09, 0.045], [0.02, 0.0, 0.1, 0.045], [0.1, 0.11, 0.09, 0.045], [0.17, 0.2, 0.05, 0.04]] });
-    tube(m, [[0, HY - 0.042, HZ - 0.245, 0.024], [0, HY - 0.043, HZ - 0.285, 0.021], [0.003, HY - 0.044, HZ - 0.325, 0.013], [0.006, HY - 0.043, HZ - 0.35, 0.005]], { nu: hi ? 12 : 7, nv: hi ? 8 : 4, pal: PAL.CARROT, mat: MAT.FELT, prof: (u, v) => 1 + 0.05 * Math.sin(v * 40) });
+    holly(m, hi, [0.1, HY + 0.225, -0.172], 1.05, -0.5); hair(P.hair, hi, 'curly', { full: true, bangs: CURLY_BANGS });
+    hair(P.hairB, hi, 'curly', { brim: STD_BRIM, bangs: CURLY_BANGS });
+    tube(P.nose, [[0, HY - 0.042, HZ - 0.245, 0.024], [0, HY - 0.043, HZ - 0.285, 0.021], [0.003, HY - 0.044, HZ - 0.325, 0.013], [0.006, HY - 0.043, HZ - 0.35, 0.005]], { nu: hi ? 12 : 7, nv: hi ? 8 : 4, pal: PAL.CARROT, mat: MAT.FELT, prof: (u, v) => 1 + 0.05 * Math.sin(v * 40) });
     // 帽檐上的积雪
     m.surf((u, v) => { const a = u * TAU, q = v * Math.PI, r = 0.222 + 0.036 * Math.cos(q) + 0.006 * noise(Math.sin(a) * 4, 1, Math.cos(a) * 4), h = 0.02 * Math.sin(q) * (0.7 + 0.5 * noise(Math.sin(a) * 3 + 4, 2, Math.cos(a) * 3)); return X(Math.sin(a) * r * 1.02, 0.018 + h + 0.012 * Math.cos(a * 2) * Math.max(0, r - 0.2) / 0.08, -Math.cos(a) * r); }, { nu: hi ? 32 : 12, nv: hi ? 5 : 3, pal: PAL.SNOW, mat: MAT.SNOW, w: onHead, uv: [8, 0.5], out: [0, HY + 0.13, 0] });
   },
   // 3 圣诞精灵：长尖帽 + 铃铛 + 尖耳朵 + 麻花辫
-  (m, hi) => {
-    const o = { yc: 0.035, yf: 0.055, pad: 0.03 }, P = curve([[0, 0, 0.09, 0, 1], [1, 0, 0.195, 0.012, 0.86], [2, 0.004, 0.29, 0.045, 0.6], [3, 0.012, 0.36, 0.11, 0.4], [4, 0.024, 0.375, 0.19, 0.265], [5, 0.036, 0.335, 0.26, 0.17], [6, 0.046, 0.265, 0.3, 0.085]]);
+  (P, hi) => {
+    const m = P.hat;
+    const o = { yc: 0.035, yf: 0.055, pad: 0.03 }, PC = curve([[0, 0, 0.09, 0, 1], [1, 0, 0.195, 0.012, 0.86], [2, 0.004, 0.29, 0.045, 0.6], [3, 0.012, 0.36, 0.11, 0.4], [4, 0.024, 0.375, 0.19, 0.265], [5, 0.036, 0.335, 0.26, 0.17], [6, 0.046, 0.265, 0.3, 0.085]]);
     m.surf((u, v) => {
-      const t = v * 6, [cx, cy, cz, k] = P(t), th = u * TAU, sx = Math.sin(th), co = Math.cos(th), R = headR(brimY(o, th) + 0.03), d = 0.05, p1 = P(Math.min(6, t + d)), p0 = P(Math.max(0, t - d)), Tn = V.norm([p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]]);
+      const t = v * 6, [cx, cy, cz, k] = PC(t), th = u * TAU, sx = Math.sin(th), co = Math.cos(th), R = headR(brimY(o, th) + 0.03), d = 0.05, p1 = PC(Math.min(6, t + d)), p0 = PC(Math.max(0, t - d)), Tn = V.norm([p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]]);
       const side = V.norm(V.sub([1, 0, 0], V.mul(Tn, Tn[0]))), f = V.cross(Tn, side), wr = 1 + (0.05 * noise(sx * 2, t * 2.5, co * 2) + 0.03 * Math.sin(t * 9 + co)) * ss(0.8, 2, t), end = Math.sqrt(1 - ss(5.7, 6, t) * 0.97);
       const kk = (t < 1 ? mix(R, k, ss(0, 1, t)) : k) * wr * end, c = [cx, t < 1 ? mix(brimY(o, th) + 0.03, cy, t) : cy, cz], F = t < 1 ? V.norm(V.lerp([0, 0, -1], f, t)) : f;
       const q = V.add(c, V.add(V.mul(side, sx * 0.292 * kk), V.mul(F, co * 0.273 * kk))); return [HX + q[0], HY + q[1], HZ + q[2]];
@@ -134,10 +144,11 @@ export const SKIN_BUILD = [
     ball(m, [0.05, HY + 0.225, HZ + 0.312], 0.036, { n: hi ? 14 : 8, pal: PAL.GOLD, mat: MAT.METAL, w: () => [[B.hatC, 1]] });
     const e = new Mesh(); e.surf((u, v) => { const q = u * TAU, t = v, r = Math.sin(Math.PI * Math.pow(clamp(t, 0.001, 0.999), 0.6)) * (1 - 0.35 * t), px = 0.238 + 0.15 * t, py = HY - 0.03 + 0.075 * t * t; return [px, py + Math.cos(q) * r * 0.047, 0.012 + 0.045 * t + Math.sin(q) * r * 0.021]; }, { nu: hi ? 12 : 6, nv: hi ? 9 : 5, pal: PAL.SKIN, mat: MAT.SKIN, w: onHead, out: [0.3, HY - 0.01, 0.03] });
     e.surf((u, v) => { const q = u * TAU, r = v * 0.6, t = 0.42 + Math.sin(q) * r * 0.42; return [0.238 + 0.15 * t, HY - 0.03 + 0.075 * t * t + Math.cos(q) * r * 0.033, 0.012 + 0.045 * t - 0.0195 * Math.sqrt(1 - v * 0.8) - 0.002]; }, { nu: hi ? 10 : 5, nv: 2, pal: PAL.SKIN2, mat: MAT.SKIN, w: onHead, out: [0.3, HY, 0.15] });
-    m.append(e); m.append(e, MIR); hair(m, hi, 'braids', { brim: o });
+    P.ears.append(e); P.ears.append(e, MIR); hair(P.hair, hi, 'braids', { brim: o });
   },
   // 4 小企鹅：护耳帽（帽檐是企鹅脸）+ 白肚皮
-  (m, hi) => {
+  (P, hi) => {
+    const m = P.hat;
     const o = { yc: 0.045, yf: 0.045, top: 0.29, px: 0.72, bulge: 0.02 };
     dome(m, hi, { ...o, mat: MAT.FELT }); cuff(m, hi, { ...o, ct: 0.026, ch: 0.07, fur: 1 });
     // 前翻檐
@@ -151,36 +162,40 @@ export const SKIN_BUILD = [
     f.surf((u, v) => { const x = (u - 0.5) * 2; return side(1.5 - x * wid(v) * 0.82, 0.08 - 0.262 * v, 0.05 + 0.016 * Math.pow(Math.max(0, 1 - x ** 6), 0.5) * (v > 0.96 ? 0.2 : 1)); }, { nu: hi ? 9 : 4, vs: hi ? [0, 0.2, 0.4, 0.6, 0.78, 0.9, 0.97, 1] : [0, 0.4, 0.8, 1], pal: PAL.HAT, mat: MAT.FELT, w, uv: [1, 2], out: [0.15, HY - 0.05, 0] });
     if (hi) tube(f, [[0.258, HY - 0.195, -0.015, 0.007], [0.256, HY - 0.235, -0.02, 0.007], [0.25, HY - 0.268, -0.026, 0.007]], { nu: 5, nv: 3, pal: PAL.SCARF, mat: MAT.KNIT, w: () => [[B.hatB, 1]] });
     pom(f, hi, [0.248, HY - 0.29, -0.028], 0.026, B.hatB, PAL.SCARF);
-    m.append(f); m.append(f, MIR, { map: mirrorMap }); hair(m, hi, 'short', { brim: o });
+    m.append(f); m.append(f, MIR, { map: mirrorMap }); hair(P.hair, hi, 'short', { brim: o });
     // 白肚皮：与外套同样的绗缝取样，略微垫高
     const Y0 = 0.436, Y1 = 0.93, ys = quiltSamples(TQ, hi ? [0, 0.05, 0.16, 0.34, 0.5, 0.66, 0.84, 0.95] : [0, 0.12, 0.5, 0.88]).filter((y) => y > Y0 + 0.004 && y < Y1 - 0.004).map((y) => (y - Y0) / (Y1 - Y0));
-    m.surf((u, v) => { const x = (u - 0.5) * 2, y = mix(Y0, Y1, v), wd = 0.74 * Math.pow(Math.max(0.03, 1 - Math.pow(Math.abs(v * 2 - 1), 3.5)), 0.5), e = Math.pow(1 - Math.pow(Math.abs(x), 6), 0.5); return torso(x * wd, y, -0.006 + (hi ? 0.012 : 0.02) * e); }, { nu: hi ? 14 : 10, vs: [0, ...ys, 1], pal: PAL.WHITE, mat: MAT.PUFFER, w: torsoW, uv: (u, v, p) => { let i = 0; while (i < 4 && p[1] > TQ[i + 1]) i++; return [u * 3, i + (p[1] - TQ[i]) / (TQ[i + 1] - TQ[i])]; }, out: [0, 0.7, 0.2] });
+    P.trim.surf((u, v) => { const x = (u - 0.5) * 2, y = mix(Y0, Y1, v), wd = 0.74 * Math.pow(Math.max(0.03, 1 - Math.pow(Math.abs(v * 2 - 1), 3.5)), 0.5), e = Math.pow(1 - Math.pow(Math.abs(x), 6), 0.5); return torso(x * wd, y, -0.006 + (hi ? 0.012 : 0.02) * e); }, { nu: hi ? 14 : 10, vs: [0, ...ys, 1], pal: PAL.WHITE, mat: MAT.PUFFER, w: torsoW, uv: (u, v, p) => { let i = 0; while (i < 4 && p[1] > TQ[i + 1]) i++; return [u * 3, i + (p[1] - TQ[i]) / (TQ[i + 1] - TQ[i])]; }, out: [0, 0.7, 0.2] });
   },
   // 5 姜饼人：垂坠毛线帽 + 糖霜花边 + 糖豆扣
-  (m, hi) => {
+  (P, hi) => {
+    const m = P.hat;
     const o = { yc: 0.03, yf: 0.055, top: 0.355, px: 0.78, bulge: 0.07, slouch: 0.11, jig: 0.55, wr: 1, back: 0.03 };
-    dome(m, hi, { ...o, nv: 14 }); cuff(m, hi, { ...o, ct: 0.022, ch: 0.082, ribs2: 26, cnu: 52 }); hair(m, hi, 'short', { brim: o });
+    dome(m, hi, { ...o, nv: 14 }); cuff(m, hi, { ...o, ct: 0.022, ch: 0.082, ribs2: 26, cnu: 52 }); hair(P.hair, hi, 'short', { brim: o });
     m.surf((u, v) => { const th = u * TAU, q = v * TAU, R = headR(brimY(o, th) + 0.03), r = 0.009, y = brimY(o, th) + 0.115 + 0.016 * Math.sin(th * 9) + Math.sin(q) * r * 1.3, k = 1 - 0.02; return [HX + Math.sin(th) * ((0.262 + 0.03) * R * k + 0.004 + Math.cos(q) * r), HY + y, HZ - Math.cos(th) * ((0.243 + 0.03) * R * k + 0.004 + Math.cos(q) * r) + 0.004]; }, { nu: hi ? 72 : 26, nv: hi ? 5 : 3, pal: PAL.WHITE, mat: MAT.GLOSS, w: onHead, out: [HX, HY + 0.13, HZ] });
-    icing(m, hi, 0.712, 12, 0.014); icing(m, hi, 0.487, 14, 0.014);
-    [[0.6, PAL.ACCENT], [0.82, PAL.GREEN]].forEach(([y, pal]) => ball(m, V.add(torso(0, y, 0.03), [0, 0, 0]), [0.026, 0.026, 0.018], { n: hi ? 12 : 7, pal, mat: MAT.GLOSS, w: torsoW }));
+    icing(P.trim, hi, 0.712, 12, 0.014); icing(P.trim, hi, 0.487, 14, 0.014);
+    [[0.6, PAL.ACCENT], [0.82, PAL.GREEN]].forEach(([y, pal]) => ball(P.trim, V.add(torso(0, y, 0.03), [0, 0, 0]), [0.026, 0.026, 0.018], { n: hi ? 12 : 7, pal, mat: MAT.GLOSS, w: torsoW }));
     ball(m, [0.13, HY + 0.13, HZ - 0.262], [0.034, 0.034, 0.018], { n: hi ? 12 : 7, pal: PAL.ACCENT, mat: MAT.GLOSS });
   },
   // 6 紫围巾：提花毛线帽 + 双毛球 + 长发
-  (m, hi) => {
+  (P, hi) => {
+    const m = P.hat;
     const o = { yc: 0.03, yf: 0.056, top: 0.3, px: 0.66, bulge: 0.02 };
     dome(m, hi, { ...o, flag: 4, uv: [12, 1] }); cuff(m, hi, { ...o, ct: 0.022, ch: 0.075, ribs2: 26, cnu: 52, cpal: PAL.HATTRIM });
-    for (const s of [-1, 1]) pom(m, hi, [s * 0.165, HY + 0.262, 0.012], 0.066, s < 0 ? B.hatA : B.hatB); hair(m, hi, 'bob', { brim: o, bangs: [[-0.18, -0.2, 0.01, 0.034], [-0.125, -0.13, 0.04, 0.036], [-0.06, -0.06, 0.043, 0.036], [0.005, 0.005, 0.045, 0.036], [0.07, 0.07, 0.043, 0.036], [0.13, 0.135, 0.04, 0.036], [0.18, 0.2, 0.01, 0.034]] });
+    for (const s of [-1, 1]) pom(m, hi, [s * 0.165, HY + 0.262, 0.012], 0.066, s < 0 ? B.hatA : B.hatB); hair(P.hair, hi, 'bob', { brim: o, bangs: [[-0.18, -0.2, 0.01, 0.034], [-0.125, -0.13, 0.04, 0.036], [-0.06, -0.06, 0.043, 0.036], [0.005, 0.005, 0.045, 0.036], [0.07, 0.07, 0.043, 0.036], [0.13, 0.135, 0.04, 0.036], [0.18, 0.2, 0.01, 0.034]] });
     if (hi) for (const [x, y, z] of [[-0.215, 0.055, -0.165]]) for (let i = 0; i < 5; i++) { const a = i / 5 * TAU; ball(m, [HX + x + Math.sin(a) * 0.017 * 0.8, HY + y + Math.cos(a) * 0.017, HZ + z - 0.022 - Math.sin(a) * 0.012], 0.0125, { n: 7, pal: PAL.ACCENT, mat: MAT.GLOSS }); }
   },
   // 7 北极熊：熊耳绒帽（帽前有小熊脸）+ 蓬蓬卷发
-  (m, hi) => {
+  (P, hi) => {
+    const m = P.hat;
     const o = { yc: 0.02, yf: 0.075, top: 0.292, px: 0.68, bulge: 0.02 };
     dome(m, hi, { ...o, mat: MAT.FUR, uv: [10, 4] }); cuff(m, hi, { ...o, ct: 0.024, ch: 0.06, fur: 1 });
     const a = new Mesh(), w = () => [[B.hatB, 0.7], [B.head, 0.3]];
     a.surf((u, v) => { const q = u * TAU, b = (v - 0.5) * Math.PI; return [0.182 + Math.sin(q) * Math.cos(b) * 0.072, HY + 0.246 + Math.cos(q) * Math.cos(b) * 0.072, 0.0 + Math.sin(b) * 0.034]; }, { nu: hi ? 18 : 9, nv: hi ? 8 : 5, pal: PAL.HAT, mat: MAT.FUR, w, uv: [3, 1.5], out: [0.182, HY + 0.246, 0] });
     a.surf((u, v) => { const q = u * TAU, r = v * 0.046; return [0.184 + Math.sin(q) * r, HY + 0.247 + Math.cos(q) * r, -0.0365 + 0.012 * v * v]; }, { nu: hi ? 14 : 7, nv: 3, pal: PAL.ACCENT, mat: MAT.FELT, w, uv: [1, 1], out: [0.184, HY + 0.247, 0.1] });
     ball(a, [0.066, HY + 0.178, HZ - 0.262], [0.014, 0.018, 0.012], { n: hi ? 10 : 6, pal: PAL.COAL, mat: MAT.GLOSS }); m.append(a); m.append(a, MIR, { map: mirrorMap });
-    ball(m, [0, HY + 0.15, HZ - 0.262], [0.05, 0.036, 0.03], { n: hi ? 14 : 8, pal: PAL.WHITE, mat: MAT.FUR }); ball(m, [0, HY + 0.163, HZ - 0.29], [0.019, 0.014, 0.012], { n: hi ? 10 : 6, pal: PAL.COAL, mat: MAT.GLOSS }); hair(m, hi, 'curly', { brim: o });
+    ball(m, [0, HY + 0.15, HZ - 0.262], [0.05, 0.036, 0.03], { n: hi ? 14 : 8, pal: PAL.WHITE, mat: MAT.FUR }); ball(m, [0, HY + 0.163, HZ - 0.29], [0.019, 0.014, 0.012], { n: hi ? 10 : 6, pal: PAL.COAL, mat: MAT.GLOSS }); hair(P.hair, hi, 'curly', { brim: o });
   },
 ];
+export { ball, tube, cuff, pom, headR, brimY, seq };
 void HAT_BONES;

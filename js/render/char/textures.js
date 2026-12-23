@@ -52,9 +52,9 @@ export function detailTexture() {
 }
 
 // ---------- 图集：8×4 格，每格 128px ----------
-// 第 0 行：眼睛；第 1 行：嘴；第 2 行：背包徽章；第 3 行：提花图案（0 格）
-export const EYE = { open: 0, half: 1, closed: 2, happy: 3, hurt: 4, sad: 5, wide: 6, focus: 7 };
-export const MOUTH = { smile: 0, grin: 1, effort: 2, oh: 3, sad: 4, wavy: 5, flat: 6, laugh: 7 };
+// 第 0 行：眼睛；第 1 行：嘴；第 2 行：背包徽章；第 3 行：0 提花，1 星星眼，2 吐舌嘴，3 歪嘴笑，4–5 毛衣图案（编号 ≥8 的眼睛和嘴取第 3 行）
+export const EYE = { open: 0, half: 1, closed: 2, happy: 3, hurt: 4, sad: 5, wide: 6, focus: 7, star: 9 };
+export const MOUTH = { smile: 0, grin: 1, effort: 2, oh: 3, sad: 4, wavy: 5, flat: 6, laugh: 7, tongue: 10, smirk: 11 };
 const C = 128;
 
 export function faceAtlas(size = 1) {
@@ -94,6 +94,13 @@ export function faceAtlas(size = 1) {
   cell(7, 2, () => { ell(0, 16, 26, 22, W); for (const [x, y] of [[-32, -10], [-12, -28], [12, -28], [32, -10]]) ell(x, y, 10, 13, W); });
   // 提花：雪花 + 锯齿（横向一格平铺，用在帽子上）
   cell(0, 3, () => { line(9, W, () => { for (let i = 0; i < 4; i++) { const a = (i * Math.PI) / 4; g.moveTo(-Math.cos(a) * 30, -Math.sin(a) * 26 - 4); g.lineTo(Math.cos(a) * 30, Math.sin(a) * 26 - 4); } }); line(8, W, () => { g.moveTo(-64, 44); for (let i = 0; i < 4; i++) { g.lineTo(-48 + i * 32, 56); g.lineTo(-32 + i * 32, 44); } g.moveTo(-64, -46); g.lineTo(64, -46); }); });
+  const st5 = (r0, r1, c, y = 0) => { g.fillStyle = c; g.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + (i * Math.PI) / 5, r = i % 2 ? r1 : r0; g.lineTo(Math.cos(a) * r, y + Math.sin(a) * r); } g.closePath(); g.fill(); };
+  cell(1, 3, () => { g.lineWidth = 11; g.strokeStyle = '#7a3a12'; st5(48, 25, '#ffc62e', 3); g.stroke(); st5(48, 25, '#ffc62e', 3); st5(30, 15, '#ffe487', 1); ell(-13, -9, 7, 5, '#fff', -0.6); });
+  cell(2, 3, () => { const p = () => { g.beginPath(); g.moveTo(-40, -22); g.quadraticCurveTo(0, -14, 40, -22); g.quadraticCurveTo(38, 14, 0, 16); g.quadraticCurveTo(-38, 14, -40, -22); }; p(); g.fillStyle = '#5b1a1c'; g.fill(); g.fillStyle = '#ef6f7c'; g.beginPath(); g.roundRect(-19, -8, 38, 60, 19); g.fill(); line(5, '#5b1a1c', () => { g.moveTo(0, 0); g.lineTo(0, 30); }); line(5, INK, () => g.roundRect(-19, -8, 38, 60, 19)); g.save(); p(); g.clip(); g.fillStyle = '#fffaf0'; g.fillRect(-40, -28, 80, 16); g.restore(); line(7, INK, () => { g.moveTo(-46, -26); g.quadraticCurveTo(0, -12, 46, -26); }); });
+  cell(3, 3, () => { line(9, INK, () => { g.moveTo(-30, 4); g.quadraticCurveTo(6, 26, 36, -18); }); line(7, INK, () => { g.moveTo(28, -26); g.quadraticCurveTo(38, -20, 45, -20); }); });
+  const knit = (rows) => { const n = rows.length, q = 116 / n; g.fillStyle = W; rows.forEach((r, j) => { for (let i = 0; i < r.length; i++) if (r[i] === '#') g.fillRect(-r.length * q / 2 + i * q, -58 + j * q, q + 0.6, q + 0.6); }); };
+  cell(4, 3, () => knit(['.....#.....', '....###....', '...#####...', '....###....', '..#######..', '...#####...', '..#######..', '.#########.', '....###....', '....###....']));
+  cell(5, 3, () => knit(['#.#.....#.#', '#.##...##.#', '.###...###.', '...#...#...', '...#####...', '..##.#.##..', '...#####...', '....###....', '....###....', '.....#.....']));
   const t = new THREE.CanvasTexture(cv); t.colorSpace = THREE.SRGBColorSpace; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.anisotropy = 4; t.flipY = true; t.premultiplyAlpha = false; return t;
 }
 void clamp; void smooth;

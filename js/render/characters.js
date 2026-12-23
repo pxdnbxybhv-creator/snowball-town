@@ -2,58 +2,82 @@
 import * as THREE from 'three';
 import { SKINS } from '../data/skins.js';
 import { TEAMS, PLAYER, SNOW } from '../config.js';
-import { clamp, damp, smooth, dampAngle } from '../core/util.js';
+import { clamp, damp, smooth, wrapAngle } from '../core/util.js';
 import { loadModel, toGeometry } from './char/model.js';
 import { kidMaterial, sharedTextures } from './char/material.js';
-import { skinPalette, hatType } from './char/skins.js';
+import { skinPalette, hatType, partsOf } from './char/skins.js';
+import { PAL, MAT } from './char/rig.js';
 import { Kid, HOLD } from './char/anim.js';
 import { Extras } from './char/extras.js';
 
 const V = new THREE.Vector3(), V2 = new THREE.Vector3(), M = new THREE.Matrix4(), FR = new THREE.Frustum(), PM = new THREE.Matrix4(), SPH = new THREE.Sphere();
 /** 近处用高模的距离与数量上限（按画质） */
 const LOD = { high: { d: 10, n: 5 }, medium: { d: 6.5, n: 3 }, low: { d: 4.2, n: 1 } };
+/** 拼好的网格最多留这么多份（正在用的不算），多了从最久没用的开始释放；闲置角色实例上限 */
+const GEO_KEEP = 24, KID_KEEP = 12;
 const RANK_POSE = ['cheer', 'clap', 'fist', 'clap', 'fist'];
 
 export class Characters {
-  constructor(stage, world) { this.stage = stage; this.world = world; this.group = new THREE.Group(); this.group.name = 'characters'; stage.scene.add(this.group); this.list = []; this.mode = 'none'; this.time = 0; this.geo = new Map(); this.cache = new Map(); this.stats = { near: 0 }; }
+  constructor(stage, world) { this.stage = stage; this.world = world; this.group = new THREE.Group(); this.group.name = 'characters'; stage.scene.add(this.group); this.list = []; this.mode = 'none'; this.time = 0; this.geo = new Map(); this.pool = []; this.turn = 0; this.off = 0; this.stats = { near: 0 }; }
 
   async load(progress) {
-    progress?.(0.05); this.chunks = await loadModel(new URL('../../assets/char/kids.bin', import.meta.url)); progress?.(0.6);
+    progress?.(0.05); this.chunks = await loadModel(new URL('../../assets/char/kids.bin?v=2', import.meta.url)); progress?.(0.6);
     sharedTextures(); progress?.(0.85); this.fx = new Extras(this.group, this.chunks); this.glow = sharedTextures().uGlowT; this.key = sharedTextures().uKey.value;
     // 隐藏的样板，让 stage.warmup() 提前编译“蒙皮”和“KO 雪人”两种着色器变体
-    const w = this._make(0, -1); this.group.remove(w.kid.root); w.kid.root.visible = false; w.mesh.visible = false; this.warm = new THREE.Group(); this.warm.visible = false; this.warm.add(w.kid.root, new THREE.Mesh(this.fx._manGeo(0, 1), kidMaterial({ palette: w.palette }).mat)); this.group.add(this.warm);
+    const w = this._make(0, -1); this.group.remove(w.kid.root); w.kid.root.visible = false; w.mesh.visible = false; this.warm = new THREE.Group(); this.warm.visible = false; this.warm.add(w.kid.root, new THREE.Mesh(this.fx._manGeo('hat0', 1), kidMaterial({ palette: w.palette }).mat)); this.group.add(this.warm);
     progress?.(1);
   }
 
-  _geo(skin, lod) { const k = skin * 2 + lod; let g = this.geo.get(k); if (!g) { g = toGeometry([this.chunks[`body${lod}`], this.chunks[`skin${skin}_${lod}`]]); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.9, 0), 1.6); this.geo.set(k, g); } return g; }
-
-  /** 建立（或复用）一个角色实例 */
-  _make(skin, team) {
-    const key = `${skin}|${team}`, pool = this.cache.get(key); let c = pool && pool.pop();
-    if (!c) {
-      const kid = new Kid({ skin, team, hat: hatType(skin) }), palette = skinPalette(skin, team), { mat, u } = kidMaterial({ palette, emblem: skin }), mesh = new THREE.SkinnedMesh(this._geo(skin, 1), mat);
-      mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false; kid.root.add(mesh); mesh.bind(kid.skeleton, new THREE.Matrix4());
-      c = { key, skin, team, kid, mesh, u, palette, tint: new THREE.Color(team >= 0 ? TEAMS[team].color : SKINS[skin].jacket), lod: 1 };
-      if (team < 0 && c.tint.r + c.tint.g + c.tint.b > 1.9) c.tint.set(SKINS[skin].scarf);
-    }
-    c.kid.reset(); c.alive = true; c.skip = 0; c.shield = 0; c.crack = 0; c.fade = 1; c.act = null; c.over = 0; c.spinIn = undefined; c.d = 5; this.group.add(c.kid.root); return c;
+  /** 角色网格：公共身体 + 皮肤部件 + 服装拼成一个，一次绘制 */
+  _geo(c, lod) {
+    const k = c.geoKey + lod; let g = this.geo.get(k); if (g) return g;
+    // 星空外套沿用羽绒服网格，只把外套面料换成星空标记
+    const info = c.look?.body === 'comet' ? (a) => { for (let i = 0; i < a.length; i += 4) if (a[i] === PAL.JACKET && a[i + 1] === MAT.PUFFER) a[i + 3] = 7; } : null;
+    g = toGeometry(partsOf(c.skin, c.look).map((n) => this.chunks[`${n}_${lod}`]), { info }); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 0.9, 0), 1.6); this.geo.set(k, g); this._trim(); return g;
   }
-  _clear() { for (const c of this.list) { this.group.remove(c.kid.root); if (!this.cache.has(c.key)) this.cache.set(c.key, []); this.cache.get(c.key).push(c); } this.list = []; this.fx.clear(); }
+  _dress(c, lod) { if (c.shown === lod) return; c.shown = lod; c.mesh.geometry = this._geo(c, lod); const k = c.geoKey + lod, g = this.geo.get(k); this.geo.delete(k); this.geo.set(k, g); }
+  _trim() {
+    if (this.geo.size <= GEO_KEEP) return; const used = new Set(); for (const c of this.list) { used.add(c.geoKey + 0); used.add(c.geoKey + 1); } if (this.making) used.add(this.making + 0).add(this.making + 1);
+    for (const [k, g] of this.geo) { if (this.geo.size <= GEO_KEEP) break; if (!used.has(k)) { this.geo.delete(k); g.dispose(); } }
+  }
+
+  /** 建立（或复用）一个角色实例；look 见 js/data/outfits.js，可为空 */
+  _make(skin, team, look = null) {
+    let c = this.pool.pop(); const palette = skinPalette(skin, team, look), hat = hatType(skin, look);
+    if (!c) {
+      const kid = new Kid({ skin, team, hat }), { mat, u } = kidMaterial({ palette, emblem: skin }), mesh = new THREE.SkinnedMesh(new THREE.BufferGeometry(), mat);
+      mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false; kid.root.add(mesh); c = { kid, mesh, u, tint: new THREE.Color() };
+    }
+    c.skin = skin; c.team = team; c.look = look = look ? { ...look } : null; c.palette = palette; c.u.uPal.value = palette; c.u.uEmblem.value = skin; c.hat = look?.head || `hat${skin}`; c.kid.o.skin = skin; c.kid.o.team = team; c.kid.setHat(hat); c.kid.mood = look?.mood || '';
+    c.geoKey = partsOf(skin, look).join() + (look?.body === 'comet' ? '*' : '') + '|'; c.shown = -1; c.lod = 1; this.making = c.geoKey; this._dress(c, 1); this.making = ''; if (!c.bound) { c.bound = true; c.mesh.bind(c.kid.skeleton, new THREE.Matrix4()); }
+    if (team >= 0) c.tint.set(TEAMS[team].color); else { c.tint.copy(palette[PAL.JACKET]); if (c.tint.r + c.tint.g + c.tint.b > 1.9) c.tint.set(SKINS[skin].scarf); }
+    c.kid.reset(); c.alive = true; c.skip = 0; c.shield = 0; c.crack = 0; c.fade = 1; c.act = null; c.over = 0; c.d = 5; this.group.add(c.kid.root); return c;
+  }
+  _clear() {
+    for (const c of this.list) { this.group.remove(c.kid.root); if (this.pool.length < KID_KEEP) this.pool.push(c); else { c.mesh.material.dispose(); c.kid.skeleton.dispose(); } }
+    this.list = []; this.fx.clear();
+  }
 
   /** 新对局：按 match.players 建立角色 */
-  setMatch(match) { this._clear(); this.mode = 'match'; this.match = match; this.list = match.players.map((p) => { const c = this._make(p.skin, p.team); c.id = p.id; c.kid.pos.set(p.x, p.y, p.z); c.kid.yaw = p.yaw; c.alive = p.alive; return c; }); }
+  setMatch(match) { this._clear(); this.turn = this.off = 0; this.mode = 'match'; this.match = match; this.list = match.players.map((p) => { const c = this._make(p.skin, p.team, p.look); c.id = p.id; c.kid.pos.set(p.x, p.y, p.z); c.kid.yaw = p.yaw; c.alive = p.alive; return c; }); }
 
-  /** 大厅：在 spot{x,z,yaw} 展示一个角色，面向镜头 */
-  showLobby(skin, spot) {
-    const same = this.mode === 'lobby' && this.list.length; const yaw0 = same ? this.list[0].kid.yaw : null; this._clear(); this.mode = 'lobby'; this.match = null; this.spot = spot;
-    const c = this._make(skin, -1); this._stand(c, spot.x, spot.z, spot); this.lobbyYaw = c.kid.yaw; this.act = { name: 'idle', t: 0, len: 2.2 }; if (same) { c.kid.yaw = yaw0; c.spinIn = 0; c.kid.popT = 0; c.kid.sq.v = 1.6; this.act = { name: 'wave', t: 0, len: 1.9 }; const p = c.kid.pos; for (let i = 0; i < 16; i++) { const a = Math.random() * 6.28; this.fx.sparks.emit({ x: p.x + Math.cos(a) * 0.45, y: p.y + 0.3 + Math.random() * 1.3, z: p.z + Math.sin(a) * 0.45, vx: Math.cos(a) * 0.9, vy: 0.5 + Math.random(), vz: Math.sin(a) * 0.9, g: 1.2, life: 0.9, size: 0.09, r: 0.9, gg: 1.05, b: 1.3, kind: i % 2, spin: 2 }); } }
-    this.list = [c];
+  /** 大厅：在 spot{x,z,yaw} 展示一个角色，面向镜头。再次调用即换角色/换装：保持当前转角，弹一下并撒点闪光 */
+  showLobby(skin, spot, look = null) {
+    const old = this.mode === 'lobby' && this.list[0], prev = old ? { skin: old.skin, mood: old.kid.mood, key: old.geoKey } : null; this._clear(); if (!prev) this.turn = this.off = 0; this.mode = 'lobby'; this.match = null; this.spot = spot;
+    const c = this._make(skin, -1, look), k = c.kid; this._stand(c, spot.x, spot.z, spot); this.lobbyYaw = k.yaw; k.yaw += this.off; this.act = { name: 'idle', t: 0, len: 2.6 }; this.list = [c]; if (!prev) return;
+    if (k.mood && k.mood !== prev.mood) this.act = { name: 'emo', mood: k.mood, t: 0, len: 1.45 }; if (prev.skin === skin && prev.key === c.geoKey) return;
+    k.sq.v = prev.skin === skin ? 2.4 : 1.6; if (prev.skin !== skin) k.popT = 0; k.haty.v = 2.5; k.bagj.v = 2; const p = k.pos;
+    for (let i = 0; i < 14; i++) { const a = Math.random() * 6.28; this.fx.sparks.emit({ x: p.x + Math.cos(a) * 0.45, y: p.y + 0.3 + Math.random() * 1.3, z: p.z + Math.sin(a) * 0.45, vx: Math.cos(a) * 0.9, vy: 0.5 + Math.random(), vz: Math.sin(a) * 0.9, g: 1.2, life: 0.7, size: 0.08, r: 1.1, gg: 1.0, b: 0.9, kind: i % 2, spin: 2 }); }
   }
+  /** 大厅角色平滑转到相对镜头的偏角（0 = 正面朝镜头），走近的一侧 */
+  turnTo(rad) { this.turn = this.off + wrapAngle(rad - this.off); }
+  /** 拖动旋转：在当前朝向上叠加（弧度） */
+  spin(d) { this.turn += d; this.off += d; }
 
   /** 领奖：entries=[{skin,team,name,me}] 按名次；spot 为中心；win 为玩家是否获胜 */
   showPodium(entries, spot, win) {
     this._clear(); this.mode = 'podium'; this.match = null; this.spot = spot; const Q = spot.slots || null, off = [0, -1.6, 1.6, -3.1, 3.1], s = Math.sin(spot.yaw || 0), k = Math.cos(spot.yaw || 0);
-    this.list = entries.slice(0, 5).map((e, i) => { const c = this._make(e.skin, e.team), q = Q && Q[i]; this._stand(c, q ? q.x : spot.x + off[i] * k, q ? q.z : spot.z - off[i] * s, spot, q ? q.y : undefined); c.me = e.me; c.act = { name: e.me && !win ? 'sad' : RANK_POSE[i], t: i * 0.27, off: i * 0.31, len: 99 }; c.kid.popT = 0; return c; });
+    this.list = entries.slice(0, 5).map((e, i) => { const c = this._make(e.skin, e.team, e.look), q = Q && Q[i]; this._stand(c, q ? q.x : spot.x + off[i] * k, q ? q.z : spot.z - off[i] * s, spot, q ? q.y : undefined); c.me = e.me; c.act = { name: e.me && !win ? 'sad' : RANK_POSE[i], t: i * 0.27, off: i * 0.31, len: 99 }; c.kid.popT = 0; return c; });
   }
   _stand(c, x, z, spot, y) { const p = c.kid.pos, h = this.world.heightAt(x, z); p.set(x, y ?? this.world.floorAt(x, z, 0.25, h + 1.6), z); c.floor = p.y; const cam = spot.cam; c.kid.yaw = cam ? Math.atan2((x - cam.x) * 0.8 + (spot.x - cam.x) * 0.2, z * 0.8 + spot.z * 0.2 - cam.z) : (spot.yaw || 0) + Math.PI; }
 
@@ -61,20 +85,24 @@ export class Characters {
     const c = this.list[ev.p]?.kid; if (this.mode !== 'match') return;
     switch (ev.type) {
       case 'spawn': { const p = match.players[ev.p], q = this.list[ev.p]; this.fx.melt(ev.p); q.alive = true; q.kid.reset(); q.kid.popT = 0; q.kid.yaw = p.yaw; q.kid.pos.set(p.x, p.y, p.z); q.fade = 1; q.skip = 0; if (!ev.first) for (let i = 0; i < 14; i++) { const a = i / 14 * 6.28; this.fx.sparks.emit({ x: p.x + Math.cos(a) * 0.5, y: p.y + 0.2 + Math.random() * 1.2, z: p.z + Math.sin(a) * 0.5, vx: Math.cos(a) * 1.3, vy: 0.6, vz: Math.sin(a) * 1.3, life: 0.8, size: 0.12, r: 0.6, gg: 0.95, b: 1.4, kind: 1, spin: 3 }); } break; }
+      case 'emote': if (this.list[ev.p]?.alive) c.onEmote(ev.mood); break;
       case 'jump': c.onJump(); break;
       case 'land': c.onLand(ev.v); break;
-      case 'throw': c.onThrow(ev.charge); break;
-      case 'shoot': c.onShoot(ev.slot); break;
+      case 'throw': this._cut(ev.p, match); c.onThrow(ev.charge); break;
+      case 'shoot': this._cut(ev.p, match); c.onShoot(ev.slot); break;
       case 'switch': c.onSwitch(); break;
       case 'upgrade': { c.onUpgrade(); const p = c.pos, s = Math.sin(c.yaw), k = Math.cos(c.yaw), x = p.x + 0.1 * s * -1, z = p.z - 0.1 * k; this.fx.burst(x, p.y + 1.75, z, 16, 2.6, 2.2, 0.6); for (let i = 0; i < 18; i++) { const a = Math.random() * 6.28, r = 0.6 + Math.random() * 1.6; this.fx.sparks.emit({ x, y: p.y + 1.75, z, vx: Math.cos(a) * r, vy: 0.4 + Math.random() * 2, vz: Math.sin(a) * r, g: 3, life: 0.6 + Math.random() * 0.4, size: 0.1 + Math.random() * 0.06, r: 2.2, gg: 1.4, b: 0.45, kind: 0, spin: 3 }); } break; }
       case 'hit': if (!ev.ko) this.list[ev.victim].kid.onHit(ev.dx, ev.dz, ev.dmg); break;
       case 'shieldBreak': { const q = this.list[ev.p]; q.crack = 1; const p = q.kid.pos; for (let i = 0; i < 16; i++) { const a = i / 16 * 6.28; this.fx.sparks.emit({ x: p.x + Math.cos(a) * 0.8, y: p.y + 0.3 + Math.random() * 1.2, z: p.z + Math.sin(a) * 0.8, vx: Math.cos(a) * 2.4, vy: Math.random() * 1.4, vz: Math.sin(a) * 2.4, g: 4, life: 0.6, size: 0.12, r: 0.55, gg: 1.0, b: 1.6, kind: 1, spin: 5 }); } break; }
-      case 'ko': { const p = match.players[ev.victim], q = this.list[ev.victim]; q.alive = false; this.fx.addSnowman(ev.victim, q.skin, q.palette, p.x, this.world.floorAt(p.x, p.z, 0.3, p.y + 0.5), p.z, q.kid.yaw, p.respawnAt - 0.3); const a = ev.attacker !== ev.victim && this.list[ev.attacker]; if (a) a.kid.joyT = 0; break; }
+      case 'ko': { const p = match.players[ev.victim], q = this.list[ev.victim]; q.alive = false; this.fx.addSnowman(ev.victim, q.hat, q.palette, p.x, this.world.floorAt(p.x, p.z, 0.3, p.y + 0.5), p.z, q.kid.yaw, p.respawnAt - 0.3); const a = ev.attacker !== ev.victim && this.list[ev.attacker]; if (a) a.kid.joyT = 0; break; }
       case 'end': { for (const q of this.list) q.over = match.mode === 'team' ? (ev.winner < 0 ? 0 : match.players[q.id].team === ev.winner ? 1 : -1) : q.id === ev.winner ? 1 : -1; break; }
       default:
     }
     void view;
   }
+
+  /** 开火时打断表情动作，并当场把持枪姿势摆正，枪口火光才会出现在对的位置 */
+  _cut(id, match) { const k = this.list[id].kid; if (k.cutEmote()) { k.drive(match.players[id], 0, match.time, ''); k.place(); } }
 
   /** 可见枪口的世界坐标（徒手为手中雪球位置）；角色不存在或倒下时返回 null */
   muzzleWorld(id, out = {}) {
@@ -83,7 +111,7 @@ export class Characters {
     V.applyMatrix4(k.root.matrix); out.x = V.x; out.y = V.y; out.z = V.z; return out;
   }
   /** 头顶世界坐标（名牌用） */
-  headWorld(id, out = {}) { const c = this.list[id]; if (!c) return null; const p = c.kid.pos; out.x = p.x; out.y = p.y + 1.92; out.z = p.z; return out; }
+  headWorld(id, out = {}) { const c = this.list[id]; if (!c) return null; const p = c.kid.pos; out.x = p.x; out.y = p.y + (c.look?.head === 'tree' ? 2.1 : c.look?.head === 'crown' ? 2.0 : 1.92); out.z = p.z; return out; }
 
   update(dt, view, match) {
     if (!this.fx) return; this.time += dt; this.glow.value = this.time; const fx = this.fx, cam = view.camera.position; fx.begin(dt, this.time);
@@ -104,7 +132,7 @@ export class Characters {
       const every = !seen ? (c.id === view.meId ? 1 : 6) : c.d > 45 ? 3 : c.d > 24 ? 2 : 1; c.acc = (c.acc || 0) + dt; if (++c.skip >= every || dt === 0) { const st = Math.min(c.acc, 0.1); c.acc = 0; c.skip = 0; if (match.state === 'over' && c.over) this._over(c, p, st); else kid.drive(p, st, match.time, p.grounded ? this.world.surfaceAt(p.x, p.z) : ''); }
       kid.place();
       const me = c.id === view.meId; c.fade = me ? clamp(smooth(0.42, 0.95, view.camDist), 0, 1) : 1; const prot = match.time < p.protectUntil ? (0.55 + 0.45 * Math.sin(this.time * 11)) * smooth(0, 0.35, p.protectUntil - match.time) : 0;
-      c.mesh.visible = c.fade > 0.02 && seen; c.mesh.castShadow = c.d < 30; const lodN = c.lod; if (c.mesh.geometry !== this._geo(c.skin, lodN)) c.mesh.geometry = this._geo(c.skin, lodN);
+      c.mesh.visible = c.fade > 0.02 && seen; c.mesh.castShadow = c.d < 30; const lodN = c.lod; this._dress(c, lodN);
       this._apply(c, c.fade, prot); if (seen) { this._props(c, lodN, c.fade, prot); this._shadow(c, p.grounded ? p.ry : this.world.floorAt(p.rx, p.rz, 0.25, p.ry + 0.3), c.fade); }
       // 护盾、保护罩、加速
       c.shield = damp(c.shield, p.shield > 0 ? 0.45 + 0.55 * clamp(p.shield / 50, 0, 1) : 0, 9, dt); c.crack = Math.max(0, c.crack - dt * 2.2); const sa = Math.max(c.shield, prot * 0.7) * (me ? 0.5 * c.fade : 1); if (seen && (sa > 0.01 || c.crack > 0)) this.fx.shells.add(p.rx, p.ry + 0.86, p.rz, 0.86 + c.crack * 0.0, sa + c.crack * 0.5, kid.flash);
@@ -137,11 +165,11 @@ export class Characters {
       let a = c.act; const k = c.kid;
       if (this.mode === 'lobby') {
         a = this.act; a.t += dt; if (a.t > a.len) { const r = Math.random(); this.act = a = a.name !== 'idle' ? { name: 'idle', t: 0, len: 1.6 + Math.random() * 2.2 } : r < 0.28 ? { name: 'wave', t: 0, len: 2.2 } : r < 0.52 ? { name: 'stamp', t: 0, len: 2.7 } : r < 0.82 ? { name: 'toss', t: 0, len: 3.8 } : { name: 'look', t: 0, len: 2.4, dir: Math.random() < 0.5 ? -1 : 1 }; }
-        if (c.spinIn !== undefined && c.spinIn < 1) { c.spinIn = Math.min(1, c.spinIn + dt * 1.7); const e = 1 - (1 - c.spinIn) ** 3; k.yaw = this.lobbyYaw + (1 - e) * Math.PI * 2; } else k.yaw = dampAngle(k.yaw, this.lobbyYaw, 6, dt);
+        this.off = damp(this.off, this.turn, 9, dt); k.yaw = this.lobbyYaw + this.off;
         // 哈气
         if (a.name === 'stamp' && a.t > 0.5 && a.t < a.len - 0.5 && dt > 0 && Math.random() < dt * 9) { const s = Math.sin(k.yaw), q = Math.cos(k.yaw), p = k.pos; this.fx.sparks.emit({ x: p.x - s * 0.4, y: p.y + 1.16, z: p.z - q * 0.4, vx: -s * 0.35, vy: 0.22, vz: -q * 0.35, life: 0.9, size: 0.06, grow: 2.6, r: 0.1, gg: 0.12, b: 0.15, kind: 2, alpha: 0.8 }); }
       } else a.t += dt;
-      base.act = a; k.root.visible = true; k.step(base, dt); k.place(); c.mesh.visible = true; c.lod = this.list.length > 3 && this.stage.quality === 'low' ? 1 : 0; const g = this._geo(c.skin, c.lod); if (c.mesh.geometry !== g) c.mesh.geometry = g; this._apply(c, 1, 0); this._props(c, c.lod, 1, 0); c.d = 5; this._shadow(c, c.floor ?? k.pos.y, 1);
+      base.act = a; k.root.visible = true; k.step(base, dt); k.place(); c.mesh.visible = true; c.lod = this.list.length > 3 && this.stage.quality === 'low' ? 1 : 0; this._dress(c, c.lod); this._apply(c, 1, 0); this._props(c, c.lod, 1, 0); c.d = 5; this._shadow(c, c.floor ?? k.pos.y, 1);
     }
     void cam;
   }

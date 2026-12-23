@@ -51,6 +51,7 @@ export class Input {
       if (e.code === 'Escape' || e.code === 'KeyP') { if (!e.repeat) this.onPause('key'); return; }
       const k = KEYS[e.code];
       if (k) { e.preventDefault(); this.held.add(k); this.setMode('kbm'); }
+      if (e.code === 'KeyT' && !e.repeat) this.emoteReq = true;
       if (/^Digit[1-4]$/.test(e.code)) this.slotReq = +e.code[5] - 1;
     });
     w.addEventListener('keyup', (e) => { const k = KEYS[e.code]; if (k) this.held.delete(k); });
@@ -94,12 +95,23 @@ export class Input {
   _recentTouch() { return performance.now() - (this._lastTouch || -1e9) < 700; }
   _act(t) { const el = t && t.closest ? t.closest('[data-act]') : null; return el ? { el, act: el.dataset.act } : null; }
 
+  /** 自定义布局里按键可能重叠：取圆心离手指最近的那个，而不是盖在上面的那个 */
+  _near(a, x, y) {
+    if (!a || !a.el.dataset.pad) return a; let best = a, bd = Infinity;
+    for (const el of a.el.closest('.hud')?.querySelectorAll('[data-act][data-pad]') || []) {
+      const r = el.getBoundingClientRect(); if (!r.width || x < r.left || x > r.right || y < r.top || y > r.bottom) continue;
+      const d = Math.hypot(x - r.left - r.width / 2, y - r.top - r.height / 2) / r.width; if (d < bd) { bd = d; best = { el, act: el.dataset.act }; }
+    }
+    return best;
+  }
+
   _press(id, a) {
     a.el.classList.add('on');
     this.touchHeld.set(id, a);
     if (a.act.startsWith('slot:')) this.slotReq = +a.act.slice(5);
     else if (a.act === 'pause') this.onPause('button');
     else if (a.act === 'aim') this.aimToggle = !this.aimToggle;
+    else if (a.act === 'emote') this.emoteReq = true;
   }
 
   _release(id) { const a = this.touchHeld.get(id); if (a) { a.el.classList.remove('on'); this.touchHeld.delete(id); } }
@@ -115,9 +127,9 @@ export class Input {
       // 系统手势可能吞掉抬起事件；新的首个触点到来时清掉残留状态
       if (e.isPrimary) { for (const k of [...this.touchHeld.keys()]) this._release(k); this._stickId = this._lookId = undefined; this.stick.x = this.stick.y = 0; }
       this.setMode('touch');
-      const a = this._act(e.target);
+      const a = this._near(this._act(e.target), x, y);
       if (a) { this._press(id, a); a.x = x; a.y = y; }
-      else if (x < innerWidth * 0.42 && this._stickId === undefined) { this._stickId = id; this._sx = x; this._sy = y; this._knob(0, 0, true); }
+      else if (this._stickZone(x) && this._stickId === undefined) { this._stickId = id; this._sx = x; this._sy = y; this._knob(0, 0, true); }
       else if (this._lookId === undefined) { this._lookId = id; this._lx = x; this._ly = y; }
     } else if (phase === 1) {
       if (id === this._stickId) {
@@ -140,6 +152,9 @@ export class Input {
     const sp = Math.hypot(dx, dy), acc = 1 + Math.min(0.8, sp / 60);
     this.look.x -= dx * k * acc; this.look.y -= dy * k * 0.8 * acc * (this.settings.invertY ? -1 : 1);
   }
+
+  /** 摇杆感应区：底盘在哪半边，哪半边（42% 宽）就归摇杆；其余空白处转视角 */
+  _stickZone(x) { const s = document.getElementById('stick'), r = s && s.offsetWidth ? s.getBoundingClientRect() : null; return r && r.left + r.width / 2 > innerWidth / 2 ? x > innerWidth * 0.58 : x < innerWidth * 0.42; }
 
   _radius() { const s = document.getElementById('stick'); return s ? Math.max(30, s.offsetWidth * 0.42) : 56; }
   _knob(dx, dy, on) {
@@ -164,6 +179,7 @@ export class Input {
     const prev = P.b, now = { fire: b(7), aim: b(6), jump: b(0), collect: b(2) || b(4), reload: b(1), upgrade: b(3), next: b(5) || b(15), prev: b(14), pause: b(9), scores: b(8) };
     if (now.next && !prev.next) this.wheel++; if (now.prev && !prev.prev) this.wheel--;
     if (now.pause && !prev.pause) this.onPause('pad');
+    if (b(12) && !prev.emote) this.emoteReq = true; now.emote = b(12);
     P.b = now;
   }
 
@@ -176,10 +192,10 @@ export class Input {
     let mx = this.stick.x + this.pad.mx, mz = -this.stick.y - this.pad.my;
     if (this.held.has('r')) mx += 1; if (this.held.has('l')) mx -= 1; if (this.held.has('f')) mz += 1; if (this.held.has('b')) mz -= 1;
     const l = Math.hypot(mx, mz); if (l > 1) { mx /= l; mz /= l; }
-    let slot = this.slotReq; this.slotReq = -1;
+    let slot = this.slotReq; this.slotReq = -1; const emote = !!this.emoteReq; this.emoteReq = false;
     if (this.wheel && player) { const n = player.tier + 1; slot = (((player.slot + Math.sign(this.wheel)) % n) + n) % n; } this.wheel = 0;
     this.scores = this._is('scores');
-    return { mx, mz, fire: this._is('fire'), aim: this._is('aim') || this.aimToggle, jump: this._is('jump'), collect: this._is('collect'), reload: this._is('reload'), upgrade: this._is('upgrade'), slot };
+    return { mx, mz, fire: this._is('fire'), aim: this._is('aim') || this.aimToggle, jump: this._is('jump'), collect: this._is('collect'), reload: this._is('reload'), upgrade: this._is('upgrade'), slot, emote };
   }
 
   takeLook() { const x = this.look.x, y = this.look.y; this.look.x = this.look.y = 0; return { x, y }; }

@@ -7,6 +7,8 @@ export const DEFAULTS = {
   sens: 1, touchSens: 1, invertY: false, aimAssist: true, shake: 1,
   music: 0.6, sfx: 0.9,
   seenHelp: false,
+  look: { head: '', face: '', neck: '', body: '', back: '', feet: '', mood: 'wink' },   // 服装与表情，见 js/data/outfits.js
+  pads: null,                 // 自定义触屏按键：{ land:{act:{x,y,s}}, port:{…} }，见 js/ui/padedit.js；null 为默认布局
   hardWins: 0,                // 困难难度累计胜场，达到 NIGHTMARE_WINS 解锁噩梦
 };
 export function loadSettings() {

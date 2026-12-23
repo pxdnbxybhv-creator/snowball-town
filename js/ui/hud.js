@@ -8,6 +8,8 @@ import { Reticle } from './reticle.js';
 import { MiniMap } from './minimap.js';
 import { Plates } from './plates.js';
 import { rankTable } from './menu.js';
+import { wear } from './icons-wear.js';
+import { ITEMS } from '../data/outfits.js';
 
 const STREAK = { 3: ['三连击倒', 'Three in a row!'], 4: ['四连击倒', 'Four in a row!'], 5: ['五连击倒', 'Five in a row!'], 6: ['六连击倒', 'Six in a row!'], 7: ['七连击倒', 'Seven in a row!'], 8: ['八连击倒', 'Eight in a row!'] };
 
@@ -62,10 +64,10 @@ export class Hud {
     E.board = h('div', { class: 'board sheet' });
 
     // 触屏
-    const tb = (act, i, label, c = '') => h('button', { type: 'button', class: `tb ${act} ${c}`, 'data-act': act, 'aria-label': label, tabindex: -1 }, ico(i));
+    const tb = (act, i, label, c = '') => h('button', { type: 'button', class: `tb ${act} ${c}`, 'data-act': act, 'data-pad': c === 'left' ? 'fire2' : act, 'aria-label': label, tabindex: -1 }, ico(i));
     E.tUp = tb('upgrade', 'upgrade', L('升级', 'Upgrade')); E.tCol = tb('collect', 'collect', L('收集雪', 'Gather snow')); E.tRel = tb('reload', 'reload', L('装填', 'Reload')); E.tFire = tb('fire', 'ball', L('开火', 'Fire')); E.tAim = tb('aim', 'aim', L('瞄准', 'Aim'));
-    E.touch = h('div', { class: 'touch' }, h('div', { id: 'stick', 'aria-hidden': 'true' }, h('div', { id: 'stickKnob' })), h('div', { class: 'pad' }, E.tFire, E.tCol, E.tUp, tb('jump', 'jump', L('跳', 'Jump')), E.tRel, E.tAim), E.tFire2 = tb('fire', 'ball', L('左手开火', 'Left-hand fire'), 'left'));
-    E.pause = h('button', { type: 'button', class: 'tb pause', 'data-act': 'pause', 'aria-label': L('暂停', 'Pause'), tabindex: -1 }, ico('pause'));
+    E.touch = h('div', { class: 'touch' }, h('div', { id: 'stick', class: 'stick', 'data-pad': 'stick', 'aria-hidden': 'true' }, h('div', { id: 'stickKnob', class: 'stick-knob' })), h('div', { class: 'pad' }, E.tFire, E.tCol, E.tUp, tb('jump', 'jump', L('跳', 'Jump')), E.tRel, E.tAim, E.tMood = tb('emote', 'smile', L('做表情', 'Emote'))), E.tFire2 = tb('fire', 'ball', L('左手开火', 'Left-hand fire'), 'left'));
+    E.pause = h('button', { type: 'button', class: 'tb pause', 'data-act': 'pause', 'data-pad': 'pause', 'aria-label': L('暂停', 'Pause'), tabindex: -1 }, ico('pause'));
     E.turn = h('div', { class: 'turn' }, ico('rotate'), L('横过来更好玩', 'Turn sideways to play'));
 
     this.el = h('section', { class: 'hud', 'aria-label': L('对战界面', 'Match') }, this.world, E.touch, E.map, h('div', { class: 'top' }, E.score, E.steps, E.call, E.turn), E.feed, E.pause, E.vitals, E.arms, E.prompts, E.count, E.dead, E.board);
@@ -81,6 +83,7 @@ export class Hud {
     cls(this.el, 'team', team); show(E.count, false); show(E.dead, false); show(E.call, false); show(E.board, false); cls(E.tAim, 'on', false);
     seticon(E.mine.i, team ? TEAM_ICON[me.team] : 'star'); seticon(E.theirs.i, team ? TEAM_ICON[1 - me.team] : 'crown');
     put(E.mine.s, team ? nameOf(TEAMS[me.team]) : ''); put(E.theirs.s, team ? nameOf(TEAMS[1 - me.team]) : ''); put(E.goal, L(team ? `先得 ${match.rules.target} 分` : `先击倒 ${match.rules.target} 人`, `First to ${match.rules.target}`));
+    const mood = me.look?.mood || 'wink'; if (E.tMood._m !== mood) { E.tMood._m = mood; E.tMood.firstChild.innerHTML = wear(mood); }
     // 新手引导
     this.step = this.settings.seenHelp ? -1 : 0; this.hits0 = Infinity; this.stepT = 0; show(E.steps, false); this.stepSig = '';
     this.slow = 1;
@@ -95,7 +98,9 @@ export class Hud {
   }
 
   // ---------- 播报 ----------
-  call(text, iconName, tone = '', secs = 1.9) { if (this.calls.length > 3) this.calls.shift(); this.calls.push({ text, iconName, tone, secs }); }
+  call(text, iconName, tone = '', secs = 1.9) { if (this.calls.length > 3) { const i = this.calls.findIndex((c) => !c.item); if (i >= 0) this.calls.splice(i, 1); } this.calls.push({ text, iconName, tone, secs }); }
+  /** 达成成就：和播报共用一条队列，一次只出一条，不挡准星 */
+  achieved(list) { for (const a of list) { const it = ITEMS.find((i) => i.id === a.item); this.calls.push({ item: a.item, text: [h('small', null, L(`成就：${a.name}`, `Award: ${a.en}`)), it && h('b', null, L(`解锁 ${it.name}`, `${it.en} unlocked`))], tone: 'ach', secs: 3 }); } }
   tell(node, secs = 1.8, tone = '') { this.note = { node, tone, until: this.t + secs }; this.slow = 1; }
   _name(p) { return h('span', { class: `who ${p.team >= 0 ? `t${p.team}` : ''}` }, p.id === 0 ? L('你', 'You') : p.name); }
 
@@ -116,6 +121,7 @@ export class Hud {
         if (ev.victim === 0) this._dead(a, ev.slot, self);
         break;
       }
+      case 'emote': this.plates.emote(ev, t); break;
       case 'spawn': if (ev.p === 0) { show(this.E.dead, false); this.deadOn = false; } break;
       case 'streak': if (ev.p === 0) this.call(L(...(STREAK[ev.n] || [`${ev.n} 连击倒`, `${ev.n} in a row!`])), 'flame', 'hot'); else if (ev.n === 5) this.call(L(`${P[ev.p].name} 已经五连击倒`, `${P[ev.p].name} has five in a row`), 'flame'); break;
       case 'lead': this._lead(ev.who, match); break;
@@ -161,7 +167,7 @@ export class Hud {
     if (E.count._v || match.state === 'countdown' || t - (this.goT ?? -9) < 1.1) this._count(t, match);
     if (this.deadOn) put(E.deadN, Math.max(1, Math.ceil(me.respawnAt - match.time)));
     // 播报队列
-    if (this.callT > 0) { this.callT -= dt; if (this.callT <= 0) show(E.call, false); } else if (this.calls.length) { const c = this.calls.shift(); E.call.className = `callout ${c.tone}`; E.call._c = null; E.call.replaceChildren(...(c.iconName ? [ico(c.iconName, WEAPON_ICON.includes(c.iconName) ? 'w' : '')] : []), h('span', null, c.text)); show(E.call, true); E.call.getAnimations?.().forEach((a) => { a.currentTime = 0; }); this.callT = this.calls.length ? Math.min(1.2, c.secs) : c.secs; }
+    if (this.callT > 0) { this.callT -= dt; if (this.callT <= 0) show(E.call, false); } else if (this.calls.length) { const c = this.calls.shift(); E.call.className = `callout ${c.tone}`; E.call._c = null; E.call.replaceChildren(...(c.item ? [h('span', { class: 'wico', html: wear(c.item) })] : c.iconName ? [ico(c.iconName, WEAPON_ICON.includes(c.iconName) ? 'w' : '')] : []), h('span', null, c.text)); show(E.call, true); E.call.getAnimations?.().forEach((a) => { a.currentTime = 0; }); this.callT = c.item ? c.secs : this.calls.length ? Math.min(1.2, c.secs) : c.secs; }
     // 计分板
     if (view.scores !== this.boardOn) { this.boardOn = view.scores; show(E.board, view.scores); this.boardT = 0; }
     if (view.scores && (this.boardT -= dt) <= 0) { this.boardT = 0.5; E.board.replaceChildren(...rankTable(match, L('比分', 'Scoreboard'))); }
