@@ -78,12 +78,11 @@ export class Input {
     document.addEventListener('pointerlockerror', () => { this._noLock = true; });
     document.addEventListener('visibilitychange', () => { if (document.hidden && this.enabled) this.onPause('hidden'); });
 
-    // 触屏
-    const opt = { passive: false };
-    document.addEventListener('touchstart', (e) => { if (this.enabled) this._touch(e, 0); }, opt);
-    document.addEventListener('touchmove', (e) => { if (this.enabled) this._touch(e, 1); }, opt);
-    const end = (e) => { if (this.enabled) this._touch(e, 2); };
-    document.addEventListener('touchend', end, opt); document.addEventListener('touchcancel', end, opt);
+    // 触屏与 Apple Pencil：用 Pointer 事件（部分 iOS Safari 的 TouchList 不可遍历，不能依赖 touch 事件）
+    const on = (type, phase) => w.addEventListener(type, (e) => { if (this.enabled && e.pointerType !== 'mouse') this._pointer(e, phase); }, { passive: false, capture: true });
+    on('pointerdown', 0); on('pointermove', 1); on('pointerup', 2); on('pointercancel', 2);
+    // 只负责拦下长按选字、双击放大、边缘滚动等系统手势
+    for (const type of ['touchstart', 'touchmove', 'touchend']) document.addEventListener(type, (e) => { if (this.enabled && !this._plain(e.target) && e.cancelable) e.preventDefault(); }, { passive: false });
     // 鼠标点击带 data-act 的按钮（桌面上也能点）
     document.addEventListener('mousedown', (e) => {
       if (!this.enabled || this._recentTouch()) return;
@@ -105,32 +104,33 @@ export class Input {
 
   _release(id) { const a = this.touchHeld.get(id); if (a) { a.el.classList.remove('on'); this.touchHeld.delete(id); } }
 
-  _touch(e, phase) {
+  /** 普通控件（非游戏按键）：交给浏览器默认处理 */
+  _plain(t) { return !!(t && t.closest && t.closest('button:not([data-act]),input,select,a,[data-ui]')); }
+
+  _pointer(e, phase) {
+    const id = e.pointerId, x = e.clientX, y = e.clientY;
     this._lastTouch = performance.now();
-    const onUi = /** @type {HTMLElement} */ (e.target)?.closest?.('button:not([data-act]),input,select,a,[data-ui]');
-    if (onUi) return;
-    if (e.cancelable) e.preventDefault();
-    this.setMode('touch');
-    for (const t of e.changedTouches) {
-      const id = t.identifier;
-      if (phase === 0) {
-        const a = this._act(t.target);
-        if (a) { this._press(id, a); if (a.act === 'fire') { this._fx = t.clientX; this._fy = t.clientY; } }
-        else if (t.clientX < innerWidth * 0.42 && this._stickId === undefined) { this._stickId = id; this._sx = t.clientX; this._sy = t.clientY; this._knob(0, 0, true); }
-        else if (this._lookId === undefined) { this._lookId = id; this._lx = t.clientX; this._ly = t.clientY; }
-      } else if (phase === 1) {
-        if (id === this._stickId) {
-          const R = this._radius(); let dx = t.clientX - this._sx, dy = t.clientY - this._sy; const l = Math.hypot(dx, dy);
-          if (l > R * 1.25) { const q = 1 - (R * 1.25) / l; this._sx += dx * q; this._sy += dy * q; dx = t.clientX - this._sx; dy = t.clientY - this._sy; }
-          const n = Math.hypot(dx, dy) || 1, m = clamp((n / R - 0.12) / 0.7, 0, 1);
-          this.stick.x = (dx / n) * m; this.stick.y = (dy / n) * m; this._knob(dx, dy, true);
-        } else if (id === this._lookId) { this._lookBy(t.clientX - this._lx, t.clientY - this._ly); this._lx = t.clientX; this._ly = t.clientY; }
-        else { const a = this.touchHeld.get(id); if (a && a.act === 'fire') { this._lookBy(t.clientX - this._fx, t.clientY - this._fy); this._fx = t.clientX; this._fy = t.clientY; } }
-      } else {
-        if (id === this._stickId) { this._stickId = undefined; this.stick.x = this.stick.y = 0; this._knob(0, 0, false); }
-        if (id === this._lookId) this._lookId = undefined;
-        this._release(id);
-      }
+    if (phase === 0) {
+      if (this._plain(e.target)) return;
+      // 系统手势可能吞掉抬起事件；新的首个触点到来时清掉残留状态
+      if (e.isPrimary) { for (const k of [...this.touchHeld.keys()]) this._release(k); this._stickId = this._lookId = undefined; this.stick.x = this.stick.y = 0; }
+      this.setMode('touch');
+      const a = this._act(e.target);
+      if (a) { this._press(id, a); a.x = x; a.y = y; }
+      else if (x < innerWidth * 0.42 && this._stickId === undefined) { this._stickId = id; this._sx = x; this._sy = y; this._knob(0, 0, true); }
+      else if (this._lookId === undefined) { this._lookId = id; this._lx = x; this._ly = y; }
+    } else if (phase === 1) {
+      if (id === this._stickId) {
+        const R = this._radius(); let dx = x - this._sx, dy = y - this._sy; const l = Math.hypot(dx, dy);
+        if (l > R * 1.25) { const q = 1 - (R * 1.25) / l; this._sx += dx * q; this._sy += dy * q; dx = x - this._sx; dy = y - this._sy; }
+        const n = Math.hypot(dx, dy) || 1, m = clamp((n / R - 0.12) / 0.7, 0, 1);
+        this.stick.x = (dx / n) * m; this.stick.y = (dy / n) * m; this._knob(dx, dy, true);
+      } else if (id === this._lookId) { this._lookBy(x - this._lx, y - this._ly); this._lx = x; this._ly = y; }
+      else { const a = this.touchHeld.get(id); if (a && a.act === 'fire') { this._lookBy(x - a.x, y - a.y); a.x = x; a.y = y; } }
+    } else {
+      if (id === this._stickId) { this._stickId = undefined; this.stick.x = this.stick.y = 0; this._knob(0, 0, false); }
+      if (id === this._lookId) this._lookId = undefined;
+      this._release(id);
     }
   }
 
