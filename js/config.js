@@ -91,9 +91,9 @@ export const TEAMS = [
 //  lead 提前量熟练度 0–1；vlag 对目标变向的反应滞后；pace 出手间隔倍率；burst 步枪连发数；rest 连发间歇；head 瞄头概率
 //  charge 徒手蓄力区间；think 决策间隔；strafe 横移幅度；dodge 闪避概率；cover 装填/残血时找掩体的概率；crowd 同时盯住同一个真人的上限；sight 视距
 export const DIFFICULTY = {
-  easy: { name: '轻松', react: [0.95, 1.6], turn: 3.4, aim: 3.8, err: 0.105, settle: 1.6, lead: 0.35, vlag: 0.55, pace: 2, burst: [2, 5], rest: [0.9, 1.7], head: 0, charge: [0.1, 0.6], think: 0.8, strafe: 0.4, dodge: 0.04, cover: 0.3, crowd: 1, sight: 36 },
-  normal: { name: '普通', react: [0.42, 0.8], turn: 5.4, aim: 6.2, err: 0.054, settle: 1, lead: 0.75, vlag: 0.32, pace: 1.35, burst: [4, 8], rest: [0.4, 0.9], head: 0.1, charge: [0.4, 1], think: 0.5, strafe: 0.75, dodge: 0.25, cover: 0.65, crowd: 2, sight: 48 },
-  hard: { name: '困难', react: [0.24, 0.45], turn: 8, aim: 9, err: 0.031, settle: 0.6, lead: 0.92, vlag: 0.2, pace: 1.08, burst: [6, 12], rest: [0.2, 0.55], head: 0.25, charge: [0.7, 1], think: 0.35, strafe: 1, dodge: 0.6, cover: 0.9, crowd: 3, sight: 58 },
+  easy: { name: '轻松', react: [1.2, 2], turn: 3, aim: 3, err: 0.16, settle: 2.2, lead: 0.2, vlag: 0.7, pace: 2.3, burst: [2, 4], rest: [1.1, 2], head: 0, charge: [0.1, 0.5], think: 0.9, strafe: 0.35, dodge: 0.02, cover: 0.25, crowd: 1, sight: 32 },
+  normal: { name: '普通', react: [0.85, 1.45], turn: 4, aim: 4.2, err: 0.12, settle: 1.8, lead: 0.36, vlag: 0.54, pace: 1.9, burst: [3, 5], rest: [0.8, 1.5], head: 0, charge: [0.2, 0.7], think: 0.7, strafe: 0.5, dodge: 0.08, cover: 0.4, crowd: 1, sight: 38 },
+  hard: { name: '困难', react: [0.55, 1], turn: 5.2, aim: 5.6, err: 0.076, settle: 1.35, lead: 0.58, vlag: 0.4, pace: 1.48, burst: [4, 7], rest: [0.5, 1.05], head: 0.05, charge: [0.35, 0.95], think: 0.5, strafe: 0.7, dodge: 0.22, cover: 0.65, crowd: 2, sight: 46 },
 };
 
 export const BOT_NAMES = ['铃铛', '姜饼', '松果', '拐杖糖', '小鹿', '雪绒', '槲寄生', '热可可', '棉花糖', '圣诞袜', '雪橇', '红手套', '冬青', '肉桂卷', '蜡烛', '胡桃夹子'];
