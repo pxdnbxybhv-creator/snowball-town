@@ -1,5 +1,5 @@
 // 小镇建模工具：把倒角盒、车削体、管、积雪毯等直接写进类型化数组，最后按区块合并成一次绘制。
-// 一个 Mesher = 一种材质 × 一个区块。三角形分三档：0 结构（投影用） 1 常规 2 细节（远处与低画质省略）。
+// 一个 Mesher = 一种材质 × 一个区块。三角形分四档：0 结构且投影 0.5 结构但不投影 1 常规 2 细节（远处与低画质省略）。
 import * as THREE from 'three';
 
 const { cos, sin, PI, hypot, max, min, abs, sqrt, floor } = Math;
@@ -42,15 +42,15 @@ export class Mesher {
   constructor(name = '', v = 4096, t = 8192) {
     this.name = name; this.vn = 0; this.cap = v;
     this.P = new Float32Array(v * 3); this.N = new Int8Array(v * 4); this.U = new Float32Array(v * 2); this.C = new Uint8Array(v * 4); this.A = new Uint8Array(v * 4);
-    this.I = [0, 1, 2].map(() => new Uint32Array(t)); this.tn = [0, 0, 0];
+    this.I = [0, 1, 2, 3].map((i) => new Uint32Array(i === 2 ? t : t >> 2)); this.tn = [0, 0, 0, 0];
     this.m = new Float64Array([1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0]); this.stack = [];
-    this.lay = 13; this.inv = 1; this.cr = this.cg = this.cb = 255; this.em = 0; this.sn = 0; this.ph = 0; this.ao = 1; this.lod = 1; this.gy = null; this.k = 0; this.mir = 1;
+    this.lay = 13; this.inv = 1; this.cr = this.cg = this.cb = 255; this.em = 0; this.sn = 0; this.ph = 0; this.ao = 1; this.lod = 1; this.li = 2; this.off = this.noFine = this.lean = false; this.gy = null; this.k = 0; this.mir = 1;
   }
   // ---- 状态 ----
   /** 选材质：层名、颜色、{s 积雪 0–1, e 自发光倍率 0–8, ph 闪烁相位 0–1（0 不闪）} */
   mat(name, color = '#ffffff', o) { const L = LAYER[name]; this.lay = L[0]; this.inv = 1 / L[1]; const t = tint(color); this.cr = t[0]; this.cg = t[1]; this.cb = t[2]; this.sn = o?.s !== undefined ? o.s * 255 : 0; this.em = o?.e ? min(255, o.e * 32) : 0; this.ph = o?.ph ? o.ph * 255 : 0; return this; }
-  /** 细节档 0/1/2 */
-  detail(n) { this.lod = n; return this; }
+  /** 细节档 0/0.5/1/2 */
+  detail(n) { this.lod = n; this.li = n === 0 ? 0 : n < 1 ? 1 : n + 1; this.off = this.noFine && n === 2; return this; }
   push(x = 0, y = 0, z = 0, ry = 0, rx = 0, rz = 0, sx = 1, sy = sx, sz = sx) {
     const m = this.m; this.stack.push(m, this.mir); const cy = cos(ry), s_y = sin(ry), cx = cos(rx), s_x = sin(rx), cz = cos(rz), s_z = sin(rz);
     // R = Ry·Rx·Rz
@@ -76,9 +76,10 @@ export class Mesher {
   // ---- 底层写入 ----
   _need(v, t) {
     if (this.vn + v > this.cap) { let c = this.cap; while (c < this.vn + v) c = floor(c * 1.7) + 256; for (const [k, n] of [['P', 3], ['N', 4], ['U', 2], ['C', 4], ['A', 4]]) { const a = new this[k].constructor(c * n); a.set(this[k]); this[k] = a; } this.cap = c; }
-    const I = this.I[this.lod], n = this.tn[this.lod]; if (n + t * 3 > I.length) { let c = I.length; while (c < n + t * 3) c = floor(c * 1.7) + 256; const a = new Uint32Array(c); a.set(I); this.I[this.lod] = a; }
+    const I = this.I[this.li], n = this.tn[this.li]; if (n + t * 3 > I.length) { let c = I.length; while (c < n + t * 3) c = floor(c * 1.7) + 256; const a = new Uint32Array(c); a.set(I); this.I[this.li] = a; }
   }
   v(x, y, z, nx, ny, nz, u, w) {
+    if (this.off) return 0;
     const m = this.m, i = this.vn++, p = i * 3, q = i * 4; const X = m[0] * x + m[3] * y + m[6] * z + m[9], Y = m[1] * x + m[4] * y + m[7] * z + m[10], Z = m[2] * x + m[5] * y + m[8] * z + m[11];
     this.P[p] = X; this.P[p + 1] = Y; this.P[p + 2] = Z;
     // 非均匀缩放时法线用伴随矩阵近似：先除以各轴长度平方
@@ -90,12 +91,12 @@ export class Mesher {
     const C = this.C, A = this.A; C[q] = this.cr; C[q + 1] = this.cg; C[q + 2] = this.cb; C[q + 3] = ao * 255; A[q] = this.lay; A[q + 1] = this.em; A[q + 2] = this.sn; A[q + 3] = this.ph;
     return i;
   }
-  t(a, b, c) { const l = this.lod, I = this.I[l]; let n = this.tn[l]; I[n++] = a; if (this.mir > 0) { I[n++] = b; I[n++] = c; } else { I[n++] = c; I[n++] = b; } this.tn[l] = n; }
+  t(a, b, c) { if (this.off) return; const l = this.li, I = this.I[l]; let n = this.tn[l]; I[n++] = a; if (this.mir > 0) { I[n++] = b; I[n++] = c; } else { I[n++] = c; I[n++] = b; } this.tn[l] = n; }
 
   // ---- 基本体 ----
   /** 倒角盒：中心 (x,z)、底 y、宽高深 w h d、倒角 b；grain 指定木纹方向 'x'|'y'|'z' */
   box(x, y, z, w, h, d, b = 0.02, grain = 'y', skipBottom = false) {
-    const hx = w / 2, hy = h / 2, hz = d / 2, cy = y + hy, plain = !(b > 0); b = plain ? 0 : min(b, hx * 0.49, hy * 0.49, hz * 0.49); this._need(24, 44);
+    const hx = w / 2, hy = h / 2, hz = d / 2, cy = y + hy, plain = this.lean || !(b > 0); b = plain ? 0 : min(b, hx * 0.49, hy * 0.49, hz * 0.49); this._need(24, 44);
     const s = this.inv, o0 = this.fixed ? 0 : hash(this.k, 11) * 7, o1 = this.fixed ? 0 : hash(this.k++, 23) * 7, base = this.vn, g = grain === 'x' ? 0 : grain === 'y' ? 1 : 2;
     for (let i = 0; i < 8; i++) {
       const c = BOX.cs[i], px = c[0] * hx, py = c[1] * hy, pz = c[2] * hz, ix = px - c[0] * b, iy = py - c[1] * b, iz = pz - c[2] * b;
@@ -107,17 +108,18 @@ export class Mesher {
     const T = plain ? BOX.plain : BOX.tri; for (let i = 0; i < T.length; i += 3) { if (skipBottom && i >= 12 && i < 18) continue; this.t(base + T[i], base + T[i + 1], base + T[i + 2]); }
     return this;
   }
-  /** 贴墙板条：背面与背缘省略（22 三角形）。(x,y) 为底边中点，从 z 凸出到 z+dep */
+  /** 局部点 → 世界 */
+  pt(x, y, z) { const m = this.m; return [m[0] * x + m[3] * y + m[6] * z + m[9], m[1] * x + m[4] * y + m[7] * z + m[10], m[2] * x + m[5] * y + m[8] * z + m[11]]; }
+  /** 贴墙板条：四边斜切，背面省略（10 三角形）。(x,y) 为底边中点，从 z 凸出到 z+dep */
   panel(x, y, z, w, h, dep, b = 0.012, grain = 'y') {
-    const hx = w / 2; b = min(b, hx * 0.49, h * 0.49, dep * 0.9); this._need(20, 22); const s = this.inv, o0 = hash(this.k, 11) * 7, o1 = hash(this.k++, 23) * 7, X = grain === 'x', f = (u, v) => (X ? [v * s + o0, u * s + o1] : [u * s + o0, v * s + o1]), B = this.vn, z1 = z + dep, zb = z1 - b;
-    const P4 = [[-1, 0], [1, 0], [1, 1], [-1, 1]]; for (const [i, k] of P4) { const q = f(i * hx, k * h); this.v(x + i * (hx - b), y + (k ? h - b : b), z1, 0, 0, 1, q[0], q[1]); } // 0-3 正面
-    for (const [i, k] of P4) { const q = f(i * hx, k * h); this.v(x + i * hx, y + (k ? h - b : b), zb, i, 0, 0, q[0], q[1]); const r = f(i * hx + i * dep, k * h); this.v(x + i * hx, y + (k ? h : 0), z, i, 0, 0, r[0], r[1]); } // 4-11 左右
-    for (const [i, k] of P4) { const q = f(i * hx, k * h); this.v(x + i * (hx - b), y + k * h, zb, 0, k ? 1 : -1, 0, q[0], q[1]); const r = f(i * hx, k * h + (k ? dep : -dep)); this.v(x + i * hx, y + k * h, z, 0, k ? 1 : -1, 0, r[0], r[1]); } // 12-19 上下
-    const t = (a, c, d) => this.t(B + a, B + c, B + d); t(0, 1, 2); t(0, 2, 3); const L = (i) => 4 + i * 2, U = (i) => 12 + i * 2;
-    t(1, L(1), L(2)); t(1, L(2), 2); t(0, 3, L(3)); t(0, L(3), L(0)); t(3, 2, U(2)); t(3, U(2), U(3)); t(1, 0, U(0)); t(1, U(0), U(1));
-    t(L(1), L(1) + 1, L(2) + 1); t(L(1), L(2) + 1, L(2)); t(L(3), L(3) + 1, L(0) + 1); t(L(3), L(0) + 1, L(0)); t(U(3), U(2), U(2) + 1); t(U(3), U(2) + 1, U(3) + 1); t(U(1), U(0), U(0) + 1); t(U(1), U(0) + 1, U(1) + 1);
-    t(0, L(0), U(0)); t(1, U(1), L(1)); t(2, L(2), U(2)); t(3, U(3), L(3)); return this;
+    const hx = w / 2; b = min(b, hx * 0.4, h * 0.4); this._need(20, 10); const s = this.inv, o0 = hash(this.k, 11) * 7, o1 = hash(this.k++, 23) * 7, X = grain === 'x', B = this.vn, z1 = z + dep, W = hx - b;
+    const p = (px, py, pz, nx, ny, nz, e) => { const u = px + (nx > 0.5 ? e : nx < -0.5 ? -e : 0), v = py + (ny > 0.5 ? e : ny < -0.5 ? -e : 0); if (X) this.v(x + px, y + py, pz, nx, ny, nz, v * s + o0, u * s + o1); else this.v(x + px, y + py, pz, nx, ny, nz, u * s + o0, v * s + o1); };
+    const C = [[-1, 0], [1, 0], [1, 1], [-1, 1]]; for (const [i, k] of C) p(i * W, k ? h - b : b, z1, 0, 0, 1, 0);
+    for (let q = 0; q < 4; q++) { const [i, k] = C[q], [i2, k2] = C[(q + 1) & 3], nx = q === 1 ? 0.92 : q === 3 ? -0.92 : 0, ny = q === 0 ? -0.92 : q === 2 ? 0.92 : 0; p(i * W, k ? h - b : b, z1, nx, ny, 0.4, 0); p(i2 * W, k2 ? h - b : b, z1, nx, ny, 0.4, 0); p(i2 * hx, k2 * h, z, nx, ny, 0.4, dep); p(i * hx, k * h, z, nx, ny, 0.4, dep); }
+    this.t(B, B + 1, B + 2); this.t(B, B + 2, B + 3); for (let q = 1; q < 5; q++) { const a = B + q * 4; this.t(a, a + 3, a + 2); this.t(a, a + 2, a + 1); } return this;
   }
+  /** 窗棂：正面 + 两条长边（6 三角形） */
+  bar(x, y, z, w, h, dep) { const a = w / 2, z1 = z + dep; this.quad([x - a, y, z1], [x + a, y, z1], [x + a, y + h, z1], [x - a, y + h, z1]); if (h > w) { this.quad([x + a, y, z1], [x + a, y, z], [x + a, y + h, z], [x + a, y + h, z1]); this.quad([x - a, y, z], [x - a, y, z1], [x - a, y + h, z1], [x - a, y + h, z]); } else { this.quad([x - a, y + h, z1], [x + a, y + h, z1], [x + a, y + h, z], [x - a, y + h, z]); this.quad([x - a, y, z], [x + a, y, z], [x + a, y, z1], [x - a, y, z1]); } return this; }
   /** 平面内两点之间的贴墙木条 */
   strip(ax, ay, bx, by, z, w, dep, b = 0.012) { this.along(ax, ay, 0, bx, by, 0); this.panel(0, 0, z, w, this.len, dep, b, 'y'); return this.pop(); }
   /** 以墙面为单位平铺（不加随机偏移），用于大墙体：u/v 直接取局部坐标 */
@@ -135,6 +137,7 @@ export class Mesher {
   }
   /** 车削体。pts=[[r,y],...] 从下到上；相邻两段夹角大时自动硬边 */
   lathe(x, y, z, pts, seg = 12, o = {}) {
+    if (this.lean && seg > 6 && o.a1 === undefined) seg = max(6, Math.round(seg * 0.62));
     const n = pts.length, sm = o.smooth ?? 0.55, nr = []; // 每段法线
     for (let i = 0; i < n - 1; i++) { const dr = pts[i + 1][0] - pts[i][0], dy = pts[i + 1][1] - pts[i][1], l = hypot(dr, dy) || 1; nr.push([dy / l, -dr / l]); }
     const a0 = o.a0 || 0, a1 = o.a1 ?? TAU, s = this.inv, ur = o.ur ?? 0; let R = 0; for (const p of pts) R = max(R, p[0]); const uk = (a1 - a0) * (ur || R) * s; const us = o.wrap ? max(1, Math.round(uk)) : uk;
@@ -150,7 +153,7 @@ export class Mesher {
     return this;
   }
   /** 倒角圆柱/圆台 */
-  cyl(x, y, z, r0, r1, h, seg = 10, b = 0.015) { const p = b > 0 ? [[0, 0], [r0 - b, 0], [r0, b], [r1, h - b], [r1 - b, h], [0, h]] : [[r0, 0], [r1, h]]; return this.lathe(x, y, z, p, seg); }
+  cyl(x, y, z, r0, r1, h, seg = 10, b = 0.015) { const p = b < 0 ? [[r0, 0], [r1, h], [0, h]] : b > 0 ? [[0, 0], [r0 - b, 0], [r0, b], [r1, h - b], [r1 - b, h], [0, h]] : [[r0, 0], [r1, h]]; return this.lathe(x, y, z, p, seg); }
   sphere(x, y, z, r, seg = 10, sy = 1, rings = max(4, seg >> 1), from = 0) { const p = []; for (let i = 0; i <= rings; i++) { const a = -PI / 2 + (from + (1 - from) * i / rings) * PI; p.push([abs(cos(a)) < 1e-6 ? 0 : cos(a) * r, sin(a) * r * sy]); } return this.lathe(x, y, z, p, seg, { smooth: -1 }); }
   /** 小灯泡：8 面体加平滑法线 */
   bulb(x, y, z, r, sy = 1.25) {
@@ -159,6 +162,7 @@ export class Mesher {
   }
   /** 管道。pts=[[x,y,z],...]；taper 尾端半径倍率；candy 时 uv 走螺旋条纹 */
   tube(pts, r, seg = 6, o = {}) {
+    if (this.lean && seg > 4 && !o.candy) seg = 4;
     const n = pts.length; this._need(n * (seg + 1) + 2, (n - 1) * seg * 2 + seg * 2); const T = [];
     for (let i = 0; i < n; i++) { const a = pts[max(0, i - 1)], b = pts[min(n - 1, i + 1)], d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], l = hypot(...d) || 1; T.push([d[0] / l, d[1] / l, d[2] / l]); }
     let u = abs(T[0][1]) < 0.9 ? [0, 1, 0] : [1, 0, 0], len = 0; const base = this.vn, C = TAU * r, so = o.candy ? 0 : hash(this.k++, 3) * 4;
@@ -176,22 +180,24 @@ export class Mesher {
   surf(us, vs, f, o = {}) {
     const a = us.length, b = vs.length, G = new Float64Array(a * b * 3), s = this.inv; this._need(a * b, (a - 1) * (b - 1) * 2);
     for (let i = 0; i < a; i++) for (let k = 0; k < b; k++) { const p = f(us[i], vs[k], i, k), q = (i * b + k) * 3; G[q] = p[0]; G[q + 1] = p[1]; G[q + 2] = p[2]; }
-    const base = this.vn, at = (i, k) => (min(a - 1, max(0, i)) * b + min(b - 1, max(0, k))) * 3, sg = o.flip ? -1 : 1;
+    const base = this.vn, at = (i, k) => (min(a - 1, max(0, i)) * b + min(b - 1, max(0, k))) * 3, sg = o.flip ? -1 : 1, ao0 = this.ao; let lu = 0, lw = 0;
     for (let i = 0; i < a; i++) for (let k = 0; k < b; k++) {
       const p = at(i, k), u0 = at(i - 1, k), u1 = at(i + 1, k), v0 = at(i, k - 1), v1 = at(i, k + 1);
       const ux = G[u1] - G[u0], uy = G[u1 + 1] - G[u0 + 1], uz = G[u1 + 2] - G[u0 + 2], vx = G[v1] - G[v0], vy = G[v1 + 1] - G[v0 + 1], vz = G[v1 + 2] - G[v0 + 2];
       let nx = (vy * uz - vz * uy) * sg, ny = (vz * ux - vx * uz) * sg, nz = (vx * uy - vy * ux) * sg; if (nx * nx + ny * ny + nz * nz < 1e-14) ny = 1;
-      if (o.uv) { const q = o.uv(us[i], vs[k], i, k); this.v(G[p], G[p + 1], G[p + 2], nx, ny, nz, q[0], q[1]); } else this.v(G[p], G[p + 1], G[p + 2], nx, ny, nz, G[p] * s, G[p + 2] * s);
+      if (o.ao) this.ao = ao0 * o.ao(i, k);
+      if (o.arc) { if (k === 0) { lu = 0; if (i) lw += hypot(G[p] - G[u0], G[p + 1] - G[u0 + 1], G[p + 2] - G[u0 + 2]); } else lu += hypot(G[p] - G[v0], G[p + 1] - G[v0 + 1], G[p + 2] - G[v0 + 2]); this.v(G[p], G[p + 1], G[p + 2], nx, ny, nz, lw * s * o.arc, lu * s * o.arc); }
+      else if (o.uv) { const q = o.uv(us[i], vs[k], i, k); this.v(G[p], G[p + 1], G[p + 2], nx, ny, nz, q[0], q[1]); } else this.v(G[p], G[p + 1], G[p + 2], nx, ny, nz, G[p] * s, G[p + 2] * s);
     }
-    for (let i = 0; i < a - 1; i++) for (let k = 0; k < b - 1; k++) { const q = base + i * b + k; if (o.flip) { this.t(q, q + b, q + 1); this.t(q + 1, q + b, q + b + 1); } else { this.t(q, q + 1, q + b); this.t(q + 1, q + b + 1, q + b); } }
+    this.ao = ao0; for (let i = 0; i < a - 1; i++) for (let k = 0; k < b - 1; k++) { const q = base + i * b + k; if (o.flip) { this.t(q, q + b, q + 1); this.t(q + 1, q + b, q + b + 1); } else { this.t(q, q + 1, q + b); this.t(q + 1, q + b + 1, q + b); } }
     return this;
   }
   /** 平顶积雪垫：矩形 w×d，厚 t，四边外溢 ov 并垂下 dr，圆润收边 */
   snowPad(x, y, z, w, d, t, o = {}) {
     const ov = o.ov ?? 0.04, dr = o.dr ?? 0.05, hw = w / 2 + ov, hd = d / 2 + ov, e = min(0.3, hw * 0.45, hd * 0.45), wob = o.wob ?? 1, m = this.m;
-    const lo = o.lo ?? min(w, d) < 0.36, ax = (h, n) => { if (lo) { const r = [-h, -h + e * 0.16, -h + e]; for (let i = 1; i < n; i++) r.push(-h + e + (2 * h - 2 * e) * i / n); r.push(h - e, h - e * 0.16, h); return r; } const r = [-h, -h, -h + e * 0.1, -h + e * 0.38, -h + e]; for (let i = 1; i < n; i++) r.push(-h + e + (2 * h - 2 * e) * i / n); r.push(h - e, h - e * 0.38, h - e * 0.1, h, h); return r; };
-    const nx = max(1, Math.round((2 * hw - 2 * e) / (o.step ?? 0.7))), nz = max(1, Math.round((2 * hd - 2 * e) / (o.step ?? 0.7))), us = ax(hw, nx), vs = ax(hd, nz), P = [0, 0.02, 0.5, 0.86, 1];
-    const pr = lo ? (i, n) => [0, 0.62, 1][min(2, i, n - 1 - i)] : (i, n) => P[min(4, i, n - 1 - i)], na = us.length, nb = vs.length, ox = m[9] + m[0] * x + m[6] * z, oz = m[11] + m[2] * x + m[8] * z;
+    const lo = this.lean || (o.lo ?? min(w, d) < 0.36), step = (o.step ?? 0.7) * (this.lean ? 1.8 : 1), ax = (h, n) => { if (lo) { const r = [-h, -h + e * 0.16, -h + e]; for (let i = 1; i < n; i++) r.push(-h + e + (2 * h - 2 * e) * i / n); r.push(h - e, h - e * 0.16, h); return r; } const r = [-h, -h, -h + e * 0.1, -h + e * 0.38, -h + e]; for (let i = 1; i < n; i++) r.push(-h + e + (2 * h - 2 * e) * i / n); r.push(h - e, h - e * 0.38, h - e * 0.1, h, h); return r; };
+    const nx = max(1, Math.round((2 * hw - 2 * e) / step)), nz = max(1, Math.round((2 * hd - 2 * e) / step)), thin = lo && min(w, d) < 0.24, us = thin && w < d ? [-hw, -hw * 0.42, hw * 0.42, hw] : ax(hw, nx), vs = thin && d <= w ? [-hd, -hd * 0.42, hd * 0.42, hd] : ax(hd, nz), P = [0, 0.02, 0.5, 0.86, 1];
+    const pr = lo ? (i, n) => n === 4 ? (i % 3 ? 1 : 0) : [0, 0.62, 1][min(2, i, n - 1 - i)] : (i, n) => P[min(4, i, n - 1 - i)], na = us.length, nb = vs.length, ox = m[9] + m[0] * x + m[6] * z, oz = m[11] + m[2] * x + m[8] * z;
     return this.surf(us, vs, (u, v, i, k) => {
       const q = pr(i, na) * pr(k, nb), rim = min(i, na - 1 - i, k, nb - 1 - k) === 0, n = noise((ox + u) * 1.3, (oz + v) * 1.3) * wob;
       const cx = abs(u) / hw, cz = abs(v) / hd, sq = 1 - 0.07 * cx * cx * cx * cz * cz * cz;                 // 四角略微收圆
@@ -204,31 +210,14 @@ export class Mesher {
   /** 雪材质快捷方式 */
   snow(c = '#eaf1fb') { return this.mat('snow', c, { s: 1 }); }
 
-  // ---- 复用 ----
-  /** 把另一个 Mesher 的全部内容按当前矩阵拷进来（颜色可整体乘 tintK） */
-  stamp(src, o = {}) {
-    const n = src.vn, m = this.m, b = this.vn; const lod = this.lod; this._need(n, 0);
-    for (let l = 0; l < 3; l++) { this.lod = l; this._need(0, src.tn[l] / 3); } this.lod = lod;
-    const l0 = 127 / hypot(m[0], m[1], m[2]) / 127, sP = src.P, sN = src.N, P = this.P, N = this.N; let p = b * 3, q = b * 4;
-    for (let i = 0, a = 0, c = 0; i < n; i++, a += 3, c += 4, p += 3, q += 4) {
-      const x = sP[a], y = sP[a + 1], z = sP[a + 2], u = sN[c], v = sN[c + 1], w = sN[c + 2];
-      P[p] = m[0] * x + m[3] * y + m[6] * z + m[9]; P[p + 1] = m[1] * x + m[4] * y + m[7] * z + m[10]; P[p + 2] = m[2] * x + m[5] * y + m[8] * z + m[11];
-      N[q] = (m[0] * u + m[3] * v + m[6] * w) * l0; N[q + 1] = (m[1] * u + m[4] * v + m[7] * w) * l0; N[q + 2] = (m[2] * u + m[5] * v + m[8] * w) * l0;
-    }
-    this.U.set(src.U.subarray(0, n * 2), b * 2); this.C.set(src.C.subarray(0, n * 4), b * 4); this.A.set(src.A.subarray(0, n * 4), b * 4);
-    if (o.tint) { const t = tint(o.tint); for (let i = b * 4, e = (b + n) * 4; i < e; i += 4) { this.C[i] = this.C[i] * t[0] / 255; this.C[i + 1] = this.C[i + 1] * t[1] / 255; this.C[i + 2] = this.C[i + 2] * t[2] / 255; } }
-    this.vn += n;
-    for (let l = 0; l < 3; l++) { const s = src.I[l], c = src.tn[l], D = this.I[l]; let k = this.tn[l]; if (this.mir > 0) for (let i = 0; i < c; i++) D[k++] = s[i] + b; else for (let i = 0; i < c; i += 3) { D[k++] = s[i] + b; D[k++] = s[i + 2] + b; D[k++] = s[i + 1] + b; } this.tn[l] = k; }
-    return this;
-  }
   /** 三角形总数 */
-  get tris() { return (this.tn[0] + this.tn[1] + this.tn[2]) / 3; }
-  /** 转成 BufferGeometry；userData.lod = [结构, +常规, 全部] 的索引数量 */
+  get tris() { return (this.tn[0] + this.tn[1] + this.tn[2] + this.tn[3]) / 3; }
+  /** 转成 BufferGeometry；userData.lod = [投影结构, 全部结构, +常规, 全部] 的索引数量 */
   geometry() {
-    const n = this.vn, g = new THREE.BufferGeometry(), T = this.tn, tot = T[0] + T[1] + T[2], I = n > 65535 ? new Uint32Array(tot) : new Uint16Array(tot); let k = 0;
-    for (let l = 0; l < 3; l++) { I.set(this.I[l].subarray(0, T[l]), k); k += T[l]; }
+    const n = this.vn, g = new THREE.BufferGeometry(), T = this.tn, tot = T[0] + T[1] + T[2] + T[3], I = n > 65535 ? new Uint32Array(tot) : new Uint16Array(tot); let k = 0;
+    for (let l = 0; l < 4; l++) { I.set(this.I[l].subarray(0, T[l]), k); k += T[l]; }
     g.setAttribute('position', new THREE.BufferAttribute(this.P.slice(0, n * 3), 3)); g.setAttribute('normal', new THREE.BufferAttribute(this.N.slice(0, n * 4), 4, true)); g.setAttribute('uv', new THREE.BufferAttribute(this.U.slice(0, n * 2), 2));
     g.setAttribute('aCol', new THREE.BufferAttribute(this.C.slice(0, n * 4), 4, true)); g.setAttribute('aMat', new THREE.BufferAttribute(this.A.slice(0, n * 4), 4, false)); g.setIndex(new THREE.BufferAttribute(I, 1));
-    g.userData.lod = [T[0], T[0] + T[1], tot]; g.computeBoundingSphere(); g.computeBoundingBox(); return g;
+    g.userData.lod = [T[0], T[0] + T[1], T[0] + T[1] + T[2], tot]; g.computeBoundingSphere(); g.computeBoundingBox(); return g;
   }
 }

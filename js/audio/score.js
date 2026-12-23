@@ -191,7 +191,7 @@ export function song(name) {
 export const LISTS = { menu: ['menu'], match: ['jingle', 'deck', 'wish', 'king', 'joy'], overtime: ['rest'], win: ['win'], lose: ['lose'] };
 /** 乐器音量、声像、混响送量 */
 export const MIX = {
-  box: [0.62, 0.16, 0.36], glock: [0.38, 0.32, 0.32], pizz: [0.54, -0.36, 0.22], harp: [0.5, -0.42, 0.32], bass: [0.68, 0, 0.06], strings: [0.38, -0.22, 0.44], choir: [0.42, 0.18, 0.55], horn: [0.44, 0.42, 0.42], clar: [0.33, -0.2, 0.28], timp: [0.58, 0.14, 0.3], tbell: [0.4, 0.1, 0.4],
+  box: [0.62, 0.16, 0.36], glock: [0.38, 0.32, 0.32], pizz: [0.54, -0.36, 0.22], harp: [0.5, -0.42, 0.32], bass: [0.68, 0, 0.06], strings: [0.38, -0.22, 0.44], choir: [0.42, 0.18, 0.55], horn: [0.44, 0.42, 0.42], clar: [0.33, -0.2, 0.28], timp: [0.58, 0.14, 0.3],
   jingle: [0.3, 0.5, 0.18], shake: [0.32, 0.4, 0.2], snare: [0.32, -0.1, 0.18], brush: [0.27, -0.3, 0.12], roll: [0.34, 0, 0.2], kick: [0.5, 0, 0.05], tamb: [0.24, -0.55, 0.16], blockH: [0.22, 0.6, 0.24], blockL: [0.22, 0.48, 0.24], tri: [0.26, 0.4, 0.4], crash: [0.34, 0.12, 0.3], swell: [0.3, 0, 0.3],
 };
 export const PERCS = new Set(['jingle', 'shake', 'snare', 'brush', 'roll', 'kick', 'tamb', 'blockH', 'blockL', 'tri', 'crash', 'swell']);

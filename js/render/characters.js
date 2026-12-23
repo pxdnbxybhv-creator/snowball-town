@@ -19,7 +19,7 @@ export class Characters {
 
   async load(progress) {
     progress?.(0.05); this.chunks = await loadModel(new URL('../../assets/char/kids.bin', import.meta.url)); progress?.(0.6);
-    sharedTextures(); progress?.(0.85); this.fx = new Extras(this.group, this.chunks); this.glow = sharedTextures().uGlowT;
+    sharedTextures(); progress?.(0.85); this.fx = new Extras(this.group, this.chunks); this.glow = sharedTextures().uGlowT; this.key = sharedTextures().uKey.value;
     // 隐藏的样板，让 stage.warmup() 提前编译“蒙皮”和“KO 雪人”两种着色器变体
     const w = this._make(0, -1); this.group.remove(w.kid.root); w.kid.root.visible = false; w.mesh.visible = false; this.warm = new THREE.Group(); this.warm.visible = false; this.warm.add(w.kid.root, new THREE.Mesh(this.fx._manGeo(0, 1), kidMaterial({ palette: w.palette }).mat)); this.group.add(this.warm);
     progress?.(1);
@@ -36,7 +36,7 @@ export class Characters {
       c = { key, skin, team, kid, mesh, u, palette, tint: new THREE.Color(team >= 0 ? TEAMS[team].color : SKINS[skin].jacket), lod: 1 };
       if (team < 0 && c.tint.r + c.tint.g + c.tint.b > 1.9) c.tint.set(SKINS[skin].scarf);
     }
-    c.kid.reset(); c.alive = true; c.skip = 0; c.shield = 0; c.crack = 0; c.fade = 1; c.hidden = false; c.lastSp = 0; this.group.add(c.kid.root); return c;
+    c.kid.reset(); c.alive = true; c.skip = 0; c.shield = 0; c.crack = 0; c.fade = 1; c.act = null; c.over = 0; c.spinIn = undefined; c.d = 5; this.group.add(c.kid.root); return c;
   }
   _clear() { for (const c of this.list) { this.group.remove(c.kid.root); if (!this.cache.has(c.key)) this.cache.set(c.key, []); this.cache.get(c.key).push(c); } this.list = []; this.fx.clear(); }
 
@@ -55,7 +55,7 @@ export class Characters {
     this._clear(); this.mode = 'podium'; this.match = null; this.spot = spot; const Q = spot.slots || null, off = [0, -1.6, 1.6, -3.1, 3.1], s = Math.sin(spot.yaw || 0), k = Math.cos(spot.yaw || 0);
     this.list = entries.slice(0, 5).map((e, i) => { const c = this._make(e.skin, e.team), q = Q && Q[i]; this._stand(c, q ? q.x : spot.x + off[i] * k, q ? q.z : spot.z - off[i] * s, spot, q ? q.y : undefined); c.me = e.me; c.act = { name: e.me && !win ? 'sad' : RANK_POSE[i], t: i * 0.27, off: i * 0.31, len: 99 }; c.kid.popT = 0; return c; });
   }
-  _stand(c, x, z, spot, y) { const p = c.kid.pos, h = this.world.heightAt(x, z); p.set(x, y ?? this.world.floorAt(x, z, 0.25, h + 1.6), z); const cam = spot.cam; c.kid.yaw = cam ? Math.atan2(x - cam.x, z - cam.z) * 0.75 + Math.atan2(spot.x - cam.x, spot.z - cam.z) * 0.25 : (spot.yaw || 0) + Math.PI; }
+  _stand(c, x, z, spot, y) { const p = c.kid.pos, h = this.world.heightAt(x, z); p.set(x, y ?? this.world.floorAt(x, z, 0.25, h + 1.6), z); c.floor = p.y; const cam = spot.cam; c.kid.yaw = cam ? Math.atan2((x - cam.x) * 0.8 + (spot.x - cam.x) * 0.2, z * 0.8 + spot.z * 0.2 - cam.z) : (spot.yaw || 0) + Math.PI; }
 
   onEvent(ev, match, view) {
     const c = this.list[ev.p]?.kid; if (this.mode !== 'match') return;
@@ -89,7 +89,7 @@ export class Characters {
     if (!this.fx) return; this.time += dt; this.glow.value = this.time; const fx = this.fx, cam = view.camera.position; fx.begin(dt, this.time);
     FR.setFromProjectionMatrix(PM.multiplyMatrices(view.camera.projectionMatrix, view.camera.matrixWorldInverse));
     if (this.mode === 'match' && match) this._match(dt, view, match, cam); else if (this.list.length) this._stageShow(dt, cam);
-    fx.updateMen(dt, cam, match ? match.time : null); fx.updateChunks(dt, (x, z) => this.world.heightAt(x, z)); fx.end();
+    this.key.w = this.mode === 'match' ? 0.1 : 0.52; fx.updateMen(dt, cam, match ? match.time : null, (x, z, y) => this._normal(x, z, y)); fx.updateChunks(dt, (x, z) => this.world.heightAt(x, z)); fx.end();
   }
 
   _match(dt, view, match, cam) {
@@ -104,8 +104,8 @@ export class Characters {
       const every = !seen ? (c.id === view.meId ? 1 : 6) : c.d > 45 ? 3 : c.d > 24 ? 2 : 1; c.acc = (c.acc || 0) + dt; if (++c.skip >= every || dt === 0) { const st = Math.min(c.acc, 0.1); c.acc = 0; c.skip = 0; if (match.state === 'over' && c.over) this._over(c, p, st); else kid.drive(p, st, match.time, p.grounded ? this.world.surfaceAt(p.x, p.z) : ''); }
       kid.place();
       const me = c.id === view.meId; c.fade = me ? clamp(smooth(0.42, 0.95, view.camDist), 0, 1) : 1; const prot = match.time < p.protectUntil ? (0.55 + 0.45 * Math.sin(this.time * 11)) * smooth(0, 0.35, p.protectUntil - match.time) : 0;
-      c.mesh.visible = c.fade > 0.02 && seen; const lodN = c.lod; if (c.mesh.geometry !== this._geo(c.skin, lodN)) c.mesh.geometry = this._geo(c.skin, lodN);
-      this._apply(c, c.fade, prot); if (seen) this._props(c, lodN, c.fade, prot);
+      c.mesh.visible = c.fade > 0.02 && seen; c.mesh.castShadow = c.d < 30; const lodN = c.lod; if (c.mesh.geometry !== this._geo(c.skin, lodN)) c.mesh.geometry = this._geo(c.skin, lodN);
+      this._apply(c, c.fade, prot); if (seen) { this._props(c, lodN, c.fade, prot); this._shadow(c, p.grounded ? p.ry : this.world.floorAt(p.rx, p.rz, 0.25, p.ry + 0.3), c.fade); }
       // 护盾、保护罩、加速
       c.shield = damp(c.shield, p.shield > 0 ? 0.45 + 0.55 * clamp(p.shield / 50, 0, 1) : 0, 9, dt); c.crack = Math.max(0, c.crack - dt * 2.2); const sa = Math.max(c.shield, prot * 0.7) * (me ? 0.5 * c.fade : 1); if (seen && (sa > 0.01 || c.crack > 0)) this.fx.shells.add(p.rx, p.ry + 0.86, p.rz, 0.86 + c.crack * 0.0, sa + c.crack * 0.5, kid.flash);
       if (seen && prot > 0) for (let i = 0; i < 5; i++) { const a = this.time * 2.4 + i * 1.2566; this.fx.sparks.put(p.rx + Math.cos(a) * 0.72, p.ry + 0.75 + 0.45 * Math.sin(this.time * 1.7 + i * 1.9), p.rz + Math.sin(a) * 0.72, 0.1, 0.65, 1.0, 1.5, 0.8 * prot + 0.2, 1, a); }
@@ -114,6 +114,13 @@ export class Characters {
   }
   _over(c, p, dt) { const a = c.act && c.act.over ? c.act : (c.act = { name: c.over > 0 ? 'cheer' : 'sad', t: 0, off: c.id * 0.17, len: 99, over: true }); a.t += dt; const q = c.kid.c || (c.kid.c = {}); Object.assign(q, { vr: 0, vf: 0, vy: 0, grounded: true, pitch: 0, slot: p.slot, charging: false, charge: 0, collecting: false, up: -1, reload: -1, snow: p.snow / SNOW.max, ice: false, ammo: 1, cool: 0, snowed: p.snowed, hp: p.hp / PLAYER.hp, speedy: false, act: a }); c.kid.step(q, dt); }
 
+  /** 地面法线（用于接触阴影贴地）；站在台面上时视为水平 */
+  _normal(x, z, y) { const w = this.world, h = w.heightAt(x, z), n = this._n || (this._n = new THREE.Vector3()); if (Math.abs(y - h) > 0.12) return n.set(0, 1, 0); const e = 0.3; return n.set(h - w.heightAt(x + e, z), e, h - w.heightAt(x, z + e)).normalize(); }
+  _shadow(c, gy, fade) {
+    const k = c.kid, p = k.pos, s = Math.sin(k.yaw), q = Math.cos(k.yaw), lift = Math.max(0, p.y - gy), N = this._normal(p.x, p.z, gy), B = this.fx.blobs, a = fade * Math.exp(-lift * 1.6); if (c.d > 45) return;
+    B.add(p.x, gy, p.z, 0.5 + lift * 0.16, 0.46 + lift * 0.16, k.yaw, 0.5 * a, 0.1, N);
+    if (c.d < 26) for (const f of k.feet) { const h = lift + f[1]; B.add(p.x + f[0] * q + f[2] * s, gy + 0.002, p.z - f[0] * s + f[2] * q, 0.13, 0.19, k.yaw + k.hipYaw, 0.62 * fade * Math.exp(-h * 9), 0.25, N); }
+  }
   _apply(c, fade, prot) { const u = c.u, f = c.kid.face; u.uFace.value.set(f.eye, f.mouth, f.lit, f.brow); u.uState.value.set(c.kid.snowed, fade, prot, c.kid.flash * 0.32); }
   /** 武器、手中雪球、雪团 */
   _props(c, lod, fade, prot) {
@@ -132,9 +139,9 @@ export class Characters {
         a = this.act; a.t += dt; if (a.t > a.len) { const r = Math.random(); this.act = a = a.name !== 'idle' ? { name: 'idle', t: 0, len: 1.6 + Math.random() * 2.2 } : r < 0.28 ? { name: 'wave', t: 0, len: 2.2 } : r < 0.52 ? { name: 'stamp', t: 0, len: 2.7 } : r < 0.82 ? { name: 'toss', t: 0, len: 3.8 } : { name: 'look', t: 0, len: 2.4, dir: Math.random() < 0.5 ? -1 : 1 }; }
         if (c.spinIn !== undefined && c.spinIn < 1) { c.spinIn = Math.min(1, c.spinIn + dt * 1.7); const e = 1 - (1 - c.spinIn) ** 3; k.yaw = this.lobbyYaw + (1 - e) * Math.PI * 2; } else k.yaw = dampAngle(k.yaw, this.lobbyYaw, 6, dt);
         // 哈气
-        if (a.name === 'stamp' && a.t > 0.5 && a.t < a.len - 0.5 && dt > 0 && Math.random() < dt * 9) { const s = Math.sin(k.yaw), q = Math.cos(k.yaw), p = k.pos; this.fx.sparks.emit({ x: p.x - s * 0.36, y: p.y + 1.18, z: p.z - q * 0.36, vx: -s * 0.35, vy: 0.22, vz: -q * 0.35, life: 0.9, size: 0.07, grow: 2.4, r: 0.4, gg: 0.46, b: 0.55, kind: 2, alpha: 0.75 }); }
+        if (a.name === 'stamp' && a.t > 0.5 && a.t < a.len - 0.5 && dt > 0 && Math.random() < dt * 9) { const s = Math.sin(k.yaw), q = Math.cos(k.yaw), p = k.pos; this.fx.sparks.emit({ x: p.x - s * 0.4, y: p.y + 1.16, z: p.z - q * 0.4, vx: -s * 0.35, vy: 0.22, vz: -q * 0.35, life: 0.9, size: 0.06, grow: 2.6, r: 0.1, gg: 0.12, b: 0.15, kind: 2, alpha: 0.8 }); }
       } else a.t += dt;
-      base.act = a; k.root.visible = true; k.step(base, dt); k.place(); c.mesh.visible = true; c.lod = this.list.length > 3 && this.stage.quality === 'low' ? 1 : 0; const g = this._geo(c.skin, c.lod); if (c.mesh.geometry !== g) c.mesh.geometry = g; this._apply(c, 1, 0); this._props(c, c.lod, 1, 0);
+      base.act = a; k.root.visible = true; k.step(base, dt); k.place(); c.mesh.visible = true; c.lod = this.list.length > 3 && this.stage.quality === 'low' ? 1 : 0; const g = this._geo(c.skin, c.lod); if (c.mesh.geometry !== g) c.mesh.geometry = g; this._apply(c, 1, 0); this._props(c, c.lod, 1, 0); c.d = 5; this._shadow(c, c.floor ?? k.pos.y, 1);
     }
     void cam;
   }

@@ -58,7 +58,7 @@ export class Fx {
   _floor(x, y, z) { return this.world.floorAt(x, z, 0.05, y + 0.2); }
   /** 雪雾团。dens 控制整体浓度，画面雾量过大时自动变淡 */
   _puff(x, y, z, vx, vy, vz, s0, s1, life, a, floor = -999, col = WHITE) {
-    const s = this.ps.begin(); s.x = x; s.y = y; s.z = z; s.vx = vx; s.vy = vy; s.vz = vz; s.s0 = s0; s.s1 = s1; s.life = life; s.a = a / (1 + this.load_ * 0.018); s.f = F.puff + ((rnd() * 6) | 0);
+    const s = this.ps.begin(); s.x = x; s.y = y; s.z = z; s.vx = vx; s.vy = vy; s.vz = vz; s.s0 = s0; s.s1 = s1; s.life = life; s.a = a / (1 + this.load_ * 0.005); s.f = F.puff + ((rnd() * 6) | 0);
     s.rot = rnd() * TAU; s.spin = S(1.1); s.k = 3.4; s.g = 0.5; s.floor = floor; s.erode = 0.92; s.soft = 0.42; s.fin = 0.03; s.r = col[0]; s.gr = col[1]; s.b = col[2];
     this.load_ += s1 * s1 * 0.8; return s;
   }
@@ -78,7 +78,7 @@ export class Fx {
   /** 从命中点沿法线锥形喷出 */
   _burst(x, y, z, nx, ny, nz, o) {
     basis(nx, ny, nz); const fl = this._floor(x + nx * 0.1, y, z + nz * 0.1), k = o.k ?? 1;
-    for (let i = this._n(o.puffs, x, y, z); i > 0; i--) { const a = rnd() * TAU, w = R(0.2, 1) * o.wide, sp = R(0.5, 1) * o.speed; const c = Math.cos(a) * w, d = Math.sin(a) * w; this._puff(x + nx * 0.08, y + ny * 0.08, z + nz * 0.08, (nx + B.ax * c + B.bx * d) * sp, (ny + B.ay * c + B.by * d) * sp + 0.4, (nz + B.az * c + B.bz * d) * sp, 0.16 * k, R(0.45, 0.8) * k, R(0.35, 0.6), o.a ?? 0.75, fl); }
+    for (let i = this._n(o.puffs, x, y, z); i > 0; i--) { const a = rnd() * TAU, w = R(0.2, 1) * o.wide, sp = R(0.5, 1) * o.speed; const c = Math.cos(a) * w, d = Math.sin(a) * w; this._puff(x + nx * 0.08, y + ny * 0.08, z + nz * 0.08, (nx + B.ax * c + B.bx * d) * sp, (ny + B.ay * c + B.by * d) * sp + 0.4, (nz + B.az * c + B.bz * d) * sp, 0.16 * k, R(0.45, 0.8) * k, R(0.45, 0.8), o.a ?? 0.85, fl); }
     for (let i = this._n(o.sprays, x, y, z); i > 0; i--) { const a = rnd() * TAU, w = R(0.1, 1.1) * o.wide, sp = R(0.7, 1.5) * o.speed; const c = Math.cos(a) * w, d = Math.sin(a) * w; this._spray(x + nx * 0.06, y + ny * 0.06, z + nz * 0.06, (nx + B.ax * c + B.bx * d) * sp, (ny + B.ay * c + B.by * d) * sp + 1.1, (nz + B.az * c + B.bz * d) * sp, 0.12 * k, R(0.5, 1.0) * k, R(0.35, 0.65), 0.95, fl); }
     for (let i = this._n(o.chunks, x, y, z); i > 0; i--) { const a = rnd() * TAU, w = R(0.1, 1.2) * o.wide, sp = R(0.6, 1.4) * o.speed; const c = Math.cos(a) * w, d = Math.sin(a) * w; this._chunk(x + nx * 0.1, y + ny * 0.1, z + nz * 0.1, (nx + B.ax * c + B.bx * d) * sp, (ny + B.ay * c + B.by * d) * sp + 1.5, (nz + B.az * c + B.bz * d) * sp, R(0.018, 0.045) * k, fl); }
   }
@@ -96,7 +96,7 @@ export class Fx {
     // 自己：冰蓝；队友与敌人：队色；个人战敌人：暖珊瑚色
     let c = this.tint[p]; if (c) return c;
     if (p === view.meId && match.mode !== 'team') c = [0.55, 0.92, 1.25];
-    else if (match.mode === 'team') { const q = new THREE.Color(TEAMS[match.players[p].team].color); c = [lerp(q.r * 1.5, 0.9, 0.22), lerp(q.g * 1.5, 0.9, 0.22), lerp(q.b * 1.5, 0.9, 0.22)]; } else c = [1.35, 0.66, 0.40];
+    else if (match.mode === 'team') { const q = new THREE.Color(TEAMS[match.players[p].team].color); c = [lerp(q.r * 1.6, 0.9, 0.34), lerp(q.g * 1.6, 0.9, 0.34), lerp(q.b * 1.6, 0.9, 0.34)]; } else c = [1.35, 0.66, 0.40];
     return (this.tint[p] = c);
   }
 
@@ -122,17 +122,17 @@ export class Fx {
     const v = this._muzzlePos(e, view), x = v.x, y = v.y, z = v.z, mine = e.p === view.meId, { dx, dy, dz } = e, al = mine ? 0.42 : 0.7;
     const rx = -dz, rz = dx; // 枪身右侧
     if (e.slot === 3) {
-      this.stage.flash(x, y, z, '#d5e8ff', 26, 8, 0.12);
+      this.stage.flash(x, y, z, '#d5e8ff', 16, 7, 0.12);
       this._spark(x, y, z, dx, dy, dz, 1.0, 0.09, [2.2, 2.6, 3.2], 0.9, F.glow);
-      for (let i = this._n(7, x, y, z); i > 0; i--) { const sp = R(2, 7); this._puff(x + dx * 0.2, y, z + dz * 0.2, dx * sp + S(1.6), dy * sp + S(1.2), dz * sp + S(1.6), 0.2, R(0.5, 0.9), R(0.35, 0.6), al); }
+      for (let i = this._n(mine ? 3 : 7, x, y, z); i > 0; i--) { const sp = R(2, 7); this._puff(x + dx * 0.2, y, z + dz * 0.2, dx * sp + S(1.6), dy * sp + (mine ? R(-1.6, -0.2) : S(1.2)), dz * sp + S(1.6), 0.2, R(0.5, 0.9), mine ? R(0.22, 0.38) : R(0.35, 0.6), mine ? 0.3 : al); }
       // 尾喷：向后一大股
-      for (let i = this._n(8, x, y, z); i > 0; i--) { const sp = R(3, 9); this._puff(x - dx * 1.1, y, z - dz * 1.1, -dx * sp + S(1.4), R(0, 1), -dz * sp + S(1.4), 0.18, R(0.6, 1.1), R(0.4, 0.7), al); }
+      for (let i = this._n(mine ? 4 : 8, x, y, z); i > 0; i--) { const sp = R(3, 9); this._puff(x - dx * 1.1, y - (mine ? 0.25 : 0), z - dz * 1.1, -dx * sp + S(1.4), mine ? R(-2.4, -0.8) : R(0, 1), -dz * sp + S(1.4), 0.18, R(0.6, 1.1), mine ? R(0.25, 0.4) : R(0.4, 0.7), mine ? 0.22 : al); }
       for (let i = this._n(6, x, y, z); i > 0; i--) this._spray(x, y, z, dx * R(5, 13) + S(2), dy * 8 + S(2), dz * R(5, 13) + S(2), 0.15, R(0.6, 1), 0.4, 0.9, -999);
       const g = this.world.heightAt(x, z); if (y - g < 2.2) this.waves.add(2, x, g, z, 0.3, 2.2, 0, 0.4, 0.95, 0.98, 1, 0.45, 0, 0.9);
       return;
     }
     const big = e.slot === 1 ? 1 : 0.8;
-    if (e.slot === 1 || rnd() < 0.55) this.stage.flash(x, y, z, '#cfe4ff', 14 * big, 6, 0.08);
+    if (e.slot === 1 || rnd() < 0.55) this.stage.flash(x, y, z, '#cfe4ff', (mine ? 6 : 9) * big, 5, 0.07);
     this._spark(x + dx * 0.06, y + dy * 0.06, z + dz * 0.06, 0, 0, 0, 0.42 * big, 0.055, [1.7, 2.1, 2.8], 0.85, F.star);
     for (let i = this._n(e.slot === 1 ? 3 : 1.6, x, y, z); i > 0; i--) { const sp = R(1.5, 5); this._puff(x + dx * 0.1, y, z + dz * 0.1, dx * sp + S(0.5), dy * sp + R(0, 0.7), dz * sp + S(0.5), 0.07 * big, R(0.22, 0.4) * big, R(0.22, 0.4), al); }
     for (let i = this._n(e.slot === 1 ? 2.4 : 1.6, x, y, z); i > 0; i--) this._spray(x, y, z, dx * R(5, 11) + S(1.4), dy * 8 + S(1.4), dz * R(5, 11) + S(1.4), 0.06, R(0.25, 0.45), 0.25, 0.85, -999, F.dust);
@@ -144,7 +144,7 @@ export class Fx {
     const k = this.tracks.get(e.id); if (k) { this._ghost(k, e, match, view); this.tracks.delete(e.id); this.free.push(k); } else this._instant(e, match, view);
     if (e.slot === 3) return; // 交给 explode
     const s = [0.95 + e.charge * 0.55, 0.72, 0.62][e.slot], { x, y, z, nx, ny, nz, mat } = e;
-    if (mat === 'player') { this._burst(x, y, z, nx, ny, nz, { puffs: 3 * s, sprays: 3 * s, chunks: 4 * s, speed: 2.6, wide: 0.9, k: s }); return; }
+    if (mat === 'player') { const q = 0.55 + s * 0.6; this._burst(x, y, z, nx * 0.7, ny * 0.7 + 0.25, nz * 0.7, { puffs: 6 * q, sprays: 6 * q, chunks: 8 * q, speed: 3, wide: 1, k: q * 1.15, a: 0.95 }); this._spark(x + nx * 0.1, y, z + nz * 0.1, 0, 0, 0, 0.75 * q, 0.07, [1.1, 1.25, 1.5], 0.8, F.star); return; }
     if (mat === 'air') { this._puff(x, y, z, 0, 0, 0, 0.1, 0.5, 0.5, 0.5); return; }
     const flat = ny > 0.7;
     if (mat === 'foliage') { this._foliage(x, y, z, s); return; }
@@ -196,21 +196,21 @@ export class Fx {
     this.stage.flash(x, y + 0.7, z, '#dcecff', 45, 11, 0.35);
     this._spark(x, y + 0.3, z, 0, 0, 0, 5.2, 0.12, [1.8, 2.2, 2.9], 0.8, F.glow); this._spark(x, y + 0.3, z, 0, 0, 0, 3.4, 0.09, [2.6, 3, 3.6], 1, F.star).s1 = 3.6;
     if (low) {
-      this.waves.add(0, x, fl, z, 0.4, r * 1.1, 1.5, 0.7, 0.95, 0.98, 1, 1.25 * th, 0, 2.1);
+      this.waves.add(0, x, fl, z, 0.4, r * 1.08, 1.35, 0.8, 0.95, 0.98, 1, 1.15 * th, 0, 2.2);
       this.waves.add(2, x, fl, z, 0.4, r * 1.35, 0, 0.36, 1.2, 1.5, 2.0, 0.42, 0.5, 0.55);
       if (!this._ground()) this.decals.add(x, fl, z, 0, 1, 0, rnd() * TAU, 3.6, 3.6, F.crater, 22, 0.80, 0.86, 0.95, 0.85, 0, 0.92, 1);
       this.decals.add(x, fl + 0.004, z, 0, 1, 0, rnd() * TAU, 5, 5, F.splat + 3, 16, 0.98, 0.99, 1, 0.6, 0, 0.95, 0.8);
       // 贴地滚动的雪雾
-      for (let i = 0, n = this._n(20, x, y, z); i < n; i++) { const a = (i / n) * TAU + S(0.25), sp = R(6, 15), q = this._puff(x + Math.cos(a) * 0.5, fl + R(0.2, 0.5), z + Math.sin(a) * 0.5, Math.cos(a) * sp, R(0.4, 1.8), Math.sin(a) * sp, 0.6, R(1.5, 2.4), R(0.6, 0.95), 0.95 * th, fl); q.k = 3.8; q.spin = S(2.4); }
+      for (let i = 0, n = this._n(20, x, y, z); i < n; i++) { const a = (i / n) * TAU + S(0.25), sp = R(6, 15), q = this._puff(x + Math.cos(a) * 0.5, fl + R(0.2, 0.5), z + Math.sin(a) * 0.5, Math.cos(a) * sp, R(0.4, 1.8), Math.sin(a) * sp, 0.7, R(1.8, 2.8), R(0.75, 1.15), 0.95 * th, fl); q.k = 3.6; q.spin = S(2.4); }
       for (let i = this._n(6, x, y, z); i > 0; i--) { const a = rnd() * TAU, d = R(0, 1.4), q = this._puff(x + Math.cos(a) * d, fl + 0.4, z + Math.sin(a) * d, Math.cos(a) * 1.5, R(0.6, 1.6), Math.sin(a) * 1.5, 1.0, R(2, 2.8), R(0.7, 1.05), 0.6 * th, fl); q.delay = 0.05; }
     }
     // 雪柱：越往上越细碎
-    for (let i = this._n(14, x, y, z); i > 0; i--) { const a = rnd() * TAU, w = R(0, 1.6), h = rnd(); const q = this._puff(x + S(0.25), y + 0.2 + h * 0.6, z + S(0.25), Math.cos(a) * w, 4 + h * 13, Math.sin(a) * w, 0.55, lerp(1.7, 0.9, h), R(0.5, 0.8), 0.95 * th, low ? fl : -999); q.k = 3.4; q.g = 5; }
-    for (let i = this._n(low ? 6 : 14, x, y, z); i > 0; i--) { const a = rnd() * TAU, u = S(1), w = Math.sqrt(1 - u * u), sp = R(3, 9); this._puff(x, y + 0.2, z, Math.cos(a) * w * sp, u * sp, Math.sin(a) * w * sp, 0.5, R(1.1, 1.8), R(0.4, 0.7), 0.85 * th, low ? fl : -999); }
+    for (let i = this._n(14, x, y, z); i > 0; i--) { const a = rnd() * TAU, w = R(0, 1.6), h = rnd(); const q = this._puff(x + S(0.25), y + 0.2 + h * 0.6, z + S(0.25), Math.cos(a) * w, 4 + h * 13, Math.sin(a) * w, 0.7, lerp(2.5, 1.2, h), R(0.6, 0.95), 0.95 * th, low ? fl : -999); q.k = 3.4; q.g = 5; }
+    for (let i = this._n(low ? 6 : 14, x, y, z); i > 0; i--) { const a = rnd() * TAU, u = S(1), w = Math.sqrt(1 - u * u), sp = R(3, 9); this._puff(x, y + 0.2, z, Math.cos(a) * w * sp, u * sp, Math.sin(a) * w * sp, 0.6, R(1.5, 2.3), R(0.5, 0.85), 0.9 * th, low ? fl : -999); }
     // 雪粒冠与大雪块
     for (let i = this._n(16, x, y, z); i > 0; i--) { const a = rnd() * TAU, sp = R(3, 10), q = this._spray(x, y + 0.15, z, Math.cos(a) * sp, R(3, 10), Math.sin(a) * sp, 0.3, R(0.9, 1.8), R(0.5, 0.95), 1, low ? fl : -999); q.g = 13; q.k = 1.2; }
     for (let i = this._n(26, x, y, z); i > 0; i--) { const a = rnd() * TAU, sp = R(1.5, 7.5); this._chunk(x + S(0.3), y + 0.2, z + S(0.3), Math.cos(a) * sp, R(3, 9.5), Math.sin(a) * sp, rnd() < 0.25 ? R(0.1, 0.17) : R(0.03, 0.085), fl, R(3, 6)); }
-    for (let i = this._n(8, x, y, z); i > 0; i--) { const a = rnd() * TAU; const q = this._shard(x, y + 0.2, z, Math.cos(a) * 0.7, 0.7, Math.sin(a) * 0.7, 7, R(0.07, 0.14)); q.glow = 0.7; }
+    for (let i = this._n(8, x, y, z); i > 0; i--) { const a = rnd() * TAU; const q = this._shard(x, y + 0.2, z, Math.cos(a) * 0.7, 0.7, Math.sin(a) * 0.7, 7, R(0.12, 0.24)); q.glow = 0.7; }
     for (let i = this._n(10, x, y, z); i > 0; i--) { const a = rnd() * TAU, q = R(0.6, 2.8); const s = this._flake(x + Math.cos(a) * q, y + R(1.2, 3), z + Math.sin(a) * q, S(0.6), R(-0.2, 0.8), S(0.6), R(0.05, 0.1), R(1.2, 2.2), WHITE, 0.15, R(0.15, 0.4)); s.floor = fl; }
   }
 
@@ -219,28 +219,28 @@ export class Fx {
     const mine = e.victim === view.meId;
     if (e.head) {
       const v = m.players[e.victim], hx = v.rx, hy = (v.ry ?? v.y) + 1.5, hz = v.rz;
-      if (!mine) { this._spark(x, y, z, 0, 0, 0, 1.25, 0.13, [2.4, 2.1, 1.5], 0.95, F.star).s1 = 1.5; const s = this._spark(x, y, z, 0, 0, 0, 0.35, 0.26, [1.5, 1.7, 2.1], 0.8, F.softring); s.s1 = 1.5; s.spin = 0; }
+      if (!mine) { this._spark(x, y, z, 0, 0, 0, 1.3, 0.1, [2.0, 1.8, 1.3], 0.9, F.star).s1 = 1.7; const r0 = this._spark(x, y, z, 0, 0, 0, 0.3, 0.2, [0.8, 0.85, 0.9], 0.45, F.softring); r0.s1 = 1.6; r0.spin = 0; for (let i = 0; i < 8; i++) { const a = (i / 8) * TAU + S(0.2), q = this._spark(x, y, z, Math.cos(a) * 4.2 * -e.dz, Math.sin(a) * 4.2, Math.cos(a) * 4.2 * e.dx, 0.07, 0.2, [2.2, 1.7, 0.8], 1, F.streak, 0, 5); q.stretch = 0.9; } }
       // 帽子上的雪粉整顶掀起来
-      for (let i = this._n(6, hx, hy, hz); i > 0; i--) this._puff(hx + S(0.15), hy + R(0, 0.15), hz + S(0.15), e.dx * 2 + S(1.4), R(1, 2.6), e.dz * 2 + S(1.4), 0.16, R(0.4, 0.7), R(0.4, 0.65), 0.75);
+      for (let i = this._n(6, hx, hy, hz); i > 0; i--) this._puff(hx + S(0.15), hy + R(0, 0.15), hz + S(0.15), e.dx * 2 + S(1.4), R(1, 2.6), e.dz * 2 + S(1.4), 0.2, R(0.45, 0.8), R(0.35, 0.6), 0.85);
       for (let i = this._n(7, hx, hy, hz); i > 0; i--) this._spray(hx, hy, hz, e.dx * 3 + S(2.4), R(1, 4), e.dz * 3 + S(2.4), 0.14, R(0.5, 0.8), R(0.4, 0.7), 1, -999);
       for (let i = this._n(9, hx, hy, hz); i > 0; i--) this._chunk(hx, hy, hz, e.dx * 2 + S(2.4), R(1.5, 4), e.dz * 2 + S(2.4), R(0.02, 0.05), v.ry ?? v.y, 2);
     } else for (let i = this._n(2.5, x, y, z); i > 0; i--) this._puff(x, y + 0.45, z, S(0.7), R(0.5, 1.3), S(0.7), 0.08, 0.35, 0.4, 0.5);
     if (m.players[e.victim].shield > 0) this._ringFlash(m.players[e.victim], ICE);
   }
-  _ringFlash(p, c) { const s = this._spark(p.rx, (p.ry ?? p.y) + 0.85, p.rz, 0, 0, 0, 1.5, 0.18, c, 0.5, F.softring); s.s1 = 1.9; s.spin = 0; }
+  _ringFlash(p, c) { const s = this._spark(p.rx, (p.ry ?? p.y) + 0.85, p.rz, 0, 0, 0, 1.5, 0.18, c, 0.28, F.softring); s.s1 = 1.9; s.spin = 0; }
   on_blocked(e, m) { this._ringFlash(m.players[e.victim], [1.2, 1.5, 2]); this._spark(e.x, e.y, e.z, 0, 0, 0, 0.6, 0.12, [1.6, 1.9, 2.4], 0.9); for (let i = 0; i < 3; i++) this._flake(e.x, e.y, e.z, S(1.5), R(0, 1.5), S(1.5), 0.1, 0.6, ICE, 0.7); }
   on_shieldBreak(e, m) {
     const p = m.players[e.p], x = p.rx, y = (p.ry ?? p.y) + 0.85, z = p.rz; this.stage.flash(x, y, z, '#9fd2ff', 20, 6, 0.18);
-    const s = this._spark(x, y, z, 0, 0, 0, 1.2, 0.3, [1.1, 1.8, 2.8], 0.9, F.softring); s.s1 = 3.2; s.spin = 0; this._spark(x, y, z, 0, 0, 0, 2.2, 0.12, [1.2, 1.8, 2.6], 0.6, F.glow);
-    for (let i = this._n(18, x, y, z); i > 0; i--) { const a = rnd() * TAU, u = S(0.9), w = Math.sqrt(1 - u * u), q = this._shard(x + Math.cos(a) * w * 0.6, y + u * 0.7, z + Math.sin(a) * w * 0.6, Math.cos(a) * w, u + 0.2, Math.sin(a) * w, 3.6, R(0.09, 0.19)); q.life = R(0.5, 0.9); q.glow = 0.75; }
+    const s = this._spark(x, y, z, 0, 0, 0, 1.2, 0.24, [0.6, 1.0, 1.7], 0.5, F.softring); s.s1 = 3; s.spin = 0; this._spark(x, y, z, 0, 0, 0, 2.2, 0.12, [1.2, 1.8, 2.6], 0.6, F.glow);
+    for (let i = this._n(18, x, y, z); i > 0; i--) { const a = rnd() * TAU, u = S(0.9), w = Math.sqrt(1 - u * u), q = this._shard(x + Math.cos(a) * w * 0.6, y + u * 0.7, z + Math.sin(a) * w * 0.6, Math.cos(a) * w, u + 0.2, Math.sin(a) * w, 3.6, R(0.13, 0.28)); q.life = R(0.55, 0.95); q.glow = 0.75; }
     for (let i = this._n(6, x, y, z); i > 0; i--) this._flake(x + S(0.5), y + S(0.5), z + S(0.5), S(2), R(0, 2), S(2), R(0.09, 0.15), R(0.7, 1.1), ICE, 0.8);
   }
 
   on_ko(e, m, view) {
     const p = m.players[e.victim], x = p.rx, y = p.ry ?? p.y, z = p.rz, me = e.victim === view.meId, th = me ? 0.55 : 1;
-    this.waves.add(0, x, y, z, 0.35, 1.9, 0.55, 0.5, 0.95, 0.98, 1, 0.8 * th, 0, 0.8);
-    for (let i = 0, n = this._n(10, x, y, z); i < n; i++) { const a = (i / n) * TAU + S(0.3), sp = R(2, 4.4); this._puff(x + Math.cos(a) * 0.25, y + R(0.2, 1.3), z + Math.sin(a) * 0.25, Math.cos(a) * sp, R(0.4, 2), Math.sin(a) * sp, 0.4, R(0.8, 1.25), R(0.45, 0.72), 0.8 * th, y); }
-    for (let i = this._n(6, x, y, z); i > 0; i--) this._puff(x + S(0.2), y + R(0.6, 1.5), z + S(0.2), S(0.6), R(1.5, 3.6), S(0.6), 0.4, R(0.8, 1.2), R(0.4, 0.6), 0.75 * th, y);
+    this.waves.add(0, x, y, z, 0.35, 2.1, 0.5, 0.6, 0.95, 0.98, 1, 0.95 * th, 0, 1.2);
+    for (let i = 0, n = this._n(14, x, y, z); i < n; i++) { const a = (i / n) * TAU + S(0.3), sp = R(2, 4.4); this._puff(x + Math.cos(a) * 0.25, y + R(0.2, 1.3), z + Math.sin(a) * 0.25, Math.cos(a) * sp, R(0.4, 2), Math.sin(a) * sp, 0.45, R(0.95, 1.5), R(0.6, 0.95), 0.95 * th, y); }
+    for (let i = this._n(9, x, y, z); i > 0; i--) this._puff(x + S(0.25), y + R(0.5, 1.5), z + S(0.25), S(0.7), R(1.5, 4), S(0.7), 0.5, R(0.9, 1.4), R(0.5, 0.8), 0.95 * th, y);
     for (let i = this._n(8, x, y, z); i > 0; i--) this._spray(x, y + 0.8, z, S(4), R(1.5, 5), S(4), 0.25, R(0.7, 1.2), R(0.5, 0.8), 1, y);
     for (let i = this._n(14, x, y, z); i > 0; i--) this._chunk(x + S(0.3), y + R(0.3, 1.4), z + S(0.3), S(3.2), R(1.5, 5), S(3.2), R(0.025, 0.08), y, R(2, 4));
     for (let i = this._n(9, x, y, z); i > 0; i--) { const a = rnd() * TAU; this._flake(x + Math.cos(a) * 0.5, y + R(0.6, 1.8), z + Math.sin(a) * 0.5, Math.cos(a) * R(0.5, 1.6), R(0.4, 1.8), Math.sin(a) * R(0.5, 1.6), R(0.08, 0.15), R(0.9, 1.6), WHITE, 0.4); }
@@ -250,21 +250,21 @@ export class Fx {
 
   on_spawn(e, m, view) {
     const p = m.players[e.p], x = p.x, y = p.y, z = p.z; if (e.first && m.time > 0.5) return; const me = e.p === view.meId, a0 = me ? 0.4 : 0.85;
-    this.waves.add(1, x, y, z, 0.75, 0.55, 4.6, 1.15, 0.7, 1.0, 1.55, 0.5 * a0, 0.9, 1); this.waves.add(2, x, y, z, 0.3, 1.7, 0, 0.6, 0.8, 1.1, 1.6, 0.8, 0.8, 0.7);
-    for (let i = this._n(16, x, y, z); i > 0; i--) { const a = rnd() * TAU, r = R(0.3, 0.75), h = R(1.4, 4); const s = this._flake(x + Math.cos(a) * r, y + h, z + Math.sin(a) * r, 0, -h * 0.9, 0, R(0.07, 0.14), R(0.9, 1.5), ICE, 0.75, R(0, 0.25)); s.k = 0.5; s.g = 0.4; s.floor = y; }
+    this.waves.add(1, x, y, z, 0.8, 0.6, 5, 1.3, 0.42, 0.66, 1.05, 0.7 * a0, 1, 1); this.waves.add(2, x, y, z, 0.3, 1.5, 0, 0.6, 0.35, 0.55, 0.9, 0.7, 1, 0.3);
+    for (let i = this._n(16, x, y, z); i > 0; i--) { const a = rnd() * TAU, r = R(0.3, 0.75), h = R(1.4, 4); const s = this._flake(x + Math.cos(a) * r, y + h, z + Math.sin(a) * r, 0, -h * 0.9, 0, R(0.1, 0.19), R(0.9, 1.5), [0.8, 1.05, 1.4], 0.75, R(0, 0.25)); s.k = 0.5; s.g = 0.4; s.floor = y; }
     for (let i = this._n(5, x, y, z); i > 0; i--) { const a = rnd() * TAU; this._puff(x, y + 0.15, z, Math.cos(a) * 2.4, 0.3, Math.sin(a) * 2.4, 0.25, 0.8, 0.6, 0.5 * a0, y); }
   }
 
-  on_upgradeStart(e, m) { const p = m.players[e.p]; this.waves.add(2, p.rx, p.ry ?? p.y, p.rz, 1.5, 0.35, 0, 0.8, GOLD[0] * 0.7, GOLD[1] * 0.7, GOLD[2] * 0.7, 0.9, 0.9, 0.35); }
+  on_upgradeStart(e, m) { const p = m.players[e.p]; for (let k = 0; k < 3; k++) this.waves.add(2, p.rx, p.ry ?? p.y, p.rz, 1.45, 0.3, 0, 0.55, GOLD[0] * 0.3, GOLD[1] * 0.3, GOLD[2] * 0.3, 0.9, 1, 0.16, k * 0.22); }
   on_upgradeCancel(e, m) { const p = m.players[e.p]; for (let i = 0; i < 3; i++) this._puff(p.rx + S(0.3), (p.ry ?? p.y) + 0.9, p.rz + S(0.3), S(1), R(-0.5, 0.5), S(1), 0.2, 0.6, 0.4, 0.5); }
   on_upgrade(e, m, view) {
     const p = m.players[e.p], x = p.rx, y = p.ry ?? p.y, z = p.rz, T = e.tier, me = e.p === view.meId; // 越高级越华丽
-    this.stage.flash(x, y + 1.1, z, '#ffd58a', 16 + T * 6, 5 + T, 0.4);
-    this.waves.add(1, x, y, z, 0.5, 0.95 + T * 0.1, 2.2 + T * 0.7, 0.7 + T * 0.1, GOLD[0] * 0.5, GOLD[1] * 0.5, GOLD[2] * 0.6, me ? 0.45 : 0.8, 1, 1);
-    this.waves.add(2, x, y, z, 0.3, 1.6 + T * 0.5, 0, 0.55, GOLD[0] * 0.8, GOLD[1] * 0.8, GOLD[2] * 0.8, 0.9, 0.9, 0.7);
-    if (T > 1) this.waves.add(2, x, y, z, 0.3, 2.2 + T * 0.5, 0, 0.7, 0.8, 1.2, 1.8, 0.7, 0.9, 0.5, 0.12);
-    for (let i = 0, n = this._n(10 + T * 5, x, y, z); i < n; i++) this._orbit(x, y + R(0, 0.5), z, R(0.45, 0.75), R(1, 1.9 + T * 0.4), (i / n) * TAU, R(4.5, 7), R(0.09, 0.17), R(0.7, 1.1), i % 3 ? WHITE : GOLD, i % 3 ? 0.55 : 1, i % 3 ? F.flake + (i % 3) : F.star, 0.35);
-    for (let i = this._n(8 + T * 6, x, y, z); i > 0; i--) { const a = rnd() * TAU, sp = R(1, 2.6 + T * 0.4); this._spark(x + Math.cos(a) * 0.3, y + R(0.5, 1.4), z + Math.sin(a) * 0.3, Math.cos(a) * sp, R(1, 3.4), Math.sin(a) * sp, R(0.06, 0.15), R(0.5, 1), GOLD, 1, rnd() < 0.5 ? F.star : F.glow, 3.5, 1.4); }
+    this.stage.flash(x, y + 1.1, z, '#ffd58a', 7 + T * 2.5, 5 + T, 0.45);
+    this.waves.add(1, x, y, z, 0.5, 0.95 + T * 0.1, 2.2 + T * 0.7, 0.7 + T * 0.1, GOLD[0] * 0.26, GOLD[1] * 0.26, GOLD[2] * 0.3, me ? 0.5 : 0.85, 1, 1);
+    this.waves.add(2, x, y, z, 0.3, 1.6 + T * 0.5, 0, 0.55, GOLD[0] * 0.4, GOLD[1] * 0.4, GOLD[2] * 0.4, 0.8, 1, 0.3);
+    if (T > 1) this.waves.add(2, x, y, z, 0.3, 2.2 + T * 0.5, 0, 0.7, 0.3, 0.45, 0.7, 0.8, 1, 0.22, 0.12);
+    for (let i = 0, n = this._n(10 + T * 5, x, y, z); i < n; i++) this._orbit(x, y + R(0, 0.5), z, R(0.45, 0.75), R(1, 1.9 + T * 0.4), (i / n) * TAU, R(4.5, 7), R(0.14, 0.24), R(0.8, 1.2), i % 3 ? [1.0, 1.1, 1.3] : GOLD, i % 3 ? 0.7 : 1, i % 3 ? F.flake + (i % 3) : F.star, 0.35);
+    for (let i = this._n(8 + T * 6, x, y, z); i > 0; i--) { const a = rnd() * TAU, sp = R(1, 2.6 + T * 0.4); this._spark(x + Math.cos(a) * 0.3, y + R(0.5, 1.4), z + Math.sin(a) * 0.3, Math.cos(a) * sp, R(1, 3.4), Math.sin(a) * sp, R(0.12, 0.3), R(0.5, 1.1), GOLD, 1, rnd() < 0.6 ? F.star : F.glow, 3.5, 1.4); }
   }
   /** 绕身体盘旋上升 */
   _orbit(x, y, z, r, up, ph, w, size, life, c, glow, f, grow = 0) {
@@ -273,9 +273,9 @@ export class Fx {
 
   on_pickup(e, m, view) {
     const { x, z } = e, y = e.y + 0.45, me = e.p === view.meId, k = { cocoa: [2.4, 1.0, 0.45], snow: [1.1, 1.4, 1.9], bag: [1.1, 1.4, 1.9], speed: [1.0, 2.3, 0.8], shield: [0.6, 1.3, 2.6] }[e.effect] || GOLD, p = m.players[e.p];
-    const s = this._spark(x, y, z, 0, 0, 0, 0.3, 0.3, k, 0.9, F.softring); s.s1 = 1.7; s.spin = 0; this._spark(x, y, z, 0, 0, 0, 1.1, 0.16, k, 0.9, F.star);
-    for (let i = this._n(me ? 14 : 9, x, y, z); i > 0; i--) { const a = rnd() * TAU, sp = R(0.8, 2.6); this._spark(x, y, z, Math.cos(a) * sp, R(0.8, 3.2), Math.sin(a) * sp, R(0.07, 0.16), R(0.4, 0.8), k, 1, rnd() < 0.6 ? F.star : F.glow, 3.5, 1.5); }
-    for (let i = 0, n = this._n(8, x, y, z); i < n; i++) this._orbit(p.rx, (p.ry ?? p.y) + 0.1, p.rz, 0.55, R(1, 1.8), (i / n) * TAU, 5, R(0.08, 0.13), R(0.6, 0.9), k, 0.9, e.effect === 'cocoa' ? F.glow : F.flake + (i % 3));
+    const s = this._spark(x, y, z, 0, 0, 0, 0.3, 0.28, k, 0.35, F.softring); s.s1 = 1.5; s.spin = 0; this._spark(x, y, z, 0, 0, 0, 1.1, 0.16, k, 0.9, F.star);
+    for (let i = this._n(me ? 14 : 9, x, y, z); i > 0; i--) { const a = rnd() * TAU, sp = R(0.8, 2.6); this._spark(x, y, z, Math.cos(a) * sp, R(0.8, 3.2), Math.sin(a) * sp, R(0.12, 0.26), R(0.45, 0.9), k, 1, rnd() < 0.7 ? F.star : F.glow, 3.5, 1.5); }
+    for (let i = 0, n = this._n(8, x, y, z); i < n; i++) this._orbit(p.rx, (p.ry ?? p.y) + 0.1, p.rz, 0.55, R(1, 1.8), (i / n) * TAU, 5, R(0.13, 0.2), R(0.7, 1), k, 0.9, e.effect === 'cocoa' ? F.glow : F.flake + (i % 3));
     if (e.effect === 'cocoa') for (let i = this._n(4, x, y, z); i > 0; i--) { const q = this._puff(x + S(0.1), y, z + S(0.1), S(0.3), R(0.8, 1.6), S(0.3), 0.12, 0.5, 0.9, 0.4); q.g = -0.8; }
     if (e.kind === 'bag') for (let i = this._n(5, x, y, z); i > 0; i--) this._chunk(x, y, z, S(1.8), R(1.5, 3), S(1.8), R(0.02, 0.05), e.y, 1.4);
   }
@@ -304,7 +304,7 @@ export class Fx {
     for (let i = 0, n = this._n(8 * k, x, y, z); i < n; i++) { const a = (i / n) * TAU + S(0.3), sp = R(1.6, 3) * k; this._puff(x + Math.cos(a) * 0.2, y + 0.08, z + Math.sin(a) * 0.2, Math.cos(a) * sp, 0.35, Math.sin(a) * sp, 0.14, R(0.4, 0.65), R(0.35, 0.55), 0.5, y); }
     for (let i = this._n(4 * k, x, y, z); i > 0; i--) this._spray(x, y + 0.1, z, S(2), R(0.8, 2.2), S(2), 0.12, 0.45, 0.4, 0.8, y);
   }
-  on_end(e, m) { for (const p of m.players) if (p.alive && (m.mode === 'team' ? p.team === e.winner : p.id === e.winner)) { this.waves.add(1, p.rx, p.ry ?? p.y, p.rz, 0.6, 0.9, 4, 1.6, GOLD[0] * 0.4, GOLD[1] * 0.4, GOLD[2] * 0.5, 0.6, 1, 1); for (let i = 0; i < 14; i++) this._flake(p.rx + S(1), (p.ry ?? p.y) + R(1.5, 3.4), p.rz + S(1), S(0.6), R(-0.4, 0.6), S(0.6), R(0.09, 0.17), R(1.6, 2.8), i % 2 ? GOLD : WHITE, 0.8, rnd() * 0.5); } }
+  on_end(e, m) { for (const p of m.players) if (p.alive && (m.mode === 'team' ? p.team === e.winner : p.id === e.winner)) { this.waves.add(1, p.rx, p.ry ?? p.y, p.rz, 0.6, 0.9, 4, 1.6, GOLD[0] * 0.24, GOLD[1] * 0.24, GOLD[2] * 0.3, 0.8, 1, 1); for (let i = 0; i < 14; i++) this._flake(p.rx + S(1), (p.ry ?? p.y) + R(1.5, 3.4), p.rz + S(1), S(0.6), R(-0.4, 0.6), S(0.6), R(0.09, 0.17), R(1.6, 2.8), i % 2 ? GOLD : WHITE, 0.8, rnd() * 0.5); } }
 
   // ---------- 拖尾残影 ----------
   _ghost(k, e, match, view) {
@@ -325,18 +325,18 @@ export class Fx {
       const bt = q.slot === 0 ? 0.24 : q.slot === 3 ? 0.2 : 0.13, zz = 1 - clamp(age / bt, 0, 1), f = zz * zz;
       const bx = q.px + (q.x - q.px) * a, by = q.py + (q.y - q.py) * a, bz = q.pz + (q.z - q.pz) * a, x = bx + k.ox * f, y = by + k.oy * f, z = bz + k.oz * f;
       const v = Math.hypot(q.vx, q.vy, q.vz) || 1, dx = q.vx / v, dy = q.vy / v, dz = q.vz / v, far = Math.hypot(x - cam.x, y - cam.y, z - cam.z);
-      const T = [0.13, 0.12, 0.1, 0.3][q.slot], wd = [0.085, 0.062, 0.05, 0.26][q.slot] * (1 + (q.charge || 0) * 0.35);
-      sh.ball(x, y, z, q.slot === 3 ? 0.25 : q.r * (q.slot ? 0.95 : 1.05), dx, dy, dz, [1.12, 1.9, 2.3, 1.12][q.slot], lerp(0.96, c[0], 0.16), lerp(0.98, c[1], 0.16), lerp(1, c[2], 0.16), age * [9, 26, 26, 13][q.slot] + k.ph, foe ? 0.34 : 0.2, k.ph);
+      const T = [0.13, 0.12, 0.1, 0.3][q.slot], wd = [0.12, 0.095, 0.08, 0.3][q.slot] * (1 + (q.charge || 0) * 0.35);
+      sh.ball(x, y, z, q.slot === 3 ? 0.25 : q.r * (q.slot ? 0.95 : 1.05), dx, dy, dz, [1.12, 1.6, 1.85, 1.12][q.slot], lerp(0.96, c[0], 0.36), lerp(0.98, c[1], 0.36), lerp(1, c[2], 0.36), age * [9, 26, 26, 13][q.slot] + k.ph, foe ? 0.34 : 0.2, k.ph);
       sh.trail(bx, by, bz, q.g, q.vx, q.vy, q.vz, age, k.ox, k.oy, k.oz, bt, c[0], c[1], c[2], [0.62, 0.85, 0.85, 0.7][q.slot] * (foe ? 1.1 : 0.9), 0, Math.min(age, T), wd, foe ? 0.55 : 0.38);
       // 敌弹加一圈淡光晕，远处也能看见来向
-      if (foe || q.slot === 3) sp.put(x, y, z, (q.slot === 3 ? 1.15 : 0.42) * (1 + far * 0.012), F.glow, c[0], c[1], c[2], q.slot === 3 ? 0.4 : 0.42);
+      if (foe || q.slot === 3) sp.put(x, y, z, (q.slot === 3 ? 1.15 : 0.42) * (1 + far * 0.012), F.glow, c[0], c[1], c[2], q.slot === 3 ? 0.42 : 0.55);
       this._shed(q, k, x, y, z, dx, dy, dz, far, dt);
       k.x = x; k.y = y; k.z = z;
     }
     for (const [id, k] of this.tracks) if (k.seen !== this.fixedStep) { this.tracks.delete(id); this.free.push(k); }
     for (let i = this.ghosts.length - 1; i >= 0; i--) {
       const g = this.ghosts[i]; g.t += dt; const L = [0.16, 0.14, 0.12, 0.4][g.slot], u = g.t / L; if (u >= 1) { this.ghosts.splice(i, 1); continue; }
-      const T = Math.min(g.age, [0.13, 0.12, 0.1, 0.3][g.slot]); if (T > 0.002) sh.trail(g.x, g.y, g.z, g.g, g.vx, g.vy, g.vz, g.age, g.ox, g.oy, g.oz, 0.15, g.c[0], g.c[1], g.c[2], 0.7 * (1 - u), 0, T * (1 - u * 0.5), [0.085, 0.062, 0.05, 0.26][g.slot] * (1 + u), 0.35 * (1 - u));
+      const T = Math.min(g.age, [0.13, 0.12, 0.1, 0.3][g.slot]); if (T > 0.002) sh.trail(g.x, g.y, g.z, g.g, g.vx, g.vy, g.vz, g.age, g.ox, g.oy, g.oz, 0.15, g.c[0], g.c[1], g.c[2], 0.7 * (1 - u), 0, T * (1 - u * 0.5), [0.12, 0.095, 0.08, 0.3][g.slot] * (1 + u), 0.35 * (1 - u));
     }
   }
   /** 沿途洒落的雪尘；按路程计数，与帧率无关 */
@@ -361,18 +361,18 @@ export class Fx {
       const s = Math.sin(p.ryaw), c = Math.cos(p.ryaw), me = p.id === view.meId, sp = Math.hypot(p.vx, p.vz), lod = this.k * (d > 22 ? 0.45 : 1);
       if (p.collecting) {
         // 雪从脚前卷起，划一道弧线进背包
-        st.col += dt * (p.collectPile >= 0 ? 46 : 26) * lod; const L = 0.46, bx = x + s * 0.2, bz = z + c * 0.2, by = y + 1.02;
+        st.col += dt * (p.collectPile >= 0 ? 60 : 38) * lod; const L = 0.46, bx = x + s * 0.2, bz = z + c * 0.2, by = y + 1.02;
         while (st.col >= 1) {
           st.col--; const a = rnd() * TAU, r = R(0.25, 0.85), px = x - s * 0.55 + Math.cos(a) * r, pz = z - c * 0.55 + Math.sin(a) * r, py = y + 0.05, k = rnd(), G = 9;
-          const q = k < 0.62 ? this._spray(px, py, pz, 0, 0, 0, R(0.16, 0.3), 0.12, L * R(0.85, 1.15), 0.95, -999) : k < 0.82 ? this._puff(px, py, pz, 0, 0, 0, 0.14, 0.24, L, 0.5) : this._flake(px, py, pz, 0, 0, 0, R(0.06, 0.1), L, WHITE, 0.35);
+          const q = k < 0.5 ? this._spray(px, py, pz, 0, 0, 0, R(0.24, 0.42), 0.14, L * R(0.85, 1.15), 1, -999) : k < 0.72 ? this._puff(px, py, pz, 0, 0, 0, 0.22, 0.3, L, 0.8) : this._flake(px, py, pz, 0, 0, 0, R(0.1, 0.17), L, [1.0, 1.15, 1.4], 0.7); if (k < 0.5) q.glow = 0.25;
           q.k = 0; q.g = G; q.sway = 0; q.vx = (bx - px) / q.life; q.vz = (bz - pz) / q.life; q.vy = (by - py + 0.5 * G * q.life * q.life) / q.life;
         }
-        if (rnd() < dt * 7 * lod) this._puff(x - s * 0.5 + S(0.3), y + 0.1, z - c * 0.5 + S(0.3), S(0.6), 0.5, S(0.6), 0.14, 0.45, 0.45, 0.4, y);
+        if (rnd() < dt * 12 * lod) this._puff(x - s * 0.55 + S(0.35), y + 0.1, z - c * 0.55 + S(0.35), S(0.9), R(0.5, 1.1), S(0.9), 0.2, 0.65, 0.6, 0.7, y); if (rnd() < dt * 6 * lod) this._chunk(x - s * 0.5 + S(0.3), y + 0.1, z - c * 0.5 + S(0.3), s * 1.2 + S(0.8), R(2, 3.4), c * 1.2 + S(0.8), R(0.03, 0.06), y, 0.9);
       }
-      if (p.upgrading > 0) { st.up += dt * 26 * lod; while (st.up >= 1) { st.up--; const g = rnd() < 0.45; this._orbit(x, y + 0.05, z, R(0.62, 0.95), R(1.3, 2), t * 7 + rnd() * TAU, 6.5, g ? R(0.1, 0.2) : R(0.08, 0.13), R(0.55, 0.85), g ? GOLD : WHITE, g ? 1 : 0.5, g ? F.star : F.flake + ((rnd() * 3) | 0), -0.55); } }
+      if (p.upgrading > 0) { st.up += dt * 34 * lod; while (st.up >= 1) { st.up--; const g = rnd() < 0.45; this._orbit(x, y + 0.05, z, R(0.62, 0.95), R(1.3, 2), t * 7 + rnd() * TAU, 6.5, g ? R(0.16, 0.28) : R(0.13, 0.2), R(0.6, 0.9), g ? GOLD : [1.0, 1.1, 1.3], g ? 1 : 0.7, g ? F.star : F.flake + ((rnd() * 3) | 0), -0.55); } }
       const boost = t < p.speedUntil;
       if (boost && sp > 2) { st.run += dt * 16 * lod; while (st.run >= 1) { st.run--; const q = this._spark(x + S(0.28), y + R(0.15, 1.2), z + S(0.28), -p.vx * 0.15, S(0.2), -p.vz * 0.15, 0.05, R(0.22, 0.4), [0.7, 1.9, 0.75], 0.75, F.streak, 0, 1); q.stretch = 6; q.vx = p.vx * 0.02 - p.vx * 0.2; q.vz = p.vz * 0.02 - p.vz * 0.2; if (rnd() < 0.3) this._puff(x, y + 0.08, z, S(0.4), 0.4, S(0.4), 0.12, 0.45, 0.4, 0.3, y); } }
-      const prot = t < p.protectUntil && p.protectUntil - t < 3; if ((p.shield > 0 || prot) && !(me && near)) { st.aura += dt * (prot ? 9 : 5) * lod; while (st.aura >= 1) { st.aura--; this._orbit(x, y + R(0.1, 1.1), z, 0.62, R(0.1, 0.5), rnd() * TAU, 2.2, R(0.07, 0.12), R(0.7, 1), prot ? [1, 1.2, 1.5] : [0.6, 1.2, 2.2], 0.9, F.flake + ((rnd() * 3) | 0)); } }
+      const prot = t < p.protectUntil && p.protectUntil - t < 3; if (prot && !(me && near)) { st.aura += dt * 9 * lod; while (st.aura >= 1) { st.aura--; this._orbit(x, y + R(0.1, 1.1), z, 0.62, R(0.1, 0.5), rnd() * TAU, 2.2, R(0.07, 0.12), R(0.7, 1), [1, 1.2, 1.5], 0.9, F.flake + ((rnd() * 3) | 0)); } }
       if (p.charging && p.slot === 0 && d < 26) { st.charge += dt * 20 * lod; while (st.charge >= 1) { st.charge--; if (view.muzzle?.(p.id, V)) { const a = rnd() * TAU, q = this._spray(V.x + Math.cos(a) * 0.22, V.y + S(0.2), V.z + Math.sin(a) * 0.22, 0, 0, 0, 0.16, 0.05, 0.2, 0.8, -999, F.dust); q.g = 0; q.k = 0; q.vx = (V.x - q.x) / 0.22; q.vy = (V.y - q.y) / 0.22; q.vz = (V.z - q.z) / 0.22; } } }
       // 白气
       if (d < 15 && !(me && near)) { st.breath -= dt * (sp > 3 ? 1.7 : 1); if (st.breath <= 0) { st.breath = R(2, 3.1); const n = this.k < 0.6 ? 1 : 3; for (let i = 0; i < n; i++) { const q = this._puff(x - s * 0.34, y + 1.27, z - c * 0.34, -s * R(0.5, 1) + p.vx * 0.55, 0.12, -c * R(0.5, 1) + p.vz * 0.55, 0.05, R(0.2, 0.34), R(0.7, 1.1), 0.24); q.f = F.haze + (i & 1); q.delay = i * 0.09; q.g = -0.5; q.k = 2; q.fin = 0.15; } } }
@@ -385,10 +385,10 @@ export class Fx {
     if (!on) { this.marker.mesh.visible = false; return; }
     const pts = match.predict(me), n = pts.length / 3, ddx = me.rx - me.x, ddy = me.ry - me.y, ddz = me.rz - me.z, ch = me.charge, k = this.aimK, cam = this.stage.camera.position;
     let ox = 0, oy = 0, oz = 0; if (view.muzzle?.(me.id, V)) { ox = V.x - pts[0] - ddx; oy = V.y - pts[1] - ddy; oz = V.z - pts[2] - ddz; if (Math.hypot(ox, oy, oz) > 2) ox = oy = oz = 0; }
-    const full = ch >= 1, r = lerp(0.85, 2.0, ch), g = lerp(1.15, 1.25, ch), b = lerp(1.6, 0.45, ch), gap = 0.62, flow = (this.t * 2.6) % gap; let acc = -flow - 0.7, tot = 0;
+    const full = ch >= 1, G0 = 0.62, r = lerp(0.85, 2.0, ch), g = lerp(1.15, 1.25, ch), b = lerp(1.6, 0.45, ch), flow = (this.t * 1.6) % 1; let acc = (flow - 1) * G0 - 0.7, tot = 0;
     for (let i = 1; i < n; i++) {
       const ax = pts[i * 3 - 3], ay = pts[i * 3 - 2], az = pts[i * 3 - 1], bx = pts[i * 3], by = pts[i * 3 + 1], bz = pts[i * 3 + 2], l = Math.hypot(bx - ax, by - ay, bz - az); acc += l;
-      while (acc > 0) { const u = clamp(1 - acc / l, 0, 1), at = tot + l * u, f = Math.max(0, 1 - at / 5), q = f * f, x = ax + (bx - ax) * u + ddx + ox * q, y = ay + (by - ay) * u + ddy + oy * q, z = az + (bz - az) * u + ddz + oz * q, dc = Math.hypot(x - cam.x, y - cam.y, z - cam.z); acc -= gap; this.sp.put(x, y, z, Math.max(0.06, dc * 0.0085) * (full ? 1.15 + 0.12 * Math.sin(this.t * 14) : 1), F.disc, r, g, b, 0.85 * k * clamp((dc - 0.9) * 1.2, 0, 1)); }
+      while (acc > 0) { const u = clamp(1 - acc / l, 0, 1), at = tot + l * u, f = Math.max(0, 1 - at / 5), q = f * f, x = ax + (bx - ax) * u + ddx + ox * q, y = ay + (by - ay) * u + ddy + oy * q, z = az + (bz - az) * u + ddz + oz * q, dc = Math.hypot(x - cam.x, y - cam.y, z - cam.z); acc -= Math.max(G0, dc * 0.075); this.sp.put(x, y, z, Math.max(0.06, dc * 0.0085) * (full ? 1.15 + 0.12 * Math.sin(this.t * 14) : 1), F.disc, r, g, b, 0.85 * k * clamp((dc - 0.9) * 1.2, 0, 1)); }
       tot += l;
     }
     const e = n * 3 - 3, x = pts[e], y = pts[e + 1], z = pts[e + 2], lx = x - pts[e - 3], ly = y - pts[e - 2], lz = z - pts[e - 1], L = Math.hypot(lx, ly, lz) || 1, h = this.world.raycast(pts[e - 3], pts[e - 2], pts[e - 1], lx / L, ly / L, lz / L, L + 0.25, SHOT), M = this.marker;

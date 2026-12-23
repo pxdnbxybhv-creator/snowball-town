@@ -9,55 +9,61 @@ function clump(m, x, y, z, a, len, w, t) {
   m.push(x, y, z, -a); const us = [-1, -0.62, 0, 0.62, 1], vs = [-1, -0.55, 0.55, 1];
   m.surf(us, vs, (u, v) => { const k = sqrt(max(0, 1 - u * u * 0.98)), q = sqrt(max(0, 1 - v * v * 0.98)), h = k * q; return [u * len / 2, h * t - 0.02 - (1 + u) * len * 0.09, v * w / 2 * (0.35 + 0.65 * k)]; }, { flip: false }); m.pop();
 }
+/** 一层枝裙：下缘是 n 个下垂的枝尖，枝尖之间内收；snow 时为压在枝上的雪毯 */
+function skirt(m, x, y, z, r, rise, n, a0, seed, snow, lo, top = false) {
+  const us = [], N = n * 2; for (let i = 0; i <= N; i++) us.push(i); const vs = snow ? (lo ? (top ? [0, 1, 2] : [1, 2]) : (top ? [0, 1, 2, 3] : [1, 2, 3])) : (lo ? [0, 2] : [0, 1, 2, 3]);
+  m.surf(us, vs, (i, k) => {
+    const j = i % N, pt = j % 2 === 0, w = noise(j * 1.37 + seed, seed * 0.7), a = a0 + (j + w * 0.32) / N * TAU, R = r * (1 + 0.13 * w), c = cos(a), s = sin(a); let q, h;
+    if (snow) { [q, h] = lo ? [[0.05, 1], [pt ? 0.62 : 0.42, pt ? 0.44 : 0.52], [pt ? 0.9 : 0.55, pt ? 0.0 : 0.3]][k] : [[0.04, 1.02], [pt ? 0.46 : 0.36, pt ? 0.62 : 0.66], [pt ? 0.86 : 0.55, pt ? 0.17 : 0.42], [pt ? 0.9 : 0.57, pt ? -0.02 : 0.27]][k]; h *= rise; if (k === 1 || (!lo && k === 2)) h += 0.05 + r * 0.05; }
+    else { [q, h] = [[0.06, 1], [pt ? 0.55 : 0.46, pt ? 0.5 : 0.52], [pt ? 1 : 0.72, pt ? -0.06 : 0.17], [pt ? 0.55 : 0.4, pt ? -0.02 : 0.16]][k]; h *= rise; }
+    return [x + c * R * q, y + h, z + s * R * q];
+  }, { flip: true, arc: 1.3, ao: snow ? null : (lo ? (i, k) => [0.5, 1][k] : (i, k) => [0.42, i % 2 ? 0.62 : 0.8, 1, 0.45][k]) });
+}
 /**
- * 松树：h 总高，R 最大半径，y0 最低一层离地。detail 1 精细 / 0 远景
+ * 松树：h 总高，R 最大半径，y0 最低一层离地。每层 = 枝裙（体积）+ 松枝卡片（毛边）+ 压枝的厚雪
  */
 export function conifer(S, x, y, z, h, R, o = {}) {
-  const f = S.f, m = S.m, G = S.rng, hi = o.hi !== false, y0 = o.y0 ?? h * 0.1, tiers = o.tiers ?? (hi ? max(7, round(h * 1.9)) : 6), top = h * 0.985, snow = o.snow ?? 0.62, green = o.color ?? G.pick(['#6fa27c', '#669b78', '#7aa67a']);
-  m.detail(0).mat('bark', '#6a4a34'); m.cyl(x, y - 0.3, z, h * 0.028 + 0.03, h * 0.02, h * 0.4, hi ? 7 : 4, 0);
-  m.mat('leaf', '#244a34', { s: 0.15 }); m.lathe(x, y, z, [[0.02, y0 + h * 0.03], [R * 0.6, y0 + h * 0.05], [R * 0.3, h * 0.55], [0, h * 0.93]], hi ? 8 : 6, { smooth: 2 });
+  const f = S.f, m = S.m, G = S.rng, hi = o.hi !== false, y0 = o.y0 ?? h * 0.1, tiers = o.tiers ?? (hi ? max(6, min(S.q < 1 ? 7 : 9, round(3 + h * 0.85))) : 6), snow = o.snow ?? 0.6, green = o.color ?? G.pick(['#5f9a70', '#558f69', '#6c9f6c']), dark = o.dark ?? G.pick(['#3f7550', '#38694a', '#4a7a4e']), seed = G() * 90, top = h - y0;
+  m.detail(0).mat('bark', '#6a4a34'); m.cyl(x, y - 0.3, z, h * 0.028 + 0.03, h * 0.022, y0 + 0.5, hi ? 7 : 5, 0);
   for (let i = 0; i < tiers; i++) {
-    const t = i / (tiers - 1), yy = y0 + (top - y0) * (1 - (1 - t) ** 1.12), r = R * (1 - t) ** 0.92 + h * 0.018, n = max(hi ? 5 : 4, round((hi ? 5.2 : 3.4) + r * (hi ? 5.6 : 3))), a0 = i * 2.4 + G() * 0.8;
-    for (let k = 0; k < n; k++) {
-      const a = a0 + (k + (G() - 0.5) * 0.45) / n * TAU, L = r * (0.92 + 0.22 * G()), dr = 0.16 + 0.22 * (1 - t), yk = yy + (G() - 0.5) * h * 0.02 + L * 0.2, c = cos(a), s = sin(a), wd = min(L * 0.92, TAU * r / n * 1.75 + 0.1);
-      f.detail(0).ao = 0.72 + 0.28 * t + (G() - 0.5) * 0.1; f.mat('smooth', green, { s: snow }); frond(f, x + c * L * 0.04, y + yk, z + s * L * 0.04, c, 0.12 + t * 0.4, s, L * 1.02, wd, dr + 0.12, hi ? 3 : 2, 0.16); f.ao = 1;
-      if (hi && G() < (o.clump ?? 0.5)) { m.detail(1).snow(); const q = 0.5 + G() * 0.28; clump(m, x + c * L * q, y + yk + L * q * 0.1 - (dr + 0.12) * q * q * L + 0.02, z + s * L * q, a, L * (0.42 + 0.2 * G()), wd * 0.44, 0.07 + r * 0.05); }
-    }
+    const t = i / tiers, yy = y0 + top * (1 - (1 - t) ** 1.12), nx = y0 + top * (1 - (1 - (i + 1) / tiers) ** 1.12), r = R * (1 - t) ** 0.86 + h * 0.012, rise = (nx - yy) * (i === tiers - 1 ? 1 : 1.5) + r * 0.1, n = hi ? max(5, round(4.6 + r * 2.2)) : max(5, 9 - i), a0 = i * 2.4 + G();
+    m.detail(0).ao = 0.74 + 0.26 * t; m.mat('leaf', dark, { s: 0.22 }); skirt(m, x, y + yy, z, r * (hi ? 0.93 : 1), rise, n, a0, seed + i * 7.3, false, !hi); m.ao = 1;
+    if (hi && S.q >= 1) { f.detail(1).mat('smooth', green, { s: 0.3 }); const N = n * 2; for (let j = 0; j < N; j += 2) { const pt = j % 2 === 0, w = noise(j * 1.37 + seed + i * 7.3, (seed + i * 7.3) * 0.7), a = a0 + (j + w * 0.32) / N * TAU, c = cos(a), s = sin(a), L = r * (pt ? 0.62 : 0.5), b = pt ? 0.5 : 0.34; f.ao = 0.8 + 0.2 * t + (G() - 0.5) * 0.12; frond(f, x + c * r * b, y + yy + rise * (pt ? 0.5 : 0.62) + 0.02, z + s * r * b, c, -rise * 0.5 / max(0.2, r * 0.5), s, L * 1.05, min(L * 1.15, TAU * r / N * 2.5 + 0.08), 0.1, 2, 0.14); } f.ao = 1; }
+    if (G() < 0.25 + snow) { m.detail(0.5).snow(); skirt(m, x, y + yy + 0.015, z, r * (0.66 + 0.3 * snow) * (hi ? 0.95 : 1), rise, n, a0, seed + i * 7.3, true, !hi || r < 0.35, i === tiers - 1); }
   }
-  if (hi) { m.detail(1).snow().lathe(x, y + h * 0.9, z, [[h * 0.022, 0], [h * 0.02, h * 0.03], [0, h * 0.1]], 6, { smooth: -1 }); }
+  if (hi) { m.detail(1).snow().lathe(x, y + h * 0.95, z, [[h * 0.016, 0], [h * 0.014, h * 0.02], [0, h * 0.065]], 5, { smooth: -1 }); }
 }
 
 /** 广场大圣诞树：高 16.6 m，底层枝条半径约 4.4 m */
 export function bigTree(S) {
-  const f = S.f, m = S.m, G = S.rng, Hh = 15.9, y0 = 2.3, tiers = 23, R0 = 4.35;
+  const f = S.f, m = S.m, G = S.rng, Hh = 15.9, y0 = 2.3, tiers = 14, R0 = 4.35;
   // 基座：石砌圆台 + 矮围栏 + 积雪
   m.detail(0).mat('ashlar', '#b4b4b0', { s: 0.2 }); m.lathe(0, 0, 0, [[3.32, -0.3], [3.32, 0.1], [3.24, 0.16], [3.24, 0.56], [3.36, 0.62], [3.36, 0.74], [3.3, 0.78], [2.96, 0.78], [2.96, 0.6]], 40, { wrap: true }); m.snow().lathe(0, 0, 0, [[2.96, 0.62], [2.0, 0.78], [0, 0.95]], 32, { smooth: -1, wob: 0.03 }); m.detail(1).lathe(0, 0, 0, [[3.39, 0.73], [3.4, 0.82], [3.28, 0.885], [3.06, 0.87], [2.94, 0.74]], 40, { smooth: -1, wob: 0.012 });
   for (let i = 0; i < 20; i++) { const a = i / 20 * TAU; bulb(S, cos(a) * 3.4, 0.5, sin(a) * 3.4, 0.05, WARMS[i % 3], 4); }
-  m.detail(0).mat('bark', '#6b4b35'); m.cyl(0, 0.6, 0, 0.55, 0.4, 5, 12, 0); m.mat('leaf', '#1d3f2c'); m.lathe(0, 0, 0, [[0.4, 2.5], [2.3, 2.9], [1.5, 7], [0.7, 12], [0, 15.4]], 14, { smooth: 2 });
-  const prof = (t) => R0 * (1 - t) ** 0.88 * (1 + 0.05 * sin(t * 40)) + 0.22, orn = [];
+  m.detail(0).mat('bark', '#6b4b35'); m.cyl(0, 0.6, 0, 0.55, 0.4, 4, 12, 0);
+  const prof = (t) => R0 * (1 - t) ** 0.88 + 0.22, orn = [], span = Hh - 0.5 - y0, yOf = (t) => y0 + span * (1 - (1 - t) ** 1.1);
   for (let i = 0; i < tiers; i++) {
-    const t = i / (tiers - 1), yy = y0 + (Hh - 0.6 - y0) * (1 - (1 - t) ** 1.1), r = prof(t), n = round(6 + r * 5.6);
-    for (let ring = 0; ring < 2; ring++) for (let k = 0; k < n; k++) {
-      const a = (k + ring * 0.5 + G() * 0.35 + i * 0.37) / n * TAU, L = r * (ring ? 0.78 : 1.02) * (0.93 + 0.16 * G()), dr = 0.2 + 0.2 * (1 - t), yk = yy + ring * 0.24 + L * 0.2 + (G() - 0.5) * 0.12, c = cos(a), s = sin(a), wd = min(1.45, TAU * r / n * 1.9 + 0.12);
-      f.detail(0).ao = (ring ? 0.72 : 0.92) + (G() - 0.5) * 0.12; f.mat('smooth', ring ? '#5f9a74' : '#73ad80', { s: 0.42 }); frond(f, c * L * 0.08, yk, s * L * 0.08, c, 0.14 + t * 0.35, s, L * 0.96, wd, dr + 0.1, 4, 0.15);
-      // 枝条两侧再各伸一小枝，边缘更蓬松
-      if (r > 1) for (const q of [-0.5, 0.5]) { const b = a + q, e = 0.55; frond(f, c * L * e, yk + L * e * 0.12 - (dr + 0.1) * e * e * L, s * L * e, cos(b), 0.02, sin(b), L * 0.4, wd * 0.62, 0.3, 2, 0.14); } f.ao = 1;
-      const tip = 0.93, tx = c * L * tip, tz = s * L * tip, ty = yk + L * tip * 0.13 - (dr + 0.1) * tip * tip * L; if (!ring) orn.push([tx, ty, tz, t, a, r]);
-      if (!ring && G() < 0.42) { m.detail(1).snow(); clump(m, c * L * 0.62, yk + L * 0.62 * 0.14 - (dr + 0.1) * 0.384 * L + 0.02, s * L * 0.62, a, L * 0.42, wd * 0.42, 0.1 + r * 0.02); }
+    const t = i / tiers, yy = yOf(t), r = prof(t), rise = (yOf((i + 1) / tiers) - yy) * (i === tiers - 1 ? 1.1 : 1.75) + r * 0.09, n = round(7 + r * 4.2), a0 = i * 2.4, sd = i * 7.3 + 11;
+    m.detail(0).mat('leaf', i % 2 ? '#356a48' : '#3a7350', { s: 0.12 }); skirt(m, 0, yy, 0, r * 0.95, rise, n, a0, sd, false, false);
+    f.detail(1); const N = n * 2; for (let j = 0; j < N; j++) {
+      const pt = j % 2 === 0, w = noise(j * 1.37 + sd, sd * 0.7), a = a0 + (j + w * 0.32) / N * TAU, c = cos(a), q = sin(a), R = r * (1 + 0.13 * w), wd = min(1.0, TAU * r / N * 2.3 + 0.1);
+      f.ao = 0.94 + (G() - 0.5) * 0.12; f.mat('smooth', pt ? '#62a873' : '#558f66', { s: 0.2 }); const b = pt ? 0.56 : 0.44, e = pt ? 1.1 : 0.96, y1 = yy + rise * 0.52, y2 = yy - rise * (pt ? 0.1 : -0.06), L = R * (e - b); frond(f, c * R * b, y1 + 0.03, q * R * b, c, (y2 - y1) / L + 0.12, q, hypot(L, y1 - y2), wd, 0.1, 2, 0.15);
+      f.ao = 0.7; f.mat('smooth', '#4f8a60', { s: 0.12 }); if (i < tiers - 1) frond(f, c * R * 0.16, yy + rise * 0.98, q * R * 0.16, c, -0.42 * rise / (R * 0.42), q, hypot(R * 0.42, rise * 0.44), wd * 0.9, 0.04, 1, 0.12); f.ao = 1;
+      if (pt) { orn.push([c * R * 0.98, yy - 0.02 * rise, q * R * 0.98, t, a, r]); if (G() < 0.34) { m.detail(1).snow(); clump(m, c * R * 0.76, yy + rise * 0.27 + 0.05, q * R * 0.76, a, R * 0.36, wd * 0.62, 0.1 + r * 0.02); } }
     }
   }
   // 挂球、小礼盒、姜饼、拐杖糖
   const ball = ['#d3201f', '#e8b13a', '#c8d6e8', '#d3201f', '#2f7fd0', '#e8b13a', '#1f8a4c'];
-  orn.forEach(([x, y, z, t, a], i) => { if (i % 2) return; const r = 0.12 + 0.09 * (1 - t) * (0.6 + G() * 0.8), k = i / 2 | 0; m.detail(1); if (k % 7 === 5) { m.push(x, y - 0.36, z, -a, 0, 0.2); m.mat('candy', '#ffffff').tube([[0, -0.1, 0], [0, 0.18, 0], [0.03, 0.26, 0], [0.09, 0.28, 0], [0.13, 0.22, 0]], 0.028, 6, { candy: 1.2 }); m.pop(); return; }
-    m.mat('smooth', ball[k % 7], { e: 0.32 }).sphere(x, y - r - 0.09, z, r, 9); m.detail(2).mat('smooth', '#e9c25a', { e: 0.2 }).cyl(x, y - 0.1, z, r * 0.24, r * 0.2, 0.05, 6, 0); });
+  orn.forEach(([x, y, z, t, a], i) => { if (i % 5 === 3) return; const r = 0.12 + 0.09 * (1 - t) * (0.6 + G() * 0.8), k = i; m.detail(1); if (k % 7 === 5) { m.push(x, y - 0.36, z, -a, 0, 0.2); m.mat('candy', '#ffffff').tube([[0, -0.1, 0], [0, 0.18, 0], [0.03, 0.26, 0], [0.09, 0.28, 0], [0.13, 0.22, 0]], 0.028, 6, { candy: 1.2 }); m.pop(); return; }
+    m.mat('smooth', ball[k % 7], { e: 0.32 }).sphere(x, y - r - 0.09, z, r, 9, 1, 5); m.detail(2).mat('smooth', '#e9c25a', { e: 0.2 }).cyl(x, y - 0.1, z, r * 0.24, r * 0.2, 0.05, 6, 0); });
   // 螺旋灯串与金色拉花
-  const helix = (turns, ph, off, y1 = Hh - 0.8) => { const out = [], n = round(turns * 26); for (let i = 0; i <= n; i++) { const t = i / n, yy = y0 + 0.1 + (y1 - y0) * t, tt = (yy - y0) / (Hh - 0.6 - y0), r = prof(1 - (1 - tt) ** (1 / 1.1)) * 0.93 + off, a = ph + t * turns * TAU, sg = 0.1 * sin(i / 26 * TAU * 5); out.push([cos(a) * r, yy + sg, sin(a) * r]); } return out; };
-  const g1 = helix(6, 0.4, 0.03), g2 = helix(6, 3.54, 0.03); for (const g of [g1, g2]) { m.detail(1).mat('smooth', '#f0b840', { e: 0.55 }); m.tube(g, 0.045, 4, { caps: false }); let i = 0; for (const p of g) { m.bulb(p[0], p[1], p[2], i++ % 2 ? 0.085 : 0.055, 1); } }
+  const helix = (turns, ph, off, y1 = Hh - 0.8) => { const out = [], n = round(turns * 26); for (let i = 0; i <= n; i++) { const t = i / n, yy = y0 + 0.1 + (y1 - y0) * t, tt = min(1, (yy - y0) / span), r = prof(1 - (1 - tt) ** (1 / 1.1)) * 0.95 + off, a = ph + t * turns * TAU, sg = 0.1 * sin(i / 26 * TAU * 5); out.push([cos(a) * r, yy + sg, sin(a) * r]); } return out; };
+  const g1 = helix(6, 0.4, 0.03), g2 = helix(6, 3.54, 0.03); for (const g of [g1, g2]) { m.detail(1).mat('smooth', '#f0b840', { e: 0.55 }); m.tube(g, 0.045, 4, { caps: false }); let i = 0; for (const p of g) { if (i % 2) { i++; continue; } m.bulb(p[0], p[1], p[2], i++ % 4 ? 0.085 : 0.06, 1); } }
   for (let s = 0; s < 3; s++) { const h = helix(9, s * TAU / 3 + 0.9, 0.12); for (let i = 0; i < h.length; i++) { const p = h[i], q = G() * 0.24 - 0.1; bulb(S, p[0] * (1 + q * 0.12), p[1] + q, p[2] * (1 + q * 0.12), 0.062, s === 0 ? WARMS[i % 3] : BULBS[(i + s) % 5], s === 0 ? 5 : 4.4); } }
   for (let i = 0; i < 6; i++) { const a = i / 6 * TAU + 0.3; m.detail(1); at(S, cos(a) * 3.95, 3.0, sin(a) * 3.95, PI / 2 - a); bow(S, 0, 0, 0.1, 0.36); up(S); }
   m.detail(0).mat('smooth', '#ffd76e', { e: 4.2 }); star(m, 0, Hh + 0.42, 0, 0.78, 0.2); m.push(0, 0, 0, PI / 2); star(m, 0, Hh + 0.42, 0, 0.55, 0.18); m.pop(); m.mat('smooth', '#e8b84a', { e: 0.4 }).cyl(0, Hh - 0.9, 0, 0.08, 0.05, 1.0, 6, 0);
   // 基座上的礼物堆（碰撞为 r=2.35、高 1.75 的圆柱）
-  const col = [['#b8221f', '#f0d9a0'], ['#1f5f42', '#e23a2c'], ['#e9dfca', '#b8221f'], ['#23538a', '#f2ead8'], ['#d99a2c', '#8a1f1c'], ['#6e1f2c', '#e8c060']]; let q = 0;
+  const col = [['#b8221f', '#f0d9a0'], ['#1f5f42', '#e23a2c'], ['#e9dfca', '#b8221f'], ['#23538a', '#f2ead8'], ['#2f7f86', '#f3e6cc'], ['#6e1f2c', '#f3e6cc']]; let q = 0;
   for (const [r, n, s, y] of [[1.95, 11, 0.86, 0.72], [1.2, 6, 0.95, 0.75], [1.75, 8, 0.52, 1.42], [1.05, 6, 0.62, 1.4]]) for (let i = 0; i < n; i++) { const a = i / n * TAU + r * 3, k = s * (0.8 + G() * 0.32); giftBox(S, cos(a) * r, y, sin(a) * r, k, k * (0.7 + G() * 0.35), k, a + G(), ...col[q++ % 6]); }
 }
 /** 礼物盒：盒身 + 盒盖 + 丝带 + 蝴蝶结 */

@@ -78,7 +78,7 @@ const CODE = /* glsl */`
   float rB = texture2D(uTownNoise, vec2((wq.x + 0.09) * 0.30 + n1.r * 0.25, wq.y * 0.045)).g;
   #endif
   float ripple = (rA - rB) * smoothstep(0.42, 0.72, n1.g) * 2.6;
-  vec2 slope = s1 * 0.85 + s2 * 1.5 + wv * ripple * 0.6 + (n2.ba - 0.5) * 0.07 * gNear;
+  vec2 slope = s1 * 1.05 + s2 * 2.0 + (n1.ba - 0.5) * 0.16 + wv * ripple * 0.6 + (n2.ba - 0.5) * 0.07 * gNear;
   slope *= mix(0.55, 1.0, gNear);
   float tone = n0.r * 0.6 + n1.g * 0.4;
   #ifdef TOWN_LOW
@@ -276,7 +276,7 @@ export class Ground {
   }
 
   _geometry(q) {
-    const b = this.layout.bounds, cell = q === 'high' ? 0.5 : q === 'medium' ? 0.75 : 1.1, pad = 8, far = 175;
+    const b = this.layout.bounds, cell = q === 'high' ? 0.6 : q === 'medium' ? 0.8 : 1.15, pad = 8, far = 175;
     const axis = (lo, hi) => { const a = [], n = Math.ceil((hi - lo + pad * 2) / cell); for (let i = 0; i <= n; i++) a.push(lo - pad + ((hi - lo + pad * 2) * i) / n); let s = cell, x = a[a.length - 1], y = a[0]; const L = [], R = []; while (x - hi < far) { s = Math.min(s * 1.22, 11); x += s; y -= s; R.push(x); L.unshift(y); } return L.concat(a, R); };
     const X = axis(b.minX, b.maxX), Z = axis(b.minZ, b.maxZ), W = X.length, H = Z.length, pos = new Float32Array(W * H * 3), nor = new Float32Array(W * H * 3);
     for (let k = 0, o = 0; k < H; k++) for (let i = 0; i < W; i++, o += 3) { pos[o] = X[i]; pos[o + 1] = this.visualY(X[i], Z[k]); pos[o + 2] = Z[k]; }

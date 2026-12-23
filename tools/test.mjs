@@ -103,7 +103,7 @@ test('倒下：掉一级、保留部分雪、掉落雪包可捡、重生保护�
 
 test('道具：可可、礼物、篝火、刷新', () => {
   const { m, a } = duel({ pickupSpots: [{ kind: 'cocoa', x: 5, z: 0 }, { kind: 'gift', x: -5, z: 0 }], fires: [{ x: 15, z: 0, r: 3 }] });
-  put(a, 5, 0); run(m, 0.1); assert.ok(m.pickups[0].active, '满体温不浪费可可'); a.hp = 20; run(m, 0.05); near(a.hp, 20 + PICKUPS.cocoa.heal, 1); assert.ok(!m.pickups[0].active);
+  a.bot = true; put(a, 5, 0); run(m, 0.1); assert.ok(m.pickups[0].active, 'AI 满体温不浪费可可'); a.hp = 20; run(m, 0.05); near(a.hp, 20 + PICKUPS.cocoa.heal, 1); assert.ok(!m.pickups[0].active);
   put(a, -5, 0); const e = run(m, 0.05).find((x) => x.type === 'pickup'); assert.ok(['snow', 'speed', 'shield'].includes(e.effect));
   put(a, 15, 0); a.hp = 30; a.shield = 0; a.hurtAt = m.time; run(m, 2); near(a.hp, 30 + 2 * PICKUPS.fireHeal, 1.5);
   const r = run(m, PICKUPS.gift.respawn + 1); assert.equal(r.filter((x) => x.type === 'pickupSpawn').length, 2);
@@ -170,18 +170,28 @@ test('小镇：随机路线都能按真实移动走到（80 条），寻路平�
 
 for (const [mode, diff] of [['ffa', 'hard'], ['team', 'normal']]) test(`整局模拟：${MODES[mode].name}·${diff} 无 NaN、不越界、不卡死、可复现`, () => {
   const play = () => {
-    const w = new World(LAYOUT), n = MODES[mode].players, m = new Match({ world: w, layout: LAYOUT, mode, seed: 77, roster: Array.from({ length: n }, (_, i) => ({ name: 'P' + i, team: i % 2, bot: true })) }), b = new Bots(m, diff, 78), B = LAYOUT.bounds, still = new Array(n).fill(0), prev = m.players.map(() => [0, 0]); let co = 0, worst = 0;
+    const w = new World(LAYOUT), n = MODES[mode].players, m = new Match({ world: w, layout: LAYOUT, mode, seed: 77, roster: Array.from({ length: n }, (_, i) => ({ name: 'P' + i, team: i % 2, bot: true })) }), b = new Bots(m, diff, 78), B = LAYOUT.bounds, still = new Array(n).fill(0), prev = m.players.map(() => [0, 0]); let co = 0, worst = 0, idle = 0; const doze = new Array(n).fill(0);
     for (let i = 0; i < (m.rules.time + 80) / TICK && m.state !== 'over'; i++) {
       b.update(TICK); m.step(TICK); for (const e of m.drain()) { if (e.type === 'collectStart') co++; if (e.type === 'collectStop') co--; for (const k in e) assert.ok(typeof e[k] !== 'number' || Number.isFinite(e[k]), `事件 ${e.type}.${k} 非有限数`); }
       if (i % 10) continue;
       for (const p of m.players) {
         for (const k of ['x', 'y', 'z', 'vx', 'vy', 'vz', 'yaw', 'pitch', 'hp', 'snow', 'cool', 'bloom', 'ax', 'ay', 'az']) assert.ok(Number.isFinite(p[k]), `${k}=${p[k]}`);
         assert.ok(p.x >= B.minX && p.x <= B.maxX && p.z >= B.minZ && p.z <= B.maxZ && p.y > w.heightAt(p.x, p.z) - 0.05 && p.y < 30, `越界 ${p.x},${p.y},${p.z}`); assert.ok(p.snow >= -1e-6 && p.snow <= SNOW.max + 1e-6 && p.tier >= 0 && p.tier <= 3 && p.slot <= Math.max(p.tier, 0) + (p.alive ? 0 : 1) && p.hp <= PLAYER.hp);
-        const q = prev[p.id], mv = Math.hypot(p.x - q[0], p.z - q[1]), want = Math.hypot(p.cmd.mx, p.cmd.mz) > 0.5 && p.alive && m.state === 'playing' && p.upgrading <= 0; still[p.id] = want && mv < 0.05 ? still[p.id] + 1 / 6 : 0; worst = Math.max(worst, still[p.id]); q[0] = p.x; q[1] = p.z;
+        const q = prev[p.id], mv = Math.hypot(p.x - q[0], p.z - q[1]), want = Math.hypot(p.cmd.mx, p.cmd.mz) > 0.5 && p.alive && m.state === 'playing' && p.upgrading <= 0; still[p.id] = want && mv < 0.05 ? still[p.id] + 1 / 6 : 0; worst = Math.max(worst, still[p.id]); const lazy = p.alive && m.state === 'playing' && mv < 0.05 && !p.collecting && p.upgrading <= 0 && p.reloading <= 0 && b.byId.get(p.id).goal.type !== 'heal' && m.time - p.shotAt > 1.5; doze[p.id] = lazy ? doze[p.id] + 1 / 6 : 0; idle = Math.max(idle, doze[p.id]); q[0] = p.x; q[1] = p.z;
       }
       for (const q of m.projectiles) assert.ok(Number.isFinite(q.x + q.y + q.z));
     }
-    assert.equal(m.state, 'over'); assert.equal(co, 0, 'collectStart/Stop 不配对'); assert.ok(worst < 4, `有 AI 连续卡住 ${worst.toFixed(1)} s`); return JSON.stringify([m.winner, m.time.toFixed(3), m.players.map((p) => [p.stats.ko, p.stats.down, p.stats.shots])]);
+    assert.equal(m.state, 'over'); assert.equal(co, 0, 'collectStart/Stop 不配对'); assert.ok(worst < 4, `有 AI 连续卡住 ${worst.toFixed(1)} s`); assert.ok(idle < 4, `有 AI 发呆 ${idle.toFixed(1)} s`); return JSON.stringify([m.winner, m.time.toFixed(3), m.players.map((p) => [p.stats.ko, p.stats.down, p.stats.shots])]);
   };
   assert.equal(play(), play(), '同种子结果应一致');
+});
+
+test('热可可满体温也能喝：多余变护盾；再捡同类会提示而不是没反应', () => {
+  const w = new World(LAYOUT), m = new Match({ world: w, layout: LAYOUT, mode: 'ffa', roster: [{ name: 'a', team: 0 }, { name: 'b', team: 1 }], rules: { countdown: 0.01 } });
+  for (let i = 0; i < 5; i++) m.step();
+  const p = m.players[0], cups = m.pickups.filter((x) => x.kind === 'cocoa');
+  const at = (it) => { p.x = it.x; p.z = it.z; p.y = it.y; p.vx = p.vy = p.vz = 0; m.drain(); m.step(); return m.drain().map((e) => e.type); };
+  assert.ok(at(cups[0]).includes('pickup')); assert.equal(p.hp, 100); assert.ok(p.shield > 0);
+  assert.ok(at(cups[1]).includes('pickupFull')); assert.ok(cups[1].active);
+  p.hp = 30; p.shield = 0; assert.ok(at(cups[2]).includes('pickup')); assert.ok(p.hp >= 80);
 });

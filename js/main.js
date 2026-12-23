@@ -7,6 +7,7 @@ import { LAYOUT } from './map/layout.js';
 import { World } from './sim/world.js';
 import { Match } from './sim/game.js';
 import { Bots } from './sim/bots.js';
+import { Nav } from './sim/nav.js';
 import { Stage } from './render/stage.js';
 import { Town } from './map/town.js';
 import { Characters } from './render/characters.js';
@@ -60,7 +61,8 @@ async function boot() {
   await stage.load(LAYOUT, world, prog('stage')); await nextFrame();
   const town = new Town(stage, LAYOUT, world); await town.load(prog('town')); await nextFrame();
   const characters = new Characters(stage, world); await characters.load(prog('characters')); await nextFrame();
-  const fx = new Fx(stage, world); await fx.load(prog('fx'));
+  const fx = new Fx(stage, world); await fx.load(prog('fx')); await nextFrame();
+  Nav.for(world);   // 预建导航网格，按 world 缓存，开局不再卡顿
   const audio = new GameAudio(settings);
   const input = new Input(canvas, settings);
   const rig = new CameraRig(stage.camera, world, settings);

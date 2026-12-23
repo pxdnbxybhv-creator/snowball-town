@@ -1,7 +1,7 @@
 const KEY = 'snowtown.settings.v1';
 export const DEFAULTS = {
   name: '', skin: 0,
-  mode: 'ffa', difficulty: 'normal',
+  mode: 'ffa', difficulty: 'easy',
   quality: 'auto',            // auto | high | medium | low
   sens: 1, touchSens: 1, invertY: false, aimAssist: true, shake: 1,
   music: 0.6, sfx: 0.9,

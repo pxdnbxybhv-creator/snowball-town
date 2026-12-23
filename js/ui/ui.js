@@ -39,7 +39,7 @@ export class UI {
     if (screen === 'pause') { this.pauseBox.reset(); this._push('pause', this.pauseBox.el); this.sound('open'); }
     if (screen === 'menu') { this.menu.sync(); this._focus(this.menu.start); }
     if (screen === 'hud') { document.activeElement?.blur?.(); this.hud.resize(); }
-    this.view0 = '';
+    this.view0 = ''; this.settle = 2;   // 等相机真正换到大厅/领奖台机位再算平移
   }
 
   // ---------- 对话框 ----------
@@ -76,6 +76,13 @@ export class UI {
     } else if (hit('a')) { if (i < 0) l[0]?.focus(); else cur.click(); } else if (hit('b') || (hit('s') && this.screen === 'pause')) this.back();
   }
 
+  fullscreen() {
+    const d = /** @type {any} */ (document), e = /** @type {any} */ (d.documentElement); this.sound('click');
+    if (d.fullscreenElement || d.webkitFullscreenElement) { (d.exitFullscreen || d.webkitExitFullscreen).call(d); return; }
+    const lock = () => { if (this.mode === 'touch') /** @type {any} */ (screen.orientation)?.lock?.('landscape')?.catch?.(() => {}); };
+    try { const r = (e.requestFullscreen || e.webkitRequestFullscreen).call(e, { navigationUI: 'hide' }); if (r?.then) r.then(lock, () => {}); } catch { /* 不允许全屏时忽略 */ }
+  }
+
   // ---------- 对局 ----------
   bindMatch(match, layout) { const c = this._cam; if (c?.view?.enabled) c.clearViewOffset(); this.view0 = ''; this.hud.bind(match, layout); }
   setInputMode(mode) { this.mode = mode; this.root.dataset.input = mode; setKeys(this.root, mode); this.hud.stepSig = this.hud.hintSig = ''; }
@@ -83,19 +90,20 @@ export class UI {
 
   /** 大厅与领奖台：平移（必要时缩小）画面，让主体落在面板之外的空白处；只在尺寸或界面变化时计算 */
   _frame(view) {
-    const cam = view.camera, W = innerWidth, H = innerHeight; if (!cam || !W || !H) return; this._cam = cam;
+    const cam = view.camera, W = innerWidth, H = innerHeight; if (!cam || !W || !H) return; this._cam = cam; if (this.settle-- > 0) return;
     const res = this.screen === 'results', sig = `${this.screen}|${W}|${H}`; if (sig === this.view0 && cam.view?.enabled) return;
     const box = (q) => (res ? this.results.el : this.menu.el).querySelector(q)?.getBoundingClientRect();
     const card = box(res ? '.res-sheet' : '.menu-card'); if (!card || !card.width) return; this.view0 = sig;
+    (res ? this.results.el : this.menu.el).style.setProperty('--card', `${Math.round(card.height)}px`);
     const spot = res ? LAYOUT.podium : LAYOUT.lobby, side = W > H, low = box(res ? '.honours' : '.wardrobe'), high = box(res ? '.res-title' : '.menu-logo');
     // 空白区域
     let x0 = 0, x1 = W, y0 = 0, y1 = H;
-    if (side) { if (card.left < W * 0.3) x0 = card.right; else x1 = card.left; if (low?.height) y1 = low.top; if (res) y0 = high.bottom; } else { y1 = card.top; y0 = high.bottom; if (low?.height) { if (low.top > card.top - low.height * 2) y1 = low.top; else y0 = low.bottom; } }
+    if (side) { if (card.left < W * 0.3) x0 = card.right; else x1 = card.left; if (low?.height) y1 = low.top; if (res) y0 = high.bottom; } else { y1 = card.top; y0 = high.bottom; if (low?.height) { if (low.top + low.bottom > y0 + y1) y1 = low.top; else y0 = low.bottom; } }
     if (cam.view?.enabled) cam.clearViewOffset();
     const P = cam.projectionMatrix.elements, V = cam.matrixWorldInverse.elements, gy = spot.y ?? 0;
-    const proj = (x, y, z) => { const a = V[0] * x + V[4] * y + V[8] * z + V[12], b = V[1] * x + V[5] * y + V[9] * z + V[13], c = V[2] * x + V[6] * y + V[10] * z + V[14]; return [((P[0] * a + P[8] * c) / -c * 0.5 + 0.5) * W, (0.5 - (P[5] * b + P[9] * c) / -c * 0.5) * H]; };
-    const foot = proj(spot.x, gy - 0.1, spot.z), head = proj(spot.x, gy + (res ? 2.6 : 1.95), spot.z), ppm = (foot[1] - head[1]) / (res ? 2.7 : 2.05);
-    const wide = (res ? (this.results.el.classList.contains('is-team') ? 7.6 : 4.8) : 1.6) * ppm, tall = foot[1] - head[1];
+    const proj = (x, y, z) => { const a = V[0] * x + V[4] * y + V[8] * z + V[12], b = V[1] * x + V[5] * y + V[9] * z + V[13], c = V[2] * x + V[6] * y + V[10] * z + V[14]; return [((P[0] * a + P[8] * c) / -c * 0.5 + 0.5) * W, (0.5 - (P[5] * b + P[9] * c) / -c * 0.5) * H, P[0] * W * 0.5 / -c]; };
+    const foot = proj(spot.x, gy - 0.1, spot.z), head = proj(spot.x, gy + (res ? 2.6 : 1.95), spot.z), ppm = foot[2];
+    const wide = (res ? (this.results.el.classList.contains('is-team') ? 7.4 : 4.6) : 1.6) * ppm, tall = foot[1] - head[1];
     const k = Math.min(1.9, Math.max(1, wide / (x1 - x0 - 16), tall / (y1 - y0 - 12)));
     const tx = (x0 + x1) / 2 + (res || !side ? 0 : (x1 - x0) * 0.07), ty = Math.min((foot[1] - H / 2) / k + H / 2, y1 - 8);
     cam.setViewOffset(W, H, foot[0] - tx * k, foot[1] - ty * k, W * k, H * k);

@@ -183,7 +183,11 @@ export class World {
     if (ny <= floor + snap && b.vy <= 0) {
       if (!b.grounded) b.landed = -b.vy;
       ny = floor; b.vy = 0; b.grounded = true;
-    } else b.grounded = false;
+    } else {
+      b.grounded = false;
+      // 上升途中冲上坡面：夹在地面以上，避免钻进地里
+      const g = this.heightAt(b.x, b.z); if (ny < g) { ny = g; if (b.vy < 0) b.vy = 0; }
+    }
     b.y = ny;
   }
 

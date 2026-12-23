@@ -63,8 +63,8 @@ class Brain {
     this.dead = false; this.target = -1; this.goal = { type: 'roam', x: p.x, y: p.y, z: p.z, done: true, until: 0 }; this.path = null; this.pi = 0; this.wantPath = false; this.lookT = 0;
     this.yaw = p.yaw; this.pitch = 0; this.dy = 0; this.dp = 0; this.wy = this.yaw; this.wp = 0;       // 当前视角 = 期望视角 + 尚未转完的角度
     this.ex = 0; this.ey = 0; this.tx = 0; this.ty = 0; this.errT = 0; this.lead = 1; this.head = false;
-    this.thinkT = this.rng() * 0.4; this.fireT = t + 0.3; this.burst = 0; this.lineT = 0; this.line = false; this.feet = false; this.area = null; this.areaT = 0; this.areaSeen = 0; this.wantCharge = 0.6;
-    this.side = this.rng() < 0.5 ? 1 : -1; this.sideT = 0; this.probeT = 0; this.canSide = this.canFwd = true; this.hurtSeen = p.hurtAt; this.underT = -99; this.jumpT = t + 1 + this.rng() * 3;
+    this.thinkT = this.rng() * 0.4; this.fireT = t + 0.3; this.burst = 0; this.lineT = 0; this.line = false; this.lineOk = t; this.flankT = 0; this.flank = false; this.feet = false; this.area = null; this.areaT = 0; this.areaSeen = 0; this.wantCharge = 0.6;
+    this.side = this.rng() < 0.5 ? 1 : -1; this.sideT = 0; this.probeT = 0; this.canSide = this.canFwd = true; this.boxed = 0; this.hurtSeen = p.hurtAt; this.underT = -99; this.jumpT = t + 1 + this.rng() * 3;
     this.stuckT = 0; this.sx = p.x; this.sz = p.z; this.stuck = 0; this.dodgeT = 0; this.dodge = 0; this.scan = this.yaw; this.scanT = 0; this.coverT = 0; this.cover = null; this.useHand = this.rng() < this.per.hand; this.slotT = 0;
     this.bad = []; this.help = null; this.wait = t + this.rng() * 0.5; this.claim = null; this.press = false;
   }
@@ -178,7 +178,7 @@ class Brain {
       const v = (q.kind === 'gift' ? 58 : 46 + Math.min(16, q.amount * 0.25) * (need ? 1 : 0.4)) - e * 1.15 - (vis ? 24 : 0); if (v > iv) { iv = v; it = q; }
     }
     if (it) offer('take', iv, it);
-    if (m.mode === 'team' && !vis && this.help && t - this.help.t < 4) offer('help', 36 + 16 * aggr - Math.hypot(this.help.x - p.x, this.help.z - p.z) * 0.5);
+    if (m.mode === 'team' && !vis && this.help && t - this.help.t < 4 && Math.hypot(this.help.x - p.x, this.help.z - p.z) > 9) offer('help', 36 + 16 * aggr - Math.hypot(this.help.x - p.x, this.help.z - p.z) * 0.5);
     offer('roam', 22 + 14 * aggr);
     if (best.type === G.type && !G.done && t < G.until && !(best.type === 'hunt' && Math.hypot(G.x - s.x, G.z - s.z) > 5) && !(best.type === 'take' && G.id !== best.extra.id)) return;
     this.begin(best, t, s);
@@ -187,7 +187,7 @@ class Brain {
   begin(choice, t, s) {
     const p = this.p, m = this.m, type = choice.type; this.release(); this.cover = null;
     let g = null;
-    if (type === 'fight') g = { x: p.x, y: p.y, z: p.z, until: t + 4 };
+    if (type === 'fight') { g = { x: p.x, y: p.y, z: p.z, until: t + 4 }; if (this.goal.type !== 'fight') { this.lineOk = t; this.flank = false; } }
     else if (type === 'hunt') g = { x: s.x, y: s.y, z: s.z, until: t + 5, reach: 2.2 };
     else if (type === 'gather') g = this.gatherSpot(t);
     else if (type === 'upgrade') g = { x: p.x, y: p.y, z: p.z, until: t + 2.5 };
@@ -219,10 +219,10 @@ class Brain {
     // 就近找一块看不见敌人的雪地
     for (let i = 0; i < 9; i++) {
       const a = this.rng() * 6.283, r = i ? 2 + this.rng() * 13 : 0, n = nav.nearest(p.x + Math.cos(a) * r, p.y, p.z + Math.sin(a) * r, 2.5, m.props);
-      if (n < 0 || !nav.snow[n]) continue;
+      if (n < 0 || !nav.snow[n] || this.isBad(nav.x[n], nav.z[n])) continue;
       const x = nav.x[n], y = nav.y[n], z = nav.z[n], e = Math.hypot(x - p.x, z - p.z);
       let c = e / 5 + need / SNOW.ground + 0.5; if (th.length && !this.hidden(x, y, z, th)) c += 5 + this.per.caution * 3;
-      if (c < bs) { bs = c; best = { x, y, z, reach: 0.8, until: t + 20 }; }
+      if (c < bs) { bs = c; best = { x, y, z, reach: 0.35, until: t + 20 }; }
     }
     if (best && best.k) this.take(best.k);
     return best;
@@ -321,11 +321,16 @@ class Brain {
         if (!G.arrived) { G.arrived = true; G.at = t; }
         if (G.type === 'gather') {
           const goalSnow = p.tier < 3 ? WEAPONS[p.tier + 1].cost + (this.per.want[p.tier] > 0.9 ? 6 : 0) : SNOW.max * 0.75, src = m.collectSource(p);
-          if (!src || p.snow >= Math.min(goalSnow, SNOW.max)) { G.done = true; this.thinkT = 0; } else if (G.pile !== undefined && !src.pile && need(p) > 45 && t - G.at > 1) { G.done = true; this.thinkT = 0; } else collect = true;
+          if (!src || p.snow >= Math.min(goalSnow, SNOW.max)) { G.done = true; this.thinkT = 0; if (!src) { this.bad.push({ x: G.x, z: G.z, t: t + 8 }); if (this.bad.length > 6) this.bad.shift(); } } else if (G.pile !== undefined && !src.pile && need(p) > 45 && t - G.at > 1) { G.done = true; this.thinkT = 0; } else collect = true;
         } else if (G.type === 'heal') {
           if (p.hp > 92 || (!G.fire && !G.hide) || t - G.at > 9 || (vis && under)) { G.done = true; this.thinkT = Math.min(this.thinkT, 0.1); }
           else if (p.snow < SNOW.max * 0.6 && m.collectSource(p) && !vis) collect = true; // 回暖时顺手攒雪
-        } else { G.done = true; this.thinkT = Math.min(this.thinkT, 0.05); }
+        } else {
+          if (G.type === 'hunt' && s && !s.vis) { s.t = -99; this.target = -1; this.scanT = 0; } // 扑空：不再惦记这个位置
+          if (G.type === 'help') this.help = null;
+          if (G.type === 'take') { this.bad.push({ x: G.x, z: G.z, t: t + 8 }); if (this.bad.length > 6) this.bad.shift(); } // 到了却没捡到（例如雪包落在够不着的地方）
+          G.done = true; this.thinkT = Math.min(this.thinkT, 0.05);
+        }
       } else if (G.type === 'take') { let on = false; for (const q of m.pickups) if (q.id === G.id && q.active) on = true; if (!on) { G.done = true; this.thinkT = Math.min(this.thinkT, 0.05); } }
       if (G.type === 'heal' && G.id !== undefined && p.hp > 94) G.done = true;
       // 赶路时被打：轻微左右晃
@@ -373,6 +378,11 @@ class Brain {
       if (t > (this.repath || 0)) { this.repath = t + 1.1 + this.rng() * 0.5; this.go(s.x, s.y, s.z); }
       this.follow(t, near); if (this.mvx || this.mvz) return;
     }
+    // 看得见却打不着（隔着矮墙、栅栏对瞪）：换到能出手的位置，找不到就绕过去
+    if (t - this.lineOk > 0.7 && p.reloading <= 0) {
+      if (!this.flank || t > this.flankT) { this.flank = true; this.flankT = t + 2.5; const q = this.vantage(s) || s; this.go(q.x, q.y, q.z); }
+      const at = this.follow(t, 0.5); if (at) this.flankT = 0; if (this.mvx || this.mvz || this.wantPath) return;
+    } else this.flank = false;
     const dx = (s.x - p.x) / (d || 1), dz = (s.z - p.z) / (d || 1); let rad = d > far ? 0.8 : d < near ? -0.75 : this.per.aggr > 0.8 ? 0.25 : 0;
     if (w.id === 'rocket' && d < 7) rad = -1;
     this.strafe(t, s);
@@ -380,12 +390,23 @@ class Brain {
     if (t > this.probeT) { // 前方有墙或台阶边缘就换方向
       this.probeT = t + 0.14; const l = Math.hypot(mx, mz) || 1, q = 1.15, ux = mx / l, uz = mz / l;
       this.canSide = l < 0.2 || this.step(ux * q, uz * q);
-      if (!this.canSide) { this.side = -this.side; this.sideT = t + 0.6 + this.rng() * 0.6; this.canFwd = this.step(dx * Math.sign(rad || 1) * q, dz * Math.sign(rad || 1) * q); }
+      if (!this.canSide) { this.side = -this.side; this.sideT = t + 0.6 + this.rng() * 0.6; this.canFwd = this.step(dx * Math.sign(rad || 1) * q, dz * Math.sign(rad || 1) * q); if (!this.canFwd && ++this.boxed > 5) { this.boxed = 0; this.lineOk = -99; } } else this.boxed = 0; // 被围住：按路径走出去
     }
     if (!this.canSide) { mx = this.canFwd ? dx * rad : 0; mz = this.canFwd ? dz * rad : 0; }
     this.mvx = mx; this.mvz = mz;
     if (t > this.jumpT) { this.jumpT = t + 2 + this.rng() * 6; if (this.rng() < sk.dodge && d < 24) this.press = true; }
     if (sk.dodge > 0.2 && t > (this.dodgeSee || 0)) { this.dodgeSee = t + 0.12; this.incoming(t); }
+  }
+
+  /** 附近能直接打到目标的位置 */
+  vantage(s) {
+    const p = this.p, nav = this.nav, a0 = this.rng() * 6.283; let best = null, bs = 1e9;
+    for (let i = 0; i < 12; i++) {
+      const a = a0 + i * 2.4, r = 1.6 + i * 0.6, n = nav.nearest(p.x + Math.cos(a) * r, p.y, p.z + Math.sin(a) * r, 1.4, this.m.props); if (n < 0) continue;
+      const x = nav.x[n], y = nav.y[n], z = nav.z[n], c = Math.hypot(x - p.x, z - p.z) + (Math.hypot(x - s.x, z - s.z) < 3 ? 5 : 0);
+      if (c > 1 && c < bs && this.w.clear(x, y + 1.16, z, s.x, s.y + 1.1, s.z)) { bs = c; best = { x, y, z }; }
+    }
+    return best;
   }
 
   step(dx, dz) { const p = this.p, x = p.x + dx, z = p.z + dz, y = this.w.floorAt(x, z, PLAYER.radius * 0.7, p.y + PLAYER.step); return y > p.y - 0.7 && this.nav.walkable(p.x, p.y, p.z, x, y, z); }
@@ -472,6 +493,7 @@ class Brain {
     if (t > this.lineT) {
       this.lineT = t + 0.11; const M = this.m.muzzle(this.p, this.muz), W = this.w;
       if (this.p.slot === 3) { this.feet = o.y < this.p.y + 1.4 && W.clear(M.x, M.y, M.z, o.x, o.y + 0.2, o.z); this.line = this.feet || W.clear(M.x, M.y, M.z, o.x, o.y + 0.9, o.z); } else this.line = W.clear(M.x, M.y, M.z, o.x, o.y + 1.25, o.z);
+      if (this.line) this.lineOk = t;
     }
     return this.line;
   }

@@ -9,22 +9,22 @@ function face(S, i, w, d, fn, z = 0) { at(S, [0, w / 2, 0, -w / 2][i], 0, [d / 2
 
 // 每栋房子的配色：灰泥、木梁、首层材质与颜色、门窗漆色、百叶、瓦、雨棚、橱窗
 const P = [
-  { pl: '#efd29a', tb: '#4b2d1b', gm: 'brick', gc: '#c9bfb6', tr: '#efe3cc', ac: '#7d2424', rf: '#6a5450', aw: ['#9c2320', '#f2e6d0'], shop: 'candles' },
-  { pl: '#f3e0bd', tb: '#5b3720', gm: 'paint', gc: '#a35a28', tr: '#f3e8d2', ac: '#8a451c', rf: '#7a4a3a', aw: ['#c46a22', '#f6ead2'], shop: 'bread' },
-  { pl: '#e2cda6', tb: '#3b2618', gm: 'paint', gc: '#2f5442', tr: '#ecdfc4', ac: '#274b3a', rf: '#4e5a5e', aw: ['#2d5c46', '#f0e6cf'], shop: 'cups' },
-  { pl: '#efc3a6', tb: '#4d2c1c', gm: 'paint', gc: '#93302c', tr: '#f3e6d4', ac: '#8f2a28', rf: '#5c4a4c', aw: ['#b02a28', '#f4ead8'], shop: 'hats' },
-  { pl: '#f1dca6', tb: '#40291a', gm: 'paint', gc: '#1f6150', tr: '#f2e7cf', ac: '#b03126', rf: '#7c4438', aw: ['#1f6a56', '#f4e6c4'], shop: 'toys' },
-  { pl: '#bcd0d6', tb: '#352a26', gm: 'paint', gc: '#2a4c78', tr: '#eee6d6', ac: '#274670', rf: '#4a5766', aw: ['#2c5288', '#eee8dc'], shop: 'books' },
-  { pl: '#f5cdc3', tb: '#5c332a', gm: 'paint', gc: '#c04350', tr: '#fbeee6', ac: '#b8323e', rf: '#7a4b46', aw: ['#d0333c', '#fdf3ec'], shop: 'candy' },
-  { pl: '#ead9b4', tb: '#3a2c22', gm: 'paint', gc: '#235c80', tr: '#efe6d2', ac: '#1f5474', rf: '#50585e', aw: ['#23638a', '#efe6d2'], shop: 'books' },
-  { pl: '#dccba6', tb: '#3f2c1e', gm: 'ashlar', gc: '#a7a39a', tr: '#e9dfca', ac: '#2f5038', rf: '#55504c', aw: ['#2f5a3e', '#e9dfc4'], shop: 'clocks' },
-  { pl: '#c9d6b6', tb: '#473120', gm: 'brick', gc: '#c2b4a8', tr: '#efe8d4', ac: '#a8842c', rf: '#70504a', aw: ['#b8862a', '#f2e8cc'], shop: 'clocks' },
+  { pl: '#efd29a', tb: '#5e3a23', gm: 'brick', gc: '#c9bfb6', tr: '#efe3cc', ac: '#7d2424', rf: '#6a5450', aw: ['#9c2320', '#f2e6d0'], shop: 'candles' },
+  { pl: '#f3e0bd', tb: '#6a4226', gm: 'paint', gc: '#a35a28', tr: '#f3e8d2', ac: '#8a451c', rf: '#7a4a3a', aw: ['#c46a22', '#f6ead2'], shop: 'bread' },
+  { pl: '#e2cda6', tb: '#533520', gm: 'paint', gc: '#2f5442', tr: '#ecdfc4', ac: '#274b3a', rf: '#4e5a5e', aw: ['#2d5c46', '#f0e6cf'], shop: 'cups' },
+  { pl: '#efc3a6', tb: '#603a23', gm: 'paint', gc: '#93302c', tr: '#f3e6d4', ac: '#8f2a28', rf: '#5c4a4c', aw: ['#b02a28', '#f4ead8'], shop: 'hats' },
+  { pl: '#f1dca6', tb: '#563722', gm: 'paint', gc: '#1f6150', tr: '#f2e7cf', ac: '#b03126', rf: '#7c4438', aw: ['#1f6a56', '#f4e6c4'], shop: 'toys' },
+  { pl: '#bcd0d6', tb: '#4e382b', gm: 'paint', gc: '#2a4c78', tr: '#eee6d6', ac: '#274670', rf: '#4a5766', aw: ['#2c5288', '#eee8dc'], shop: 'books' },
+  { pl: '#f5cdc3', tb: '#6b3f2e', gm: 'paint', gc: '#c04350', tr: '#fbeee6', ac: '#b8323e', rf: '#7a4b46', aw: ['#d0333c', '#fdf3ec'], shop: 'candy' },
+  { pl: '#ead9b4', tb: '#523a28', gm: 'paint', gc: '#235c80', tr: '#efe6d2', ac: '#1f5474', rf: '#50585e', aw: ['#23638a', '#efe6d2'], shop: 'books' },
+  { pl: '#dccba6', tb: '#563a25', gm: 'ashlar', gc: '#a7a39a', tr: '#e9dfca', ac: '#2f5038', rf: '#55504c', aw: ['#2f5a3e', '#e9dfc4'], shop: 'clocks' },
+  { pl: '#c9d6b6', tb: '#5c3d26', gm: 'brick', gc: '#c2b4a8', tr: '#efe8d4', ac: '#a8842c', rf: '#70504a', aw: ['#b8862a', '#f2e8cc'], shop: 'clocks' },
   { pl: '#a83c2c', tb: '#f1e8d8', gm: 'siding', gc: '#a8382a', tr: '#f4ecdc', ac: '#f0e6d2', rf: '#4c5258', shop: 'cups', wood: 1 },
   { pl: '#2f6468', tb: '#f0e8d8', gm: 'siding', gc: '#326a6e', tr: '#f2eadb', ac: '#c8452e', rf: '#5c4a44', shop: 'cups', wood: 1 },
-  { pl: '#ccd8d8', tb: '#33302e', gm: 'ashlar', gc: '#9ea6ac', tr: '#eceadf', ac: '#2c4a74', rf: '#4a5058', aw: ['#31568a', '#eceadf'], shop: 'hats' },
-  { pl: '#d99654', tb: '#6b3a1e', gm: 'brick', gc: '#d0b8a0', tr: '#fff6e6', ac: '#8f3a22', rf: '#8a5038', aw: ['#b8492a', '#fff2dc'], shop: 'bread' },
-  { pl: '#efe0cc', tb: '#4e2f26', gm: 'paint', gc: '#6a3350', tr: '#f2e6d8', ac: '#6a2c4a', rf: '#5e4a50', aw: ['#7d3454', '#f3e6d8'], shop: 'hats' },
-  { pl: '#d9d0a0', tb: '#35301e', gm: 'paint', gc: '#35593c', tr: '#ece4c8', ac: '#3a5c34', rf: '#56604e', aw: ['#3d6b45', '#ece4c8'], shop: 'cups' },
+  { pl: '#ccd8d8', tb: '#4d3c31', gm: 'ashlar', gc: '#9ea6ac', tr: '#eceadf', ac: '#2c4a74', rf: '#4a5058', aw: ['#31568a', '#eceadf'], shop: 'hats' },
+  { pl: '#d99654', tb: '#764425', gm: 'brick', gc: '#d0b8a0', tr: '#fff6e6', ac: '#8f3a22', rf: '#8a5038', aw: ['#b8492a', '#fff2dc'], shop: 'bread' },
+  { pl: '#efe0cc', tb: '#613c2b', gm: 'paint', gc: '#6a3350', tr: '#f2e6d8', ac: '#6a2c4a', rf: '#5e4a50', aw: ['#7d3454', '#f3e6d8'], shop: 'hats' },
+  { pl: '#d9d0a0', tb: '#4e3c25', gm: 'paint', gc: '#35593c', tr: '#ece4c8', ac: '#3a5c34', rf: '#56604e', aw: ['#3d6b45', '#ece4c8'], shop: 'cups' },
 ];
 
 export function house(S, p) {
@@ -55,7 +55,7 @@ export function house(S, p) {
     const gable = (p.g === 'f') === (i % 2 === 0), n = max(1, round(L / 2.35)), ww = 0.95, y0 = f1 + 0.95, hh = 1.22, X = (q) => ((q + 0.5) / n - 0.5) * (L - 0.5), z = 0.018;
     m.detail(1); T(); const post = (x, a, b, wd = 0.16) => strut(m, x, a, x, b, wd, z);
     post(-L / 2 + 0.09, f1 + 0.18, e, 0.18); post(L / 2 - 0.09, f1 + 0.18, e, 0.18); strut(m, -L / 2, e - 0.1, L / 2, e - 0.1, 0.18, z); strut(m, -L / 2 + 0.18, y0 - 0.2, L / 2 - 0.18, y0 - 0.2, 0.13, z);
-    for (let q = 0; q < n; q++) { const x = X(q), a = ww / 2 + 0.17; post(x - a, f1 + 0.18, e - 0.18, 0.13); post(x + a, f1 + 0.18, e - 0.18, 0.13); if (!(i === 0 && p.sign && abs(x - (p.door ?? 0)) < 1.5)) { m.detail(2); strut(m, x - a + 0.05, f1 + 0.22, x + a - 0.05, y0 - 0.26, 0.09, z); strut(m, x + a - 0.05, f1 + 0.22, x - a + 0.05, y0 - 0.26, 0.09, z); m.detail(1); } }
+    for (let q = 0; q < n; q++) { const x = X(q), a = ww / 2 + 0.17; post(x - a, f1 + 0.18, e - 0.18, 0.13); post(x + a, f1 + 0.18, e - 0.18, 0.13); if (!(i === 0 && p.sign && abs(x - (p.door ?? 0)) < 1.5)) { strut(m, x - a + 0.05, f1 + 0.22, x + a - 0.05, y0 - 0.26, 0.09, z); strut(m, x + a - 0.05, f1 + 0.22, x - a + 0.05, y0 - 0.26, 0.09, z); } }
     const gap = X(0) - (ww / 2 + 0.25) + L / 2 - 0.18; if (gap > 0.4) for (const k of [-1, 1]) { const a = k * (L / 2 - 0.2), b = k * (L / 2 - 0.14 - gap); strut(m, a, f1 + 0.25, b, e - 0.2, 0.12, z); }
     if (n > 1) for (let q = 0; q < n - 1; q++) { const a = X(q) + ww / 2 + 0.25, b = X(q + 1) - ww / 2 - 0.25; if (b - a > 0.45) strut(m, q % 2 ? a : b, f1 + 0.2, q % 2 ? b : a, e - 0.2, 0.11, z); }
     for (let q = 0; q < n; q++) win(S, X(q), y0, ww, hh, { trim: C.tr, cell: p.c * 5 + i * 3 + q * 2 + 1, box: i === 0 && q % 2 === (p.c & 1), e: G() < 0.16 ? 0.25 : 1.75 });
@@ -105,7 +105,7 @@ function dormer(S, x, half, e, r, k, C, c) {
   const m = S.m, zf = half * 0.74, y = e + r * (1 - zf / half) - 0.1, dl = half * 0.98; at(S, x, y, k * zf, k > 0 ? 0 : PI);
   m.detail(0).mat('plaster', C.pl); m.box(0, 0, -dl / 2, 1.3, 1.3, dl, 0.015); m._need(3, 1); m.t(m.v(-0.65, 1.3, 0, 0, 0, 1, 0, 0), m.v(0.65, 1.3, 0, 0, 0, 1, 0.5, 0), m.v(0, 1.95, 0, 0, 0, 1, 0.25, 0.25));
   m.detail(1).mat('timber', C.tb); for (const q of [-1, 1]) { strut(m, q * 0.58, 0, q * 0.58, 1.3, 0.14, 0.02); strut(m, q * 0.65, 1.3, 0, 1.94, 0.12, 0.02); } strut(m, -0.65, 1.3, 0.65, 1.3, 0.12, 0.02); win(S, 0, 0.32, 0.72, 0.84, { trim: C.tr, cell: c + 2, mull: [1, 1] });
-  at(S, 0, 0, -dl / 2, PI / 2); gableRoof(S, dl, 0.65, 1.3, 0.65, { over: 0.2, end: 0.2, t: 0.2, bare: true, ice: false, color: C.rf, trim: C.tb, melt: 0.2 }); up(S); up(S);
+  at(S, 0, 0, -dl / 2, PI / 2); gableRoof(S, dl, 0.65, 1.3, 0.65, { over: 0.2, end: 0.2, t: 0.2, lite: true, step: 1.2, bare: true, ice: false, color: C.rf, trim: C.tb, melt: 0.2 }); up(S); up(S);
 }
 
 // ---------- 原木小屋 ----------

@@ -104,14 +104,14 @@ export function buildHelp(ui) {
     h('ul', { class: 'keys' }, row('move', '走动'), row('look', '转视角'), row('fire', '开火；徒手时按住蓄力'), row('aim', '瞄准'), row('collect', '收集雪'), row('upgrade', '升级武器'), row('reload', '装填'), row('jump', '跳'), row('slot', '换武器'), row('scores', '看比分')),
     h('ul', { class: 'facts' },
       h('li', null, ico('ball'), '雪也是弹药：手枪、步枪一发 1 份，火箭筒一发 ' + WEAPONS[3].snowPerRound + ' 份。徒手捏雪球不花雪。'),
-      h('li', null, ico('cocoa'), `热可可回 ${PICKUPS.cocoa.heal} 点体温，篝火旁会慢慢回暖。`),
-      h('li', null, ico('gift'), '礼物里可能是雪、加速或护盾。'),
-      h('li', null, ico('snowman'), '倒下后掉一级武器，几秒后重新上场。')));
+      h('li', null, ico('gift'), '道具走过去自动拾取，不用按键。礼物里可能是雪、加速或护盾。'),
+      h('li', null, ico('cocoa'), `热可可回 ${PICKUPS.cocoa.heal} 点体温，体温满了就变成护盾。篝火旁会慢慢回暖。`),
+      h('li', null, ico('snowman'), '倒下后掉一级武器，留下一个雪包，几秒后重新上场。')));
 }
 
 // ---------- 设置 ----------
 export function buildSettings(ui) {
-  const S = ui.settings;
+  const S = ui.settings, ver = document.documentElement.dataset.v;
   const row = (label, ctl, hint, cls = '') => h('div', { class: `set ${cls}` }, h('span', { class: 'set-l' }, label, hint && h('small', null, hint)), ctl);
   const range = (k, label, min, max, step, fmt, live) => {
     const out = h('output', null, fmt(S[k])), fill = () => inp.style.setProperty('--v', (S[k] - min) / (max - min));
@@ -126,7 +126,7 @@ export function buildSettings(ui) {
     row('音乐', range('music', '音乐音量', 0, 1, 0.05, pct, true)), row('音效', range('sfx', '音效音量', 0, 1, 0.05, pct, true)),
     row('鼠标与手柄灵敏度', range('sens', '鼠标与手柄灵敏度', 0.3, 3, 0.1, x)), row('触屏灵敏度', range('touchSens', '触屏灵敏度', 0.3, 3, 0.1, x)),
     row('震屏', range('shake', '震屏强度', 0, 1, 0.1, pct)),
-    row('辅助瞄准', toggle('aimAssist', '辅助瞄准'), '触屏和手柄有效'), row('上下视角反转', toggle('invertY', '上下视角反转')), row('左手开火键', toggle('leftFire', '左手开火键'), '触屏有效'));
+    row('辅助瞄准', toggle('aimAssist', '辅助瞄准'), '触屏和手柄有效'), row('上下视角反转', toggle('invertY', '上下视角反转')), row('左手开火键', toggle('leftFire', '左手开火键'), '触屏有效'), ver && h('p', { class: 'ver' }, `版本 ${ver}`));
 }
 
 // ---------- 暂停 ----------

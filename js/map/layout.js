@@ -80,6 +80,8 @@ function roof(g, cx, cz, W, D, e, r, dir, n = 5, over = ROOF.over) {
 }
 function spire(g, cx, cz, w, y0, h, n = 6) { for (let i = 0; i < n; i++) { const k = 1 - (i + 0.5) / n; g.box(cx, cz, w * k, w * k, y0 + h * i / n, y0 + h * (i + 1) / n, 'snow'); } }
 
+/** 只挡镜头：不挡人也不挡雪球，免得第三人称镜头钻进货堆里 */
+const CAM = { noShot: true, noWalk: true };
 const KIND = {
   // ---- 广场 ----
   tree(g) {
@@ -165,7 +167,7 @@ const KIND = {
   },
   loco(g) { g.box(0, 1.55, 2.1, 2.1, 0.0, 3.35, 'metal'); g.box(0, -1.05, 1.7, 3.1, 0.0, 2.3, 'metal'); g.cyl(0, -1.9, 0.27, 2.3, 3.3, 'metal'); g.box(0, -2.85, 2.0, 0.5, 0, 0.75, 'metal'); g.lamp(0, 1.9, -3.1, PALE, 1.6, 8); g.lamp(1.4, 2.3, 1.6, AMBER, 0.6, 5); g.lamp(-1.4, 2.3, 1.6, AMBER, 0.6, 5); },
   coach(g) { g.box(0, 0, 2.2, 5.6, 0.0, 3.0); g.box(0, 0, 1.6, 5.7, 3.0, 3.35, 'snow'); for (const s of [-1, 1]) for (const t of [-1.6, 1.6]) g.lamp(s * 1.6, 1.9, t, AMBER, 0.75, 5); },
-  flatcar(g) { g.box(0, 0, 2.1, 5.0, 0.0, 1.3); },
+  flatcar(g) { g.box(0, 0, 2.1, 5.0, 0.0, 1.3); g.box(0, 0, 2.1, 5.0, 1.3, 1.6, 'cloth', CAM); },
   haywagon(g) { g.box(0, 0, 2.2, 5.4, 0.0, 3.0, 'cloth'); g.box(0, 0, 1.5, 5.4, 3.0, 3.3, 'snow'); g.lamp(0, 2.2, 2.95, WARM, 0.8, 5); },
   haystack(g) { g.cyl(0, 0, 1.55, -0.5, 1.5, 'cloth'); g.cyl(0, 0, 1.2, 1.5, 2.2, 'snow'); g.cyl(0, 0, 0.6, 2.2, 2.75, 'snow'); },
   sleigh(g) { g.box(0, -0.35, 1.7, 3.0, 0.0, 1.35); g.box(0, -1.2, 1.5, 1.3, 1.35, 2.25, 'cloth'); g.lamp(0, 1.6, 1.5, WARM, 0.8, 5); },
@@ -225,7 +227,7 @@ const KIND = {
   car(g) { g.box(0, 0, 1.75, 3.9, 0, 0.98, 'metal'); g.box(0, -0.15, 1.5, 2.1, 0.98, 1.55, 'snow'); },
   carriage(g) { g.box(0, -0.1, 1.6, 2.6, 0, 1.15); g.box(0, -0.55, 1.6, 1.6, 1.15, 2.35, 'cloth'); g.lamp(0.9, 1.6, 0.7, WARM, 0.7, 5); g.lamp(-0.9, 1.6, 0.7, WARM, 0.7, 5); },
   /** 热可可推车 */
-  cart(g) { g.box(0, 0, 2.2, 1.1, 0, 1.08); g.box(0, -0.05, 2.5, 1.5, 2.45, 2.75, 'cloth'); for (const s of [-1, 1]) g.box(s * 1.05, 0, 0.08, 0.08, 1.08, 2.45, 'wood', { noCam: true }); g.lamp(0, 2.1, 0.5, WARM, 1.4, 6.5); },
+  cart(g) { g.box(0, 0, 2.2, 1.1, 0, 1.08); g.box(0, 0, 2.2, 1.1, 1.08, 2.45, 'wood', CAM); g.box(0, -0.05, 2.5, 1.5, 2.45, 2.75, 'cloth'); for (const s of [-1, 1]) g.box(s * 1.05, 0, 0.08, 0.08, 1.08, 2.45, 'wood', { noCam: true }); g.lamp(0, 2.1, 0.5, WARM, 1.4, 6.5); },
   barrel(g) { g.cyl(0, 0, 0.36, -0.3, 0.98); },
   crate(g, p) { g.box(0, 0, p.w, p.d ?? p.w, -0.3, p.h ?? p.w); },
   woodstack(g, p) { g.box(0, 0, p.w, 0.75, -0.5, p.h ?? 1.15); },

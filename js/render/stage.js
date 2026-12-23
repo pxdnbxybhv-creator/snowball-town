@@ -12,8 +12,8 @@ import { Post } from './post.js';
 
 /** 各档画质。px：画面像素预算；min：动态分辨率下限 */
 const TIER = {
-  high: { dpr: 2, px: 3.9e6, samples: 4, levels: 6, shadow: 2048, range: 27, flakes: 5200, min: 0.62, sharp: 0.32 },
-  medium: { dpr: 1.6, px: 2.2e6, samples: 4, levels: 5, shadow: 1536, range: 23, flakes: 2600, min: 0.58, sharp: 0.38 },
+  high: { dpr: 2, px: 3.3e6, samples: 4, levels: 6, shadow: 2048, range: 27, flakes: 5200, min: 0.62, sharp: 0.32 },
+  medium: { dpr: 1.6, px: 1.9e6, samples: 4, levels: 5, shadow: 1536, range: 23, flakes: 2600, min: 0.58, sharp: 0.38 },
   low: { dpr: 1.25, px: 1.15e6, samples: 0, levels: 4, shadow: 1024, range: 17, flakes: 1100, min: 0.6, sharp: 0 },
 };
 const ORDER = ['low', 'medium', 'high'];
@@ -30,7 +30,7 @@ export class Stage {
     this.auto = settings.quality === 'auto'; this.quality = this.auto ? this._guess() : settings.quality;
     this.time = 0; this.exposure = 1.12; this.scale = 1; this.hurt = 0; this.focus = 0; this._hurtT = 0; this._focusT = 0;
     this.flashes = Array.from({ length: MAX_FLASH }, () => ({ life: 0, max: 1, c: new THREE.Vector3(), p: new THREE.Vector4() }));
-    this.feet = new Map(); this.loaded = false; this._v = new THREE.Vector3(); this.hz = 60; this._perf = { last: 0, ema: 0, good: 0, bad: 0, hold: 0, cap: 1, n: 0, tick: 0, no120: 0, back: 20 };
+    this.feet = new Map(); this.loaded = false; this._v = new THREE.Vector3(); this.hz = 60; this._perf = { last: 0, ema: 0, dev: 0, good: 0, bad: 0, hold: 0, cap: 1, tick: 0, no120: 0, back: 15, skip: 0, fails: 0, from: '', lock30: false, screen: '' };
     canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.lost = true; });
     canvas.addEventListener('webglcontextrestored', () => { this.lost = false; this._restore(); });
   }
@@ -40,7 +40,7 @@ export class Stage {
     let gpu = ''; try { const gl = this.renderer.getContext(), x = gl.getExtension('WEBGL_debug_renderer_info'); gpu = String(gl.getParameter(x ? x.UNMASKED_RENDERER_WEBGL : gl.RENDERER)); } catch { /* 有的浏览器禁止读取 */ }
     if (/swiftshader|llvmpipe|software|basic render/i.test(gpu)) return /[?&]dbg/.test(location.search) ? 'high' : 'low';
     const coarse = matchMedia('(pointer: coarse)').matches, small = Math.min(screen.width, screen.height) < 600;
-    if (coarse && small) return /Apple/i.test(gpu) ? 'medium' : 'low';
+    if (coarse && small) return /Apple|Adreno \(TM\) [78]|Immortalis|Mali-G[79]1[05]|Mali-G72/i.test(gpu) ? 'medium' : 'low';
     if (/Mali-(4|T|G3|G5)|Adreno \(TM\) [3-5]|PowerVR|Intel.*(HD|UHD) Graphics [2-6]/i.test(gpu)) return 'low';
     if (/Intel|Mali|Adreno/i.test(gpu)) return 'medium';
     return 'high';
@@ -69,7 +69,10 @@ export class Stage {
     const c = sun.shadow.camera; c.near = 1; c.far = 130; this._shadowRange(T.range); scene.add(sun, sun.target);
 
     this.snow = new Snowfall(scene); this.snow.setCount(T.flakes); this.halos = new LampHalos(scene, layout);
-    this.post = new Post(r, noise); this.loaded = true; this.resize(); progress?.(1);
+    this.post = new Post(r, noise); this.loaded = true; this._applySize(); progress?.(1);
+    if (typeof ResizeObserver !== 'undefined') { this._ro = new ResizeObserver(() => this.resize()); this._ro.observe(this.canvas); }
+    window.visualViewport?.addEventListener('resize', () => this.resize());
+    document.addEventListener('visibilitychange', () => this._settle(2000)); addEventListener('pageshow', () => { this.resize(); this._settle(2000); });
   }
 
   _shadowRange(k) { const c = this.sun.shadow.camera; c.left = c.bottom = -k; c.right = c.top = k; c.updateProjectionMatrix(); this.range = k; }
@@ -79,28 +82,43 @@ export class Stage {
     const r = this.renderer; if (!this.post) return;
     r.setRenderTarget(this.post.scene);
     try { await r.compileAsync(this.scene, this.camera); } catch (e) { console.warn('预编译失败', e); }
-    r.setRenderTarget(null); this.render(0, null); this._perf.last = 0;
+    r.setRenderTarget(null); this.render(0, null); this._settle(2000);
   }
 
   setQuality(q) {
-    const auto = q === 'auto', next = auto ? this._guess() : q; this.auto = auto; this._perf.hold = 0; this._perf.cap = 1;
+    const auto = q === 'auto', next = auto ? this._guess() : q; this.auto = auto; this._relax(); this._perf.lock30 = false;
     if (next === this.quality) { this.scale = 1; return; }
     this._applyTier(next, true);
   }
   _applyTier(q, full) {
-    this.quality = q; this.scale = 1; const P = this._perf; P.cap = 1; P.good = P.bad = 0; P.ema = 0; if (!this.loaded) return;
+    this.quality = q; this.scale = 1; this._relax(); if (!this.loaded) return;
     const T = TIER[q]; if (full) setTownVariant({ low: q === 'low' }); else this._pendingVariant = true;      // 对局中不重编译，等回到大厅再换着色器变体
     const s = this.sun.shadow; if (s.mapSize.x !== T.shadow) { s.mapSize.set(T.shadow, T.shadow); s.map?.dispose(); s.map = null; } this._shadowRange(T.range);
-    this.snow.setCount(T.flakes); this.resize();
+    this.snow.setCount(T.flakes); this._force = true; this.resize();
   }
 
+  /**
+   * 尺寸变化时随便调几次都行。以画布的实际排版尺寸为准（Safari 地址栏伸缩、分屏、横竖屏都不会拉伸）；
+   * 相机比例立刻跟上，渲染目标等尺寸稳定后在下一次 render 里重建，拖动过程中不会反复分配显存或闪黑。
+   */
   resize() {
-    const w = Math.max(1, innerWidth), h = Math.max(1, innerHeight), T = TIER[this.quality], r = this.renderer;
-    let d = Math.min(devicePixelRatio || 1, T.dpr); d = Math.min(d, Math.sqrt(T.px / (w * h)));
-    r.setPixelRatio(d); r.setSize(w, h, false); this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
-    this.pw = Math.max(2, Math.floor(w * d)); this.ph = Math.max(2, Math.floor(h * d));
-    if (this.post) { this.post.configure(this.pw, this.ph, T.samples, T.levels); this.post.comp.uniforms.uSharp.value = T.sharp; }
-    this._perf.last = 0;
+    const c = this.canvas, w = Math.max(1, c.clientWidth || innerWidth), h = Math.max(1, c.clientHeight || innerHeight), first = !this._css;
+    const turned = !first && Math.abs(w / h - this._css[0] / this._css[1]) > 0.3; this._css = [w, h, devicePixelRatio || 1];
+    this.camera.aspect = w / h; this.camera.updateProjectionMatrix();
+    if (first || !this.post) this._applySize(); else this._sizeAt = performance.now() + (turned || this._force ? 0 : 140);
+    this._force = false;
+  }
+  _applySize() {
+    this._sizeAt = 0; const [w, h, dpr] = this._css, T = TIER[this.quality], r = this.renderer, d = Math.min(dpr, T.dpr, Math.sqrt(T.px / (w * h)));
+    const pw = Math.max(2, Math.floor(w * d)), ph = Math.max(2, Math.floor(h * d));
+    if (pw !== this.pw || ph !== this.ph || this.canvas.width !== pw) { r.setPixelRatio(1); r.setSize(pw, ph, false); this.pw = pw; this.ph = ph; }
+    if (this.post) { this.post.configure(pw, ph, Math.min(T.samples, this._maxSamples()), T.levels); this.post.comp.uniforms.uSharp.value = T.sharp; }
+    this._settle(900);
+  }
+  /** 半浮点 MSAA 支持的最大采样数因设备而异，直接问驱动 */
+  _maxSamples() {
+    if (this._ms === undefined) { this._ms = 4; try { const gl = this.renderer.getContext(), a = gl.getInternalformatParameter(gl.RENDERBUFFER, this.post.hdr ? gl.RGBA16F : gl.RGBA8, gl.SAMPLES); this._ms = a && a.length ? Math.max(...a) : 0; } catch { /* 保持默认 */ } }
+    return this._ms;
   }
 
   // ---------- 对外小接口 ----------
@@ -137,6 +155,8 @@ export class Stage {
     TOWN.uTownTime.value = t; TOWN.uTownFire.value = 0.92 + 0.10 * Math.sin(t * 9.1) * Math.sin(t * 5.3 + 1) + 0.07 * Math.sin(t * 17.7 + 2) + 0.04 * Math.sin(t * 31);
     // 点闪光
     let n = 0; for (const f of this.flashes) { if (f.life <= 0) continue; f.life -= dt; if (f.life <= 0) continue; const k = f.life / f.max; TOWN.uTownFlashP.value[n].copy(f.p); TOWN.uTownFlashC.value[n].copy(f.c).multiplyScalar(k * k); n++; }
+    // 大厅与领奖台：镜头左上方一盏柔和的补光，让角色正面清楚好看（对局中不占用）
+    if (n < MAX_FLASH && (view?.screen === 'lobby' || view?.screen === 'results')) { const e = cam.matrixWorld.elements; TOWN.uTownFlashP.value[n].set(cam.position.x - e[0] * 1.9 + e[4] * 1.3, cam.position.y - e[1] * 1.9 + e[5] * 1.3, cam.position.z - e[2] * 1.9 + e[6] * 1.3, 1 / 196); TOWN.uTownFlashC.value[n].set(15, 12, 9); n++; }
     TOWN.uTownFlashN.value = n;
     // 阴影与脚印窗口的焦点
     const f = cam.getWorldDirection(this._v), l = Math.hypot(f.x, f.z) || 1, me = view?.me, far = this.range * 0.52;
@@ -156,7 +176,9 @@ export class Stage {
   render(dt, view) {
     const r = this.renderer; r.info.reset(); if (this.lost) return;
     if (!this.post) { r.setRenderTarget(null); r.render(this.scene, this.camera); return; }
-    this._pace(view); this._n = (this._n || 0) + 1;
+    this._pace(view); this._n = (this._n || 0) + 1; const css = this._css;
+    if (this._n % 45 === 0 && (this.canvas.clientWidth !== css[0] || this.canvas.clientHeight !== css[1] || devicePixelRatio !== css[2])) this.resize();
+    if (this._sizeAt && performance.now() >= this._sizeAt) this._applySize();
     // 阴影隔帧更新（低档隔两帧）：人物影子慢一帧看不出来，省掉一大半阴影开销
     r.shadowMap.autoUpdate = false; if (this._n % (this.quality === 'low' ? 3 : 2) === 0 || this._n < 4 || dt === 0) r.shadowMap.needsUpdate = true;
     const S = this.post.scene, w = Math.max(2, Math.round((this.pw * this.scale) / 2) * 2), h = Math.max(2, Math.round((this.ph * this.scale) / 2) * 2), vw = Math.min(w, S.width), vh = Math.min(h, S.height);
@@ -167,22 +189,38 @@ export class Stage {
     this.post.render(vw / S.width, vh / S.height, this.time, this.camera.aspect); r.setRenderTarget(null);
   }
 
-  /** 根据真实帧间隔平滑调整分辨率；自动档在最低分辨率仍达不到时降一档 */
+  /** 切屏、换画面、改尺寸之后先稳定一会儿再评估帧率，长帧不算数 */
+  _settle(ms) { const P = this._perf; P.skip = performance.now() + ms; P.last = 0; P.ema = 0; P.tick = 0; P.bad = 0; }
+
+  /** 根据真实帧间隔平滑调整分辨率；自动档在最低分辨率仍达不到时才降一档 */
   _pace(view) {
-    const P = this._perf, now = performance.now(), ms = now - P.last, first = !P.last; P.last = now; if (first || ms > 120 || document.hidden) return;
-    P.n++; P.ema = P.ema ? P.ema + (ms - P.ema) * 0.06 : ms;
-    P.tick += ms; if (P.tick < 400 || P.n < 40) return; const el = P.tick / 1000; P.tick = 0; P.hold = Math.max(0, P.hold - el);
-    P.no120 = Math.max(0, P.no120 - el); const T = TIER[this.quality], pro = this.hz > 95 && P.no120 <= 0; this.pro = pro;
-    const budget = pro ? 9.6 : 17.6, min = pro ? Math.max(T.min, 0.8) : T.min;                     // 高刷屏优先冲 120，但不为此过分牺牲清晰度
-    if (P.ema > budget * 1.06) {
-      P.good = 0; P.bad += el; if (this.scale > min + 0.005) { const k = Math.min(0.97, Math.max(0.88, Math.sqrt(budget / P.ema))); P.cap = this.scale - 0.02; P.hold = 14; this.scale = Math.max(min, this.scale * k); P.ema = budget; } else if (P.bad > 4) {
-        if (pro) { P.back = Math.min(600, P.back * 2.5); P.no120 = P.back; P.bad = 0; P.ema = 0; P.cap = 1; P.hold = 0; } else if (this.auto && this.quality !== 'low' && P.ema > 20.5) { this._applyTier(ORDER[ORDER.indexOf(this.quality) - 1], false); P.n = 0; }
+    const P = this._perf, now = performance.now(); if (view?.screen !== P.screen) { P.screen = view?.screen; this._settle(1600); }
+    const ms = now - P.last, first = !P.last; P.last = now; if (first || document.hidden) return;
+    if (ms > 180) { this._settle(1500); return; }                                                    // 从后台回来、系统弹窗、加载卡顿
+    if (now < P.skip) return;
+    const v = Math.min(ms, 50); P.ema = P.ema ? P.ema + (v - P.ema) * 0.05 : v; P.dev += (Math.abs(v - P.ema) - P.dev) * 0.05;
+    P.tick += ms; if (P.tick < 500) return; const el = P.tick / 1000; P.tick = 0; P.hold = Math.max(0, P.hold - el); P.no120 = Math.max(0, P.no120 - el);
+    if (now < P.skip + 900) return;
+    // 目标：ProMotion 先争取 120（8.3 ms），争取不到就稳在 60；低电量模式被系统锁在 30 帧时，降画质没有意义
+    const T = TIER[this.quality], pro = this.hz > 95 && P.no120 <= 0, budget = P.lock30 || this.hz < 45 ? 35.5 : pro ? 9.8 : 17.8, min = pro ? Math.max(T.min, 0.8) : T.min;
+    if (P.ema > budget * 1.07) {
+      P.good = 0; P.bad += el;
+      if (this.scale > min + 0.005) {
+        if (P.bad < 0.9) return;                                                                     // 偶发的一两次慢帧不理会
+        const k = Math.min(0.96, Math.max(0.88, Math.sqrt(budget / P.ema))); P.cap = this.scale - 0.02; P.hold = Math.min(120, 12 * 1.7 ** P.fails++); this.scale = Math.max(min, this.scale * k); P.ema = budget; P.bad = 0.5;
+      } else if (P.bad > 4) {
+        if (pro) { P.back = Math.min(900, P.back * 3); P.no120 = P.back; this._relax(); } else {
+          // 稳定在 33.3 ms：可能是系统锁 30 帧，也可能是真慢。先降一档试试，仍一动不动就认定是系统锁帧，把画质还回去
+          const flat = Math.abs(P.ema - 33.4) < 1.6 && P.dev < 3, down = this.auto && !P.lock30 && this.quality !== 'low';
+          if (flat && (P.from || !down)) { const q = P.from; P.lock30 = true; P.from = ''; if (q) this._applyTier(q, false); else this._relax(); } else if (down && P.ema > 21) { const q = this.quality; this._applyTier(ORDER[ORDER.indexOf(q) - 1], false); P.from = flat ? q : ''; }
+        }
       }
     } else {
-      P.bad = Math.max(0, P.bad - el * 2); P.good += el; const top = P.hold > 0 ? Math.min(1, P.cap) : 1;
-      if (P.good > 2.4 && this.scale < top) { this.scale = Math.min(top, this.scale + 0.03); P.good = 1.2; }
+      P.bad = Math.max(0, P.bad - el * 2); P.good += el; const top = P.hold > 0 ? Math.min(1, P.cap) : 1; if (P.lock30 && P.ema < 24) P.lock30 = false; if (P.good > 6) P.from = '';
+      if (P.good > 2.5 && this.scale < top) { this.scale = Math.min(top, this.scale + 0.025); P.good = 1.2; }
     }
   }
+  _relax() { const P = this._perf; P.bad = 0; P.ema = 0; P.cap = 1; P.hold = 0; P.good = 0; P.fails = 0; }
 
   _restore() { if (!this.loaded) return; try { this.bake.run(); this.scene.environment = this.sky.makeEnv(this.renderer); this.ground.trails.clear(); } catch (e) { console.warn('恢复画面失败', e); } }
 }

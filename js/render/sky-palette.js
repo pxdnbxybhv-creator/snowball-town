@@ -29,8 +29,8 @@ vec3 townSky(vec3 d) {
   float a = clamp(g * 0.5 + 0.5, 0.0, 1.0), a2 = a * a, a5 = a2 * a2 * a;
   vec3 c = mix(${v3(SKY.horizon)} * (0.62 + 0.5 * a2), ${v3(SKY.mid)}, 1.0 - exp(-up * 5.2));
   c = mix(c, ${v3(SKY.zenith)}, 1.0 - exp(-up * up * 3.4));
-  c = mix(c, ${v3(SKY.gold)}, a5 * exp(-up * 5.6) * 0.72);
-  c = mix(c, ${v3(SKY.peach)}, a5 * a2 * exp(-up * 10.0) * 0.86);
+  c = mix(c, ${v3(SKY.gold)}, a5 * exp(-up * 4.4) * 0.76);
+  c = mix(c, ${v3(SKY.peach)}, a5 * a2 * exp(-up * 7.4) * 0.88);
   c += ${v3(SKY.ember)} * a5 * a5 * exp(-abs(h - 0.012) * 24.0) * 0.70;
   return h < 0.0 ? mix(c, ${v3(SKY.bounce)}, clamp(-h * 3.0, 0.0, 1.0)) : c;
 }

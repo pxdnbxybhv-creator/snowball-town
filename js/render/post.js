@@ -7,7 +7,7 @@ const SAFE = 'vec3 safe(vec3 c) { return min(max(c, vec3(0.0)), vec3(48.0)); }\n
 const PRE = /* glsl */`
 in vec2 vUv; layout(location = 0) out vec4 o; uniform sampler2D tS; uniform vec2 uT; uniform vec2 uScale;
 ${SAFE}
-vec3 tap(vec2 d) { vec2 u = min((vUv * uScale) + d * uT, uScale - uT * 0.75); vec3 c = safe(texture(tS, max(u, vec2(0.0))).rgb); float l = max(c.r, max(c.g, c.b)); float k = max(l - 0.92, 0.0); c *= k / max(l, 1e-3); return c; }
+vec3 tap(vec2 d) { vec2 u = min((vUv * uScale) + d * uT, uScale - uT * 0.75); vec3 c = safe(texture(tS, max(u, vec2(0.0))).rgb); float l = max(c.r, max(c.g, c.b)); float k = max(l - 1.25, 0.0); c *= k / max(l, 1e-3); return c; }
 void main() {
   // 13 抽头 + Karis 平均，压住单像素闪烁
   vec3 a = tap(vec2(-1.0, -1.0)), b = tap(vec2(1.0, -1.0)), c = tap(vec2(-1.0, 1.0)), d = tap(vec2(1.0, 1.0)), e = tap(vec2(0.0));
@@ -74,7 +74,7 @@ void main() {
   c = tone(c);
   // 调色：暗部偏靛、亮部偏暖，轻微提升饱和
   float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-  c = mix(vec3(l), c, 1.10);
+  c = mix(vec3(l), c, 1.10); c *= vec3(0.994, 1.008, 0.998);
   c += vec3(-0.006, 0.000, 0.016) * (1.0 - smoothstep(0.0, 0.35, l)) + vec3(0.014, 0.004, -0.012) * smoothstep(0.45, 0.95, l);
   c = clamp(c, 0.0, 1.0) * uFade;
   c = mix(c * 12.92, 1.055 * pow(max(c, vec3(1e-5)), vec3(1.0 / 2.4)) - 0.055, step(vec3(0.0031308), c));
@@ -88,7 +88,7 @@ export class Post {
     this.pre = fsMaterial('bloomPre', PRE, { tS: { value: null }, uT: { value: new THREE.Vector2() }, uScale: { value: new THREE.Vector2(1, 1) } });
     this.down = fsMaterial('bloomDown', DOWN, { tS: { value: null }, uT: { value: new THREE.Vector2() } });
     this.up = fsMaterial('bloomUp', UP, { tS: { value: null }, tB: { value: null }, uT: { value: new THREE.Vector2() }, uMix: { value: 1 } });
-    this.comp = fsMaterial('composite', COMP, { tS: { value: null }, tB: { value: null }, uTownNoise: { value: noise }, uScale: { value: new THREE.Vector2(1, 1) }, uT: { value: new THREE.Vector2() }, uBloom: { value: 0.62 }, uExposure: { value: 1 }, uHurt: { value: 0 }, uFocus: { value: 0 }, uTime: { value: 0 }, uAspect: { value: 1 }, uSharp: { value: 0.35 }, uFade: { value: 1 } }, { defines: { SHARP: 1 } });
+    this.comp = fsMaterial('composite', COMP, { tS: { value: null }, tB: { value: null }, uTownNoise: { value: noise }, uScale: { value: new THREE.Vector2(1, 1) }, uT: { value: new THREE.Vector2() }, uBloom: { value: 0.56 }, uExposure: { value: 1 }, uHurt: { value: 0 }, uFocus: { value: 0 }, uTime: { value: 0 }, uAspect: { value: 1 }, uSharp: { value: 0.35 }, uFade: { value: 1 } }, { defines: { SHARP: 1 } });
     this.d = []; this.u = []; this.w = this.h = 0; this.samples = 0; this.levels = 0;
   }
   /** w,h：画面渲染目标的最大尺寸；samples：MSAA；levels：泛光级数 */

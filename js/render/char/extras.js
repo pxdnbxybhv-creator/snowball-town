@@ -78,15 +78,36 @@ class Shells {
   end() { const m = this.mesh; m.count = this.n; m.visible = this.n > 0; if (this.n) m.instanceMatrix.needsUpdate = this.s.needsUpdate = true; }
 }
 
+const BLOB_V = /* glsl */`
+attribute vec2 aA; varying vec2 vU; varying vec2 vA;
+void main() { vU = position.xz; vA = aA; gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0); }`;
+const BLOB_F = /* glsl */`
+varying vec2 vU; varying vec2 vA;
+void main() { float r = length(vU), a = smoothstep(1.0, vA.y, r); a *= a * vA.x; if (a < 0.004) discard; gl_FragColor = vec4(0.004, 0.009, 0.03, a);
+  #include <colorspace_fragment>
+}`;
+/** 脚底与身下的接触阴影，贴地软圆片 */
+class Blobs {
+  constructor(parent, cap = 48) {
+    const g = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2); this.a = new THREE.InstancedBufferAttribute(new Float32Array(cap * 2), 2); this.a.setUsage(THREE.DynamicDrawUsage); g.setAttribute('aA', this.a);
+    const m = (this.mesh = new THREE.InstancedMesh(g, new THREE.ShaderMaterial({ vertexShader: BLOB_V, fragmentShader: BLOB_F, transparent: true, depthWrite: false, fog: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }), cap)); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; m.renderOrder = 1; m.count = 0; m.visible = false; parent.add(m); this.n = 0; this.cap = cap;
+  }
+  begin() { this.n = 0; }
+  /** N 为地面法线 */
+  add(x, y, z, rx, rz, yaw, alpha, soft, N) { if (this.n >= this.cap || alpha < 0.01) return; Q.setFromUnitVectors(UP, N); QY.setFromAxisAngle(UP, yaw); Q.multiply(QY); this.mesh.setMatrixAt(this.n, M4.compose(P.set(x, y + 0.012, z), Q, S.set(rx, 1, rz))); this.a.setXY(this.n++, alpha, soft); }
+  end() { const m = this.mesh; m.count = this.n; m.visible = this.n > 0; if (this.n) m.instanceMatrix.needsUpdate = this.a.needsUpdate = true; }
+}
+const UP = new THREE.Vector3(0, 1, 0), QY = new THREE.Quaternion();
+
 export class Extras {
   constructor(group, chunks) {
     this.group = group; this.chunks = chunks; const pal = (this.pal = makePalette({})); this.pools = {};
     for (const n of ['pistol', 'rifle', 'rocket']) { const pivot = n === 'rifle' ? new THREE.Vector3(-0.012, -0.118, 1) : null, mat = kidMaterial({ palette: pal, pivot, wrap: 0.35, rim: 0.9 }).mat, gl = kidMaterial({ palette: pal, pivot, wrap: 0.2, rim: 0.6, glass: true }).mat; this.pools[n] = [0, 1].map((l) => [new Pool(toGeometry([chunks[`${n}_${l}`]], { skin: false }), mat, CAP, group), new Pool(toGeometry([chunks[`${n}_glass${l}`]], { skin: false }), gl, CAP, group, { shadow: false, order: 3 })]); }
     const snow = kidMaterial({ palette: pal, wrap: 0.5, rim: 0.9 }).mat; this.balls = new Pool(toGeometry([chunks.ball_0], { skin: false }), snow, 48, group); this.clumps = new Pool(toGeometry([chunks.clump_0], { skin: false }), snow, 160, group, { shadow: false });
-    this.sparks = new Sparks(group); this.shells = new Shells(group); this.chunksFx = []; this.men = []; this.geo = new Map();
+    this.blobs = new Blobs(group); this.sparks = new Sparks(group); this.shells = new Shells(group); this.chunksFx = []; this.men = []; this.geo = new Map();
   }
-  begin(dt, t) { for (const k in this.pools) for (const l of this.pools[k]) for (const p of l) p.begin(); this.balls.begin(); this.clumps.begin(); this.sparks.begin(dt); this.shells.begin(t); }
-  end() { for (const k in this.pools) for (const l of this.pools[k]) for (const p of l) p.end(); this.balls.end(); this.clumps.end(); this.sparks.end(); this.shells.end(); }
+  begin(dt, t) { for (const k in this.pools) for (const l of this.pools[k]) for (const p of l) p.begin(); this.balls.begin(); this.clumps.begin(); this.sparks.begin(dt); this.shells.begin(t); this.blobs.begin(); }
+  end() { for (const k in this.pools) for (const l of this.pools[k]) for (const p of l) p.end(); this.balls.end(); this.clumps.end(); this.sparks.end(); this.shells.end(); this.blobs.end(); }
   weapon(slot, lod, m, snowed, fade, protect, ammo, col, spin) { const p = this.pools[NAMES[slot]][lod]; p[0].add(m, snowed, fade, protect, ammo, col, spin); if (fade > 0.6) p[1].add(m, 0, fade, protect, ammo, col, spin); }
   ball(x, y, z, r, fade = 1, rot = 0) { this.balls.add(M4.compose(P.set(x, y, z), Q.setFromEuler(E.set(rot * 1.3, rot, 0)), S.setScalar(r * 10)), 0, fade, 0, 1); }
 
@@ -108,9 +129,9 @@ export class Extras {
     for (let i = 0; i < 6; i++) this.sparks.emit({ x: x + (Math.random() - 0.5) * 0.7, y: y + 0.3 + Math.random() * 1.1, z: z + (Math.random() - 0.5) * 0.7, vx: (Math.random() - 0.5) * 2, vy: 0.6 + Math.random(), vz: (Math.random() - 0.5) * 2, life: 0.5, size: 0.3, grow: 1.2, r: 0.2, gg: 0.23, b: 0.3, kind: 2, alpha: 0.45 });
   }
   melt(id) { for (const m of this.men) if (m.id === id && !m.free && m.end < 0) m.end = 0; }
-  updateMen(dt, cam, time) {
+  updateMen(dt, cam, time, normal) {
     for (const m of this.men) {
-      if (m.free) continue; m.t += dt; if (m.end < 0 && time !== null && time > m.until) m.end = 0; const o = m.mesh, d = Math.hypot(cam.x - m.x, cam.z - m.z); o.geometry = this._manGeo(m.skin, d > 11 ? 1 : 0);
+      if (m.free) continue; m.t += dt; if (m.end < 0 && time !== null && time > m.until) m.end = 0; const o = m.mesh, d = Math.hypot(cam.x - m.x, cam.z - m.z); o.geometry = this._manGeo(m.skin, d > 11 ? 1 : 0); this.blobs.add(m.x, m.y, m.z, 0.62, 0.62, 0, m.end >= 0 ? 0.2 : 0.6, 0.35, normal(m.x, m.z, m.y));
       if (m.end >= 0) { const f = m.end === 0; m.end += dt; if (f) { this.burst(m.x, m.y + 0.8, m.z, 26, 2.2, 2.4, 1.1); } const q = m.end / 0.32; if (q >= 1) { m.free = true; o.visible = false; continue; } const s = 1 - q * q; o.scale.set(1 + 0.35 * q, Math.max(0.02, s), 1 + 0.35 * q); continue; }
       // 砰地鼓起来，晃两下站稳
       const t = m.t, g = t < 0.16 ? 0.25 + 0.75 * (t / 0.16) : 1, w = t > 0.1 ? Math.exp(-(t - 0.1) * 5.5) * Math.cos((t - 0.1) * 21) : 0; o.scale.set(g * (1 + 0.24 * w), g * (1 - 0.3 * w), g * (1 + 0.24 * w)); o.rotation.set(0, m.yaw, 0.09 * Math.exp(-t * 2.2) * Math.sin(t * 13));

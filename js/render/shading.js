@@ -60,7 +60,7 @@ const state = { low: false, hills: false };
  #else
   float fogFactor = townFogAmount(vTownFog, 0.0075);
  #endif
- gl_FragColor.rgb = mix(gl_FragColor.rgb, townFogColor(vTownFog), fogFactor);
+ gl_FragColor.rgb = mix(min(max(gl_FragColor.rgb, vec3(0.0)), vec3(60.0)), townFogColor(vTownFog), fogFactor);
 #endif\n`;
   // 阴影贴图边缘淡出，避免跟随阴影的边界“切一刀”
   // （地面在范围外改用烘焙的月影 townFarShadow）
@@ -191,7 +191,7 @@ const LIGHT_MID = /* glsl */`
   float tNV = clamp(dot(geometryNormal, geometryViewDir), 0.0, 1.0);
   float tRim = (1.0 - tNV); tRim = tRim * tRim * tRim * uTownP.w;
   vec3 tRC = mix(vec3(0.36, 0.55, 0.95), vec3(0.75, 0.86, 1.0), clamp(townN.y * 0.5 + 0.5, 0.0, 1.0)) * (0.3 + 0.7 * clamp(tM * 0.6 + 0.5, 0.0, 1.0));
-  totalEmissiveRadiance += tRim * (tRC * 0.75 + tL * 0.22) * (0.35 + 0.65 * diffuseColor.rgb);
+  totalEmissiveRadiance += tRim * (tRC * 0.75 + min(tL, vec3(1.6)) * 0.09) * (0.35 + 0.65 * diffuseColor.rgb);
   #endif
   #ifdef TOWN_GLINT
   float tSp = townSparkle(vTownPos, townN, townToWorld(geometryViewDir), tDist) * uTownP2.x * TOWN_GLINT_MASK;

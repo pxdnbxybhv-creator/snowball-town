@@ -1,13 +1,16 @@
-// 头顶名牌与伤害飘字：DOM 池 + transform，投影自己算，不读布局。
+// 头顶名牌、道具名牌与伤害飘字：DOM 池 + transform，投影自己算，不读布局。
+import { PICKUPS, PLAYER, SNOW } from '../config.js';
 import { clamp } from '../core/util.js';
-import { h, ico, put, cls, sty } from './dom.js';
+import { h, ico, put, cls, sty, seticon } from './dom.js';
 import { TEAM_ICON } from './icons.js';
 
 export class Plates {
-  constructor(root) { this.root = root; this.list = []; this.nums = []; this.m = new Float64Array(16); this.o = [0, 0, 0]; this.seen = new Map(); this.shot = new Map(); this.dealt = new Map(); this.rr = 0; for (let i = 0; i < 12; i++) { const e = h('b', { class: 'dmg num' }); e.style.visibility = 'hidden'; root.append(e); this.nums.push({ e, t: -9, v: 0, id: -1 }); } }
+  constructor(root) { this.root = root; this.list = []; this.nums = []; this.m = new Float64Array(16); this.o = [0, 0, 0]; this.seen = new Map(); this.shot = new Map(); this.dealt = new Map(); this.rr = 0; for (let i = 0; i < 12; i++) { const e = h('b', { class: 'dmg num' }); e.style.visibility = 'hidden'; root.append(e); this.nums.push({ e, t: -9, v: 0, id: -1 }); }
+    this.items = [0, 1].map(() => { const i = h('span', { class: 'ico' }), n = h('b'), f = h('em'), e = h('div', { class: 'plate-i' }, i, n, f); e.style.visibility = 'hidden'; root.append(e); return { e, i, n, f, it: null }; }); this.itemAt = 0;
+  }
 
   bind(match) {
-    for (const p of this.list) p.e.remove(); this.list = []; this.seen.clear(); this.shot.clear(); this.dealt.clear(); for (const n of this.nums) n.t = -9;
+    for (const p of this.list) p?.e.remove(); this.list = []; this.seen.clear(); this.shot.clear(); this.dealt.clear(); for (const n of this.nums) n.t = -9; for (const q of this.items) { q.it = null; sty(q.e, 'visibility', 'hidden'); } this.itemAt = 0;
     const me = match.players[0];
     for (const p of match.players) {
       if (p === me) { this.list.push(null); continue; }
@@ -29,6 +32,27 @@ export class Plates {
     put(n.e, Math.max(1, Math.round(n.v))); cls(n.e, 'head', n.head); cls(n.e, 'ko', ev.ko);
   }
 
+  /** 身边 7 米内看得见的道具，最近的两个标出名称和作用（6 Hz 挑选，每帧只做投影） */
+  _items(t, match, me, c, W, H) {
+    if (t >= this.itemAt) {
+      this.itemAt = t + 0.16; const near = [];
+      if (me.alive) for (const it of match.pickups) { if (!it.active) continue; const d = Math.hypot(it.x - me.rx, it.z - me.rz); if (d < 7 && Math.abs(it.y - me.ry) < 3) near.push([d, it]); }
+      near.sort((a, b) => a[0] - b[0]); let k = 0;
+      for (const [, it] of near) { if (k >= 2) break; if (!match.world.clear(c.x, c.y, c.z, it.x, it.y + 0.6, it.z)) continue; const q = this.items[k++]; q.it = it; this._label(q, it, me); }
+      while (k < 2) this.items[k++].it = null;
+    }
+    for (const q of this.items) {
+      const it = q.it, on = it && it.active && this._project(it.x, it.y + 1.12, it.z, W, H) && this.o[0] > 0 && this.o[0] < W && this.o[1] > 0 && this.o[1] < H;
+      if (on) q.e.style.transform = `translate3d(${this.o[0].toFixed(1)}px,${this.o[1].toFixed(1)}px,0) translate(-50%,-100%)`;
+      sty(q.e, 'visibility', on ? 'visible' : 'hidden');
+    }
+  }
+  _label(q, it, me) {
+    let name = '圣诞礼物', does = '随机惊喜', no = false; const C = PICKUPS.cocoa;
+    if (it.kind === 'cocoa') { name = '热可可'; const full = me.hp >= PLAYER.hp - 1; no = full && me.shield >= C.shield; does = no ? '现在用不上' : full ? `+${C.shield} 护盾` : `+${C.heal} 体温`; } else if (it.kind === 'bag') { name = '雪包'; no = me.snow >= SNOW.max; does = no ? '背包满了' : `+${Math.round(it.amount)} 雪`; }
+    seticon(q.i, it.kind); put(q.n, name); put(q.f, does); cls(q.e, 'no', no);
+  }
+
   update(t, match, me, view, W, H) {
     const cam = view.camera, c = cam.position, list = this.list, n = list.length; this._matrix(cam);
     // 视线检查限频：每帧最多两名敌人
@@ -47,6 +71,7 @@ export class Plates {
       q.e.style.transform = `translate3d(${this.o[0].toFixed(1)}px,${this.o[1].toFixed(1)}px,0) translate(-50%,-100%) scale(${s.toFixed(2)})`;
       sty(q.e, 'visibility', 'visible'); sty(q.fill, 'transform', `scaleX(${(Math.ceil(p.hp / 2) / 50).toFixed(2)})`); cls(q.e, 'far', q.mate && d > 30); cls(q.e, 'hurt', p.hp < 35);
     }
+    this._items(t, match, me, c, W, H);
     for (const q of this.nums) {
       const a = (t - q.t) / 0.85;
       if (a >= 1 || a < 0 || !this._project(q.x, q.y, q.z, W, H)) { sty(q.e, 'visibility', 'hidden'); continue; }

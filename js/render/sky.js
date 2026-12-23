@@ -72,7 +72,7 @@ export class Sky {
   }
 
   _stars() {
-    const rnd = mulberry(5), N = 900, pos = new Float32Array(N * 3), a = new Float32Array(N * 4);
+    const rnd = mulberry(5), N = 640, pos = new Float32Array(N * 3), a = new Float32Array(N * 4);
     for (let i = 0, n = 0; n < N && i < N * 12; i++) {
       const y = 0.03 + rnd() * 0.97, t = rnd() * 6.2832, r = Math.sqrt(1 - y * y), x = Math.cos(t) * r, z = Math.sin(t) * r;
       if (x * MOON_SKY_DIR.x + y * MOON_SKY_DIR.y + z * MOON_SKY_DIR.z > 0.9965) continue;
@@ -137,12 +137,12 @@ void main() {
       const s = 6.5 + rnd() * 6.5 + Math.min(4, o * 0.05); inst.push(x, ground.visualY(x, z) - 0.4, z, s);
     }
     g.setAttribute('iP', new THREE.InstancedBufferAttribute(new Float32Array(inst), 4)); g.instanceCount = inst.length / 4;
-    const m = new THREE.ShaderMaterial({ name: 'forest', side: THREE.DoubleSide, fog: false, toneMapped: false,
+    const m = new THREE.ShaderMaterial({ name: 'forest', uniforms: { uTownNoise: { value: ground.noise } }, side: THREE.DoubleSide, fog: false, toneMapped: false,
       vertexShader: 'attribute vec4 iP; attribute vec3 aC; varying vec3 vP, vN; varying float vS, vR; void main() { float r = fract(sin(dot(iP.xz, vec2(12.98, 78.23))) * 43758.5); float a = r * 6.28, c = cos(a), s = sin(a); vec3 p = position * vec3(iP.w * (0.85 + r * 0.4), iP.w, iP.w * (0.85 + r * 0.4)); p.xz = mat2(c, s, -s, c) * p.xz; vN = normal; vN.xz = mat2(c, s, -s, c) * vN.xz; vP = p + iP.xyz; vS = aC.x; vR = r; gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.0); }',
-      fragmentShader: `varying vec3 vP, vN; varying float vS, vR; ${FAR_PARS}
+      fragmentShader: `varying vec3 vP, vN; varying float vS, vR; uniform sampler2D uTownNoise; ${FAR_PARS}
 void main() {
   vec3 n = normalize(vN); if (dot(n, cameraPosition - vP) < 0.0) n = -n;
-  float snow = smoothstep(0.42, 0.72, vS + (fract(sin(dot(floor(vP.xy * 3.0), vec2(1.7, 9.3))) * 91.7) - 0.5) * 0.3) * smoothstep(-0.2, 0.4, n.y);
+  float snow = smoothstep(0.42, 0.72, vS + (texture2D(uTownNoise, vec2(vP.x + vP.z, vP.y) * 0.16 + vR).g - 0.5) * 0.75) * smoothstep(-0.2, 0.4, n.y);
   vec3 alb = mix(mix(vec3(0.020, 0.045, 0.045), vec3(0.030, 0.062, 0.052), vR), vec3(0.72, 0.80, 0.92), snow * 0.85);
   vec3 c = alb * (vec3(0.105, 0.160, 0.300) * (0.6 + 0.4 * n.y) + vec3(0.21, 0.275, 0.40) * max(dot(n, MOON) * 0.75 + 0.25, 0.0));
   vec3 o = vP - cameraPosition; float f = townFogAmount(o, 0.0092);

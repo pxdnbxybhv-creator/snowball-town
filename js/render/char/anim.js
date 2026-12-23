@@ -23,7 +23,7 @@ export const HOLD = [
   { stance: 0, muz: [0, 0, 0] },
   { g: [0.185, 0.075, -0.37], left: [-0.035, -0.03, 0.0], lrot: [0.1, 0.5, 0.35], stance: -0.12, muz: [0, 0.088, -0.35], scale: 1.12, drop: 0.02 },
   { g: [0.2, -0.005, -0.15], left: [0, 0.03, -0.3], lrot: [-0.35, 0.1, 1.15], stance: -0.62, muz: [0, 0.085, -0.67], scale: 1.05, drop: 0.03 },
-  { g: [0.33, 0.0, -0.09], left: [0, -0.01, -0.235], lrot: [0, 0.15, 0.1], stance: -0.42, muz: [0, 0.165, -0.6], scale: 1.0, drop: 0.045 },
+  { g: [0.355, 0.065, -0.09], left: [0, -0.01, -0.235], lrot: [0, 0.15, 0.1], stance: -0.42, muz: [0, 0.165, -0.6], scale: 1.0, drop: 0.045 },
 ];
 const PIV = [0, 1.0, 0.02];
 const KICK = [0, 1, 0.5, 2.6];
@@ -45,11 +45,12 @@ export class Kid {
     // 输出：武器/手中雪球（根空间矩阵 + 缩放）
     this.gun = { slot: 0, m: new THREE.Matrix4(), scale: 0, ammo: 1, spin: 0 }; this.ball = { p: new V3(), r: 0 }; this.clump = { p: new V3(), r: 0 };
     this.face = { eye: EYE.open, mouth: MOUTH.smile, brow: 0, lit: 1 };
-    this.pos = new V3(); this.yaw = 0; this.scale = new V3(1, 1, 1);
+    this.feet = [[0, 0, 0], [0, 0, 0]]; this.pos = new V3(); this.yaw = 0; this.scale = new V3(1, 1, 1);
     this.reset();
   }
 
   reset() {
+    this.hq = null;
     this.t = Math.random() * 10; this.phase = 0; this.vr = 0; this.vf = 0; this.lvr = 0; this.lvf = 0; this.hipYaw = 0; this.back = false;
     this.w = { move: 0, air: 0, col: 0, up: 0, rel: 0, chg: 0, ice: 0, gun: 0, act: 0 };
     this.sq = new Spring(260, 15); this.kickZ = new Spring(230, 19); this.kickP = new Spring(190, 15); this.push = new Spring(120, 13);
@@ -137,7 +138,7 @@ export class Kid {
       if (A) { fx += A.f[i][0] * wA; fy += A.f[i][1] * wA; fz += A.f[i][2] * wA; fp += A.f[i][3] * wA; }
       // 滞空
       if (wa > 0.01) { const rise = clamp(c.vy / 6, -1, 1), ay = i ? 0.16 + 0.05 * rise : 0.09 - 0.05 * rise, az = i ? -0.13 : 0.14; fx = lerp(fx, ox * hk * 1.05, wa); fy = lerp(fy, ay + 0.03, wa); fz = lerp(fz, az - ox * hs, wa); fp = lerp(fp, i ? -0.25 : -0.75, wa); }
-      this._leg(i, fx, fy, fz, fp, hipYaw + sd * -0.12 * (1 - wm), Hp, Qh);
+      const F = this.feet[i]; F[0] = fx; F[1] = fy; F[2] = fz; this._leg(i, fx, fy, fz, fp, hipYaw + sd * -0.12 * (1 - wm), Hp, Qh);
     }
 
     // ---- 手与武器 ----
@@ -191,6 +192,8 @@ export class Kid {
     }
     if (A) { rP.lerp(v3(A.r[0], A.r[1] + hy, A.r[2]), wA); lP.lerp(v3(A.l[0], A.l[1] + hy, A.l[2]), wA); rQ.slerp(qE(q4(), A.rq[0], A.rq[1], A.rq[2]), wA); lQ.slerp(qE(q4(), A.lq[0], A.lq[1], A.lq[2]), wA); if (A.rPole) rPole.set(A.rPole[0], A.rPole[1], A.rPole[2]); if (A.lPole) lPole.set(A.lPole[0], A.lPole[1], A.lPole[2]); if (A.ball > 0) { ballR = A.ball; } }
 
+    // 手腕朝向做时间平滑，避免不同动作混合时四元数走远路造成翻腕
+    const hk2 = this.hq ? 1 - Math.exp(-34 * dt) : 1; if (!this.hq) this.hq = [new Q4(), new Q4()]; rQ.copy(this.hq[1].slerp(rQ, hk2)); lQ.copy(this.hq[0].slerp(lQ, hk2));
     this.str = 1.16 + 0.34 * wu; this._arm(1, rP, rQ, rPole, Pc, Qc); this._arm(0, lP, lQ, lPole, Pc, Qc);
     // 手中雪球：放在掌心前侧
     if (ballR > 0.02) { ballP.set(-0.062 - 0.03 * ballR, -0.075, -0.03).applyQuaternion(rQ).add(rP); if (A && A.ballP) ballP.set(A.ballP[0], A.ballP[1] + hy, A.ballP[2]); if (slot === 0 && wq < 0.5 && this.formT >= 0 && this.formT < 0.3 && !act) ballP.lerpVectors(rP, lP, 0.5); }

@@ -43,7 +43,7 @@
 `impact{id,owner,slot,x,y,z,nx,ny,nz,dx,dy,dz,mat,target,charge}`（mat：player/air/地表名/碰撞体材质） `explode{x,y,z,r,owner}`
 `hit{victim,attacker,dmg,slot,x,y,z,dx,dz,head,ko}` `blocked{victim,attacker,x,y,z}` `shieldBreak{p}` `ko{victim,attacker,slot,head,assist,ended}` `streak{p,n}`
 `collectStart{p,pile}` `collectStop{p}` `collectFail{p,reason:'surface'|'full'}` `needSnow{p,need}` `upgradeStart{p,tier}` `upgradeCancel{p}` `upgrade{p,tier}`
-`pickup{p,id,kind:'cocoa'|'gift'|'bag',effect:'cocoa'|'bag'|'snow'|'speed'|'shield',x,y,z}` `pickupSpawn{id,kind}` `propHit{id,hp,by}` `propBreak{id,x,z,h,by}` `propRestore{id}`
+`pickup{p,id,kind:'cocoa'|'gift'|'bag',effect:'cocoa'|'bag'|'snow'|'speed'|'shield',shield,x,y,z}` `pickupSpawn{id,kind}` `pickupFull{p,id,kind}`（用不上，未消耗） `propHit{id,hp,by}` `propBreak{id,x,z,h,by}` `propRestore{id}`
 
 玩家状态字段见 `game.js` 的 `_makePlayer`。
 

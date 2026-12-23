@@ -59,35 +59,39 @@ attribute vec4 iA; // 位置, 出生
 attribute vec4 iB; // 起始半径, 结束半径, 高度, 寿命
 attribute vec4 iC; // 颜色, 不透明度
 attribute vec4 iD; // 种类(0 雪浪 1 光柱 2 贴地环), 自发光, 环宽, 相位
-varying vec2 vQ; varying vec4 vC; varying vec4 vP; varying vec3 vL; varying vec4 vFog; varying float vK;
+varying vec2 vQ; varying vec4 vC; varying vec4 vP; varying vec3 vL; varying vec4 vFog; varying float vK; varying float vE;
+uniform sampler2D uNoise;
 ${LIGHT_GLSL}
 void main() {
   float age = uTime - iA.w, t = age / iB.w;
   if (age < 0.0 || t >= 1.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
   float e = 1.0 - pow(1.0 - t, 2.6), r = mix(iB.x, iB.y, e), v = position.y, a = position.x * 6.2831853, y = 0.0;
-  if (iD.x < 0.5) { float w = iD.z * (0.6 + 0.8 * t); r = max(r + (v - 0.65) * w, 0.0); y = iB.z * (1.0 - t * 0.85) * pow(sin(3.14159 * pow(v, 1.5)), 1.4) * (0.75 + 0.25 * sin(a * 7.0 + iD.w)); }
+  if (iD.x < 0.5) { float w = iD.z * (0.6 + 0.8 * t); r = max(r + (v - 0.65) * w, 0.0); float n = texture2D(uNoise, vec2(position.x * 4.0 + iD.w, 0.3 + t * 0.4)).r + 0.6 * texture2D(uNoise, vec2(position.x * 11.0, iD.w - t * 0.6)).g;
+    r += (n - 0.8) * 0.5 * w * v; y = iB.z * (1.0 - t * 0.8) * pow(sin(3.14159 * pow(v, 1.5)), 1.4) * (0.15 + 1.1 * n); }
   else if (iD.x < 1.5) y = v * iB.z;
-  else { r = max(r + (v - 1.0) * iD.z, 0.0); y = 0.04; }
+  else { r = max(r + (v - 1.0) * iD.z, 0.0); y = 0.07; }
   vec3 p = iA.xyz + vec3(cos(a) * r, y, sin(a) * r);
   #ifdef TOWN_HILLS
   if (iD.x != 1.0) p.y += townGroundY((p.xz - uTownRect.xy) * uTownRect.zw) - townGroundY((iA.xz - uTownRect.xy) * uTownRect.zw);
   #endif
+  vec3 vv = normalize(vec3(cameraPosition.x - p.x, 0.0, cameraPosition.z - p.z)); vE = abs(vv.x * cos(a) + vv.z * sin(a));   // 柱面侧缘淡出，看不出是个圆筒
   vQ = vec2(position.x, v); vC = iC; vP = vec4(t, iD.y, iD.w, age); vK = iD.x; vL = fxLight(iA.xyz + vec3(0.0, 0.5, 0.0)); vFog = fxFog(p);
   gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
 }`;
 const WAVE_FRAG = /* glsl */`
 uniform sampler2D uNoise;
-varying vec2 vQ; varying vec4 vC; varying vec4 vP; varying vec3 vL; varying vec4 vFog; varying float vK;
+varying vec2 vQ; varying vec4 vC; varying vec4 vP; varying vec3 vL; varying vec4 vFog; varying float vK; varying float vE;
 ${OUT_GLSL}
 void main() {
   float a, add = vP.y, s = 1.0; float t = vP.x;
   if (vK < 0.5) {
-    float n = texture2D(uNoise, vec2(vQ.x * 5.0 + vP.z, vQ.y * 0.35 - t * 0.25)).r * 0.65 + texture2D(uNoise, vec2(vQ.x * 13.0, vQ.y * 0.9 + vP.z)).g * 0.35;
-    a = smoothstep(0.0, 0.3, vQ.y) * (1.0 - smoothstep(0.9, 1.0, vQ.y));
-    a *= smoothstep(t * 1.05 - 0.15, t * 1.05 + 0.35, n) * (1.0 - t); s = 0.72 + 0.5 * n + 0.15 * vQ.y;
+    float k = 1.0 + 3.0 * t; vec2 q = vec2(vQ.x * 4.0 * k + vP.z, vQ.y * 0.8 - t * 0.5);
+    float n = texture2D(uNoise, q).r * 0.6 + texture2D(uNoise, q * 2.7 + 0.37).g * 0.4;
+    a = smoothstep(0.0, 0.35, vQ.y) * (1.0 - smoothstep(0.82, 1.0, vQ.y));
+    a *= smoothstep(t * 0.95 - 0.1, t * 0.95 + 0.22, n) * (1.0 - t * t); s = 0.62 + 0.75 * n;
   } else if (vK < 1.5) {
     float n = texture2D(uNoise, vec2(vQ.x * 3.0 + vP.z, vQ.y * 0.25 + vP.w * 0.7)).r;
-    a = pow(1.0 - vQ.y, 1.7) * (0.25 + 1.1 * n * n) * smoothstep(0.0, 0.12, t) * (1.0 - smoothstep(0.45, 1.0, t)) * smoothstep(0.0, 0.04, vQ.y);
+    a = vE * vE * pow(1.0 - vQ.y, 1.7) * (0.05 + 1.5 * n * n * n) * smoothstep(0.0, 0.12, t) * (1.0 - smoothstep(0.45, 1.0, t)) * smoothstep(0.0, 0.04, vQ.y);
   } else {
     a = smoothstep(0.0, 0.85, vQ.y) * (1.0 - smoothstep(0.92, 1.0, vQ.y)); a *= a * (1.0 - t) * (0.7 + 0.5 * texture2D(uNoise, vec2(vQ.x * 6.0, vP.z)).r);
   }
@@ -102,7 +106,7 @@ export class Waves {
     for (let i = 0; i <= U; i++) for (let j = 0; j <= V; j++) { p.push(i / U, j / V, 0); if (i < U && j < V) { const a = i * (V + 1) + j, b = a + V + 1; ix.push(a, b, a + 1, b, b + 1, a + 1); } }
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(p), 3)); g.setIndex(ix);
     this.ring = new Ring(g, ['iA', 'iB', 'iC', 'iD'], max);
-    this.mesh = mesh(g, new THREE.ShaderMaterial({ name: 'fx-waves', uniforms: uniforms(), defines: defines(), vertexShader: WAVE_VERT, fragmentShader: WAVE_FRAG, side: THREE.DoubleSide, ...BLEND }), 18);
+    this.mesh = mesh(g, new THREE.ShaderMaterial({ name: 'fx-waves', uniforms: uniforms(), defines: defines(), vertexShader: WAVE_VERT, fragmentShader: WAVE_FRAG, side: THREE.DoubleSide, ...BLEND, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -24 }), 18);
     scene.add(this.mesh); this.now = 0;
   }
   /** kind：0 雪浪 1 光柱 2 贴地环 */

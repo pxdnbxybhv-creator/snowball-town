@@ -42,7 +42,7 @@ void main() {
   float near = smoothstep(0.25 + sz * 0.25, 0.7 + sz * 1.15, dist);
   float fin = iG.x > 0.0 ? smoothstep(0.0, iG.x, t) : 1.0;
   vCol = vec4(iD.rgb, iD.a * near * fin);
-  vP = vec4(iF.w * t * sqrt(t), iG.y, iF.z, 1.0 - smoothstep(0.72, 1.0, t));
+  vP = vec4(iF.w * t * t, iG.y, iF.z, 1.0 - smoothstep(0.72, 1.0, t));
   vL = fxLight(p); vFog = fxFog(p); vRot = axis;
   vUv = fxCell(iE.x, position.xy + 0.5);
   gl_Position = projectionMatrix * mv;

@@ -38,7 +38,7 @@ vec3 fxLight(vec3 p) {
   vec3 c = uAmb * (0.5 + 0.5 * l.a) + min(max(l.rgb, vec3(0.0)), vec3(9.0)) * uLampK;
   for (int i = 0; i < uTownFlashN; i++) {
     vec3 q = uTownFlashP[i].xyz - p; float r = dot(q, q), f = max(1.0 - r * uTownFlashP[i].w, 0.0);
-    c += uTownFlashC[i] * f * f / (0.8 + r) * 0.14;
+    c += min(uTownFlashC[i] * f * f / (1.4 + r) * 0.05, vec3(0.4));
   }
   return c;
 }

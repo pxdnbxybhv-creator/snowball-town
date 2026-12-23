@@ -45,11 +45,12 @@ varying vec2 vQ; varying vec4 vC; varying float vG; varying vec2 vLen; varying v
 ${OUT_GLSL}
 void main() {
   float y = abs(vQ.y), n = texture2D(uNoise, vec2(vLen.x * 0.45, vQ.y * 0.16 + vLen.x * 0.05)).r;
-  float body = exp(-y * y * 5.0) * (0.55 + 0.9 * n), core = exp(-y * y * 38.0);
+  float m = texture2D(uNoise, vec2(vLen.x * 1.7, vQ.y * 0.4)).g;
+  float body = exp(-y * y * 4.0) * smoothstep(0.25 + 0.4 * vQ.x, 0.75 + 0.3 * vQ.x, n * 0.6 + m * 0.6), core = exp(-y * y * 26.0) * (0.5 + 0.7 * m) * (1.0 - vQ.x);
   float along = (1.0 - vQ.x); along *= along; along *= smoothstep(0.0, 0.03, vQ.x);
-  float a = (body * 0.55 + core * 0.75) * along * vC.a; a *= 1.0 - smoothstep(0.7, 1.0, y);
+  float a = (body * 0.8 + core * 0.55) * along * vC.a; a *= 1.0 - smoothstep(0.7, 1.0, y);
   if (a < 0.004) discard;
-  vec3 c = vC.rgb * (vL * 0.9 + vG * (0.55 + core * 0.9)); c = mix(c, vFog.rgb, vFog.a * 0.5);
+  vec3 c = mix(vec3(0.95, 0.98, 1.0), vC.rgb, 0.68 + 0.3 * vQ.x) * (vL * 1.05 + vG * (0.55 + core * 0.7)); c = mix(c, vFog.rgb, vFog.a * 0.5);
   fxOut(c, min(a, 1.0), 0.35);
 }`;
 

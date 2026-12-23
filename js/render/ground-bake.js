@@ -80,7 +80,7 @@ void main() {
   vec3 L = vLamp.xyz - p; float d2 = dot(L, L), r = vLamp.w, q = d2 / (r * r);
   if (q >= 1.0) discard;
   float w = 1.0 - q; w *= w;
-  float e = 23.0 * w / (d2 + 2.2);
+  float e = 21.0 * w / (d2 + 2.2);
   e *= mix(1.0, visible(p, vLamp.xyz), 0.97);
   vec3 c = vCol.rgb * e; float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
   vec3 dir = L / max(sqrt(d2), 1e-3);
@@ -118,7 +118,10 @@ void main() {
 // 合成：直射 + 一次反弹（模糊后的暖光，让阴影里也有一点暖意），alpha 写入天空可见度
 const COMP_FRAG = /* glsl */`
 in vec2 vUv; layout(location = 0) out vec4 o; uniform sampler2D tC, tB, tV;
-void main() { vec3 c = max(texture(tC, vUv).rgb, vec3(0.0)); vec3 b = max(texture(tB, vUv).rgb, vec3(0.0)); c += b * 0.10; float l = dot(c, vec3(0.2126, 0.7152, 0.0722)); c *= (l + 0.02) / (l + 0.13); o = vec4(min(c, vec3(30.0)), clamp(texture(tV, vUv).r, 0.0, 1.0)); }`;
+void main() { vec3 c = max(texture(tC, vUv).rgb, vec3(0.0)); vec3 b = max(texture(tB, vUv).rgb, vec3(0.0)); c += b * 0.10; float l = dot(c, vec3(0.2126, 0.7152, 0.0722)); c *= (l + 0.02) / (l + 0.13);          // 趾部：弱光更快退回冷蓝
+  c = mix(vec3(l) * vec3(1.02, 1.0, 0.92), c, 0.42 + 0.58 * smoothstep(0.02, 0.62, l));   // 微弱的暖光降饱和，雪地暗部不发棕
+  c /= 1.0 + 0.17 * dot(c, vec3(0.2126, 0.7152, 0.0722));                               // 肩部：灯下的雪不烧白
+  o = vec4(min(c, vec3(20.0)), 0.30 + 0.70 * clamp(texture(tV, vUv).r, 0.0, 1.0)); }`;
 const BLUR_FRAG = /* glsl */`
 in vec2 vUv; layout(location = 0) out vec4 o; uniform sampler2D tC; uniform vec2 uStep;
 void main() { vec4 s = vec4(0.0); float w = 0.0; for (int i = -6; i <= 6; i++) { float g = exp(-float(i * i) / 14.0); s += texture(tC, vUv + uStep * float(i)) * g; w += g; } o = s / w; }`;

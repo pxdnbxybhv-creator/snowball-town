@@ -14,7 +14,10 @@ export function up(S) { S.m.pop(); S.f.pop(); }
 export function world(S, x, y, z) { const m = S.m.m; return [m[0] * x + m[3] * y + m[6] * z + m[9], m[1] * x + m[4] * y + m[7] * z + m[10], m[2] * x + m[5] * y + m[8] * z + m[11]]; }
 
 // ---------- 灯 ----------
-export function bulb(S, x, y, z, r = 0.04, color, e = 4.2) { S.m.mat('smooth', color || S.rng.pick(BULBS), { e, ph: 0.05 + S.rng() * 0.95 }).bulb(x, y, z, r); }
+export function bulb(S, x, y, z, r = 0.04, color, e = 4.2) {
+  const c = color || S.rng.pick(BULBS), ph = 0.05 + S.rng() * 0.95; if (!S.bulbs) { S.m.mat('smooth', c, { e, ph }).bulb(x, y, z, r); return; }
+  const m = S.m, q = m.pt(x, y, z), k = hypot(m.m[0], m.m[1], m.m[2]); S.bulbs.push([q[0], q[1], q[2], r * k, c, e, ph, m.lod]);     // 见 dynamic.js：全镇灯泡一次画完
+}
 /** 悬链线灯串：a→b，下垂 sag，每 step 米一颗 */
 export function lightString(S, a, b, sag, o = {}) {
   const m = S.m, L = hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), n = max(2, round(L / (o.step ?? 0.42))), k = max(3, min(12, round(L / 0.7))), at_ = (t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t - sag * 4 * t * (1 - t), a[2] + (b[2] - a[2]) * t], pal = o.warm ? WARMS : BULBS;
@@ -46,17 +49,17 @@ export function gableRoof(S, L, half, e, r, o = {}) {
   for (const q of [0, PI]) { m.push(0, e + r, 0, q, th); m.mat('shingle', o.color ?? '#5a4a48', { s: 0.35 }); m.box(0, -0.13, sl / 2 - 0.03, L + end * 2, 0.13, sl, 0.02); m.detail(1).mat('timber', o.trim ?? '#4a2f20', { s: 0.2 }); for (const k of [-1, 1]) m.box(k * (X + 0.02), -0.2, sl / 2 - 0.02, 0.06, 0.24, sl + 0.05, 0.015, 'z'); m.box(0, -0.2, sl - 0.03, L + end * 2, 0.16, 0.05, 0.012, 'x'); m.detail(0); m.pop(); }
   if (!o.bare) { m.detail(2).mat('timber', o.trim ?? '#4a2f20'); const n = round(L / 0.85); for (const k of [-1, 1]) for (let i = 0; i <= n; i++) { const x = -L / 2 + L * i / n, a = half + over * 0.86; m.push(x, e + r - r * a / half - 0.2, k * a, 0, k * th); m.box(0, -0.02, 0, 0.09, 0.12, 0.34, 0); m.pop(); } }
   // 雪毯
-  const seed = (o.seed ?? S.rng() * 90), Xs = [[-X + 0.03, 0], [-X - 0.045, 0.3], [-X - 0.03, 0.78], [-X + 0.16, 1]], st = max(2, round((2 * X - 0.32) / (S.q < 1 ? 0.8 : 0.5))), us = [];
-  for (const p of Xs) us.push(p); for (let i = 1; i < st; i++) us.push([-X + 0.16 + (2 * X - 0.32) * i / st, 1]); for (const p of [...Xs].reverse()) us.push([-p[0], p[1]]);
-  const prof = [[sl - 0.16, 0, 0.01], [sl + 0.005, 0, 0.09], [sl + 0.085, 0.32, 0.03], [sl + 0.01, 0.8, 0], [sl - 0.2, 1, 0], [sl * 0.62, 1.03, 0], [sl * 0.3, 1.0, 0], [0.16, 1.0, 0]], vs = [];
+  const seed = (o.seed ?? S.rng() * 90), Xs = [[-X + 0.03, 0], [-X - 0.045, 0.3], [-X - 0.03, 0.78], [-X + 0.16, 1]], lite = o.lite || L < 3.4, st = max(2, round((2 * X - 0.32) / (o.step ?? (S.q < 1 ? 1.0 : 0.62)))), us = [];
+  if (lite) Xs.splice(2, 1); for (const p of Xs) us.push(p); for (let i = 1; i < st; i++) us.push([-X + 0.16 + (2 * X - 0.32) * i / st, 1]); for (const p of [...Xs].reverse()) us.push([-p[0], p[1]]);
+  const prof = [[sl - 0.16, 0, 0.01], [sl + 0.005, 0, 0.09], [sl + 0.085, 0.32, 0.03], [sl + 0.01, 0.8, 0], [sl - 0.2, 1, 0], [sl * 0.62, 1.03, 0], [sl * 0.3, 1.0, 0], [0.16, 1.0, 0]].filter((_, i) => (lite ? i === 1 || i === 2 || i === 3 || i === 5 : i !== 6)), vs = [];
   for (const p of prof) vs.push([-1, ...p]); vs.push([0, 0, 1.12, 0]); for (const p of [...prof].reverse()) vs.push([1, ...p]);
-  m.detail(0).snow(); const retreat = (x, k) => max(0, noise(x * 0.42 + seed, k * 7.3 + seed) - 0.18) * (o.melt ?? 0.9);
+  m.detail(0.5).snow(); const retreat = (x, k) => max(0, noise(x * 0.42 + seed, k * 7.3 + seed) - 0.18) * (o.melt ?? 0.55);
   m.surf(us, vs, (u, v) => {
     const [x, hx] = u, [k, a0, h0, dr] = v; let a = a0; const rt = retreat(x, k); if (a0 > sl * 0.6) a -= rt * (a0 - sl * 0.6) / (sl * 0.4);
     const n = noise(x * 0.9 + seed, k * a * 0.7 + 3), h = (h0 === 0 ? 0 : T * h0 * hx * (1 + 0.24 * n)), y = e + r - a * s, z = k * a * c, dd = dr * (0.6 + 0.9 * (noise(x * 1.7 + seed, k * 3) + 0.5)) * hx + (hx === 0 ? 0.02 : 0);
     if (k === 0) return [x, e + r + h * 1.02 + (hx === 0 ? -0.03 : 0), 0];
     return [x, y + c * h - dd, z + k * s * h];
-  }, { flip: false });
+  }, { arc: 1 });
   if (o.ice !== false) for (const k of [-1, 1]) { const a = sl + 0.03; icicles(S, [-X, e + r - a * s - 0.02, k * a * c], [X, e + r - a * s - 0.02, k * a * c], o.ice ?? 3.2); }
   m.detail(l0);
   return { th, sl, X, eaveY: e + r - sl * s, eaveZ: sl * c };
@@ -74,33 +77,37 @@ export function pyramid(S, x, y, z, w, h, color = '#4c5a62', o = {}) {
 
 // ---------- 松枝 ----------
 /** 一根松枝卡片：从 (x,y,z) 沿 (dx,dy,dz) 伸出，末端下垂 droop */
-export function frond(f, x, y, z, dx, dy, dz, len, wid, droop, segs = 3, fold = 0.18, nUp = 0.55) {
+export function frond(f, x, y, z, dx, dy, dz, len, wid, droop, segs = 3, fold = 0.18, nUp = 0.55, face = null) {
   const l = hypot(dx, dy, dz) || 1; dx /= l; dy /= l; dz /= l; let sx = dz, sz = -dx; const q = hypot(sx, sz); if (q < 1e-3) { sx = 1; sz = 0; } else { sx /= q; sz /= q; }
   f._need((segs + 1) * 3, segs * 4); const b = f.vn;
   for (let i = 0; i <= segs; i++) {
-    const t = i / segs, d = droop * t * t * len, px = x + dx * len * t, py = y + dy * len * t - d, pz = z + dz * len * t, w = wid / 2, ny = 1, nx = dx * nUp, nz = dz * nUp;
+    const t = i / segs, d = droop * t * t * len, px = x + dx * len * t, py = y + dy * len * t - d, pz = z + dz * len * t, w = wid / 2, ny = face ? face[1] : 1, nx = face ? face[0] : dx * nUp, nz = face ? face[2] : dz * nUp;
     f.v(px - sx * w, py - fold * wid, pz - sz * w, nx - sx * 0.45, ny, nz - sz * 0.45, 0.14, t); f.v(px, py, pz, nx, ny, nz, 0.5, t); f.v(px + sx * w, py - fold * wid, pz + sz * w, nx + sx * 0.45, ny, nz + sz * 0.45, 0.86, t);
   }
   for (let i = 0; i < segs; i++) for (let k = 0; k < 2; k++) { const a = b + i * 3 + k; f.t(a, a + 1, a + 3); f.t(a + 1, a + 4, a + 3); }
 }
 /** 花环（局部 XY 平面，正面 +Z） */
 export function wreath(S, x, y, z, r = 0.36, o = {}) {
-  const f = S.f, m = S.m, n = o.n ?? 16; f.mat('smooth', o.color ?? '#7fb08a', { s: 0.35 });
-  for (let i = 0; i < n; i++) for (const k of [0, 1]) { const a = (i + k * 0.5) / n * TAU, t = a + (k ? 0.9 : 0.7); frond(f, x + cos(a) * r * (k ? 1.06 : 0.86), y + sin(a) * r * (k ? 1.06 : 0.86), z + 0.03 + k * 0.03, -sin(t), cos(t), 0.22, r * 0.72, r * 0.42, -0.05, 1, 0.05, 0.2); }
-  const l = m.lod; m.detail(1).mat('leaf', '#4f8a5c', { s: 0.4 }); const p = []; for (let i = 0; i <= 14; i++) { const a = i / 14 * TAU; p.push([x + cos(a) * r, y + sin(a) * r, z + 0.02]); } m.tube(p, r * 0.17, 5, { caps: false });
-  m.detail(2); for (let i = 0; i < 7; i++) { const a = i / 7 * TAU + 0.3; m.mat('smooth', '#d8261c', { e: 0.25 }).bulb(x + cos(a) * r, y + sin(a) * r, z + r * 0.24, r * 0.095, 1); } if (o.lit !== false) for (let i = 0; i < 6; i++) { const a = i / 6 * TAU; bulb(S, x + cos(a) * r * 1.08, y + sin(a) * r * 1.08, z + r * 0.2, 0.024, WARMS[i % 3], 4); }
-  m.detail(1); bow(S, x, y - r * 0.98, z + r * 0.24, r * 0.62, o.bow); m.detail(l);
+  const f = S.f, m = S.m, n = o.n ?? 16, l = m.lod, lf = f.lod; f.detail(1);
+  for (let i = 0; i < n; i++) for (const k of [0, 1]) { const a = (i + k * 0.5) / n * TAU, t = a + (k ? 0.5 : 0.12), c = cos(a), q = sin(a), R = r * (k ? 1.02 : 0.98); f.mat('smooth', k ? '#74b083' : '#5c9a70'); frond(f, x + c * R, y + q * R, z + r * (k ? 0.12 : 0.18), -sin(t), cos(t), 0.1, r * 0.6, r * (k ? 0.46 : 0.4), -0.04, 1, 0.06, 0, [c * (k ? 0.6 : -0.3), q * (k ? 0.6 : -0.3) + 0.12, 0.9]); }
+  m.detail(1).mat('leaf', '#3d7049', { s: 0.1 }); const p = []; for (let i = 0; i <= 12; i++) { const a = i / 12 * TAU; p.push([x + cos(a) * r, y + sin(a) * r, z + r * 0.05]); } m.tube(p, r * 0.2, 5, { caps: false });
+  m.detail(2); for (let i = 0; i < 6; i++) { const a = i / 6 * TAU + 0.3; m.mat('smooth', '#d8261c', { e: 0.25 }).bulb(x + cos(a) * r, y + sin(a) * r, z + r * 0.27, r * 0.095, 1); } if (o.lit !== false) for (let i = 0; i < 6; i++) { const a = i / 6 * TAU; bulb(S, x + cos(a) * r * 1.02, y + sin(a) * r * 1.02, z + r * 0.3, 0.024, WARMS[i % 3], 4); }
+  m.detail(1); bow(S, x, y - r * 0.98, z + r * 0.26, r * 0.62, o.bow); m.detail(l); f.detail(lf);
 }
 /** 蝴蝶结 */
 export function bow(S, x, y, z, s = 0.2, color = '#c91f1c') {
-  const m = S.m; m.mat('cloth', color, { s: 0.2 }); for (const k of [-1, 1]) { m.push(x, y, z, 0, 0, k * 0.42); m.surf([0, 0.35, 0.75, 1], [0, 0.33, 0.67, 1, 1.33, 1.67, 2], (u, v) => { const a = v * PI, w = sin(min(1, u * 1.2) * PI * 0.5) * 0.36; return [k * u * s, cos(a) * w * s * (0.35 + u * 0.75), sin(a) * w * s * 0.75]; }, { flip: k < 0 }); m.pop(); m.push(x, y, z, 0, 0, k * 0.5); m.box(k * s * 0.12, -s * 1.15, 0, s * 0.26, s * 1.1, 0.012, 0); m.pop(); }
-  m.sphere(x, y, z + s * 0.12, s * 0.17, 6);
+  const m = S.m; m.mat('cloth', color, { s: 0.2 }); for (const k of [-1, 1]) { m.push(x, y, z, 0, 0, k * 0.42); m.surf([0, 0.4, 1], [0, 0.4, 0.8, 1.2, 1.6, 2], (u, v) => { const a = v * PI, w = sin(min(1, u * 1.2) * PI * 0.5) * 0.36; return [k * u * s, cos(a) * w * s * (0.35 + u * 0.75), sin(a) * w * s * 0.75]; }, { flip: k < 0 }); m.pop(); m.push(x, y, z, 0, 0, k * 0.5); m.box(k * s * 0.12, -s * 1.15, 0, s * 0.26, s * 1.1, 0.012, 0); m.pop(); }
+  m.bulb(x, y, z + s * 0.12, s * 0.18, 1);
 }
 /** 松枝花彩：沿折线铺枝条，可带灯和蝴蝶结 */
 export function garland(S, pts, o = {}) {
-  const f = S.f, m = S.m, r = o.r ?? 0.11, l = m.lod; m.detail(1).mat('leaf', '#4a8558', { s: 0.6 }).tube(pts, r * 0.62, 5, { caps: false });
-  let acc = 0; const st = o.step ?? 0.13; f.mat('smooth', '#7fb08a', { s: 0.6 });
-  for (let i = 0; i < pts.length - 1; i++) { const a = pts[i], b = pts[i + 1], L = hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]); for (; acc < L; acc += st / S.q) { const t = acc / L, q = S.rng() * TAU, w = 0.75, d = [(b[0] - a[0]) / L, (b[1] - a[1]) / L, (b[2] - a[2]) / L], ox = cos(q), oy = sin(q); frond(f, a[0] + d[0] * L * t, a[1] + d[1] * L * t, a[2] + d[2] * L * t, d[0] * w + ox * (1 - abs(d[0])) * 0.8, d[1] * w + oy * 0.7, d[2] * w + (ox * (1 - abs(d[2]))) * 0.8 + 0.1, r * 2.6, r * 1.5, 0.1, 1, 0.1, 0.4); if (o.lit !== false && S.rng() < 0.45) { m.detail(2); bulb(S, a[0] + d[0] * L * t + ox * r * 0.9, a[1] + d[1] * L * t + oy * r * 0.9, a[2] + d[2] * L * t + abs(ox) * r * 0.7, 0.026, S.rng.pick(o.warm ? WARMS : BULBS), 4); m.detail(1); } } acc -= L; }
+  const f = S.f, m = S.m, r = o.r ?? 0.11, l = m.lod; m.detail(1).mat('leaf', '#3d7049', { s: 0.35 }).tube(pts, r * 0.55, 5, { caps: false });
+  let acc = 0; const st = (o.step ?? 0.13) * 1.15; f.mat('smooth', '#6fa87c', { s: 0.45 }); let flip = 0;
+  for (let i = 0; i < pts.length - 1; i++) { const a = pts[i], b = pts[i + 1], L = hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]); for (; acc < L; acc += st / S.q) { const t = acc / L, w = 0.8, d = [(b[0] - a[0]) / L, (b[1] - a[1]) / L, (b[2] - a[2]) / L];
+    // 两侧交替外张，像捆扎的松枝
+    const q = S.rng(), an = (flip++ % 3) * 2.1 + q, ox = cos(an), oy = sin(an), nx = d[1] * 0 - d[2], nz = d[0], nl = hypot(nx, nz) || 1, sx = nl > 0.2 ? nx / nl : 1, sz = nl > 0.2 ? nz / nl : 0, ux = abs(d[1]) > 0.8 ? 1 : 0, uy = 1 - ux, X = a[0] + d[0] * L * t, Y = a[1] + d[1] * L * t, Z = a[2] + d[2] * L * t, dx = d[0] * w + (sx * ox + ux * oy) * 0.7, dy = d[1] * w + uy * oy * 0.7, dz = d[2] * w + sz * ox * 0.7 + 0.12;
+    frond(f, X, Y, Z, dx, dy, dz, r * 2.5, r * 1.7, 0.1, 1, 0.1, 0.4, [sx * ox * 0.6 + ux * oy * 0.6, 0.35 + uy * oy * 0.7, sz * ox * 0.6 + 0.35]);
+    if (o.lit !== false && S.rng() < 0.42) { m.detail(2); bulb(S, X + (sx * ox + ux * oy) * r * 0.9, Y + uy * oy * r * 0.9, Z + abs(sz * ox) * r * 0.7 + r * 0.5, 0.026, S.rng.pick(o.warm ? WARMS : BULBS), 4); m.detail(1); } } acc -= L; }
   m.detail(l);
 }
 
@@ -116,10 +123,10 @@ export function win(S, x, y, w, h, o = {}) {
   const m = S.m, l0 = m.lod, tr = o.trim ?? '#efe6d6', f = 0.075, d = o.deep ?? 0.085, [ln, uv] = o.shop !== undefined ? shopCell(o.shop) : winCell(o.cell ?? floor(S.rng() * 8));
   m.detail(0).mat(ln, '#ffffff', { e: o.e ?? 1.75, ph: 0 }); m.quad([x - w / 2, y, 0.014], [x + w / 2, y, 0.014], [x + w / 2, y + h, 0.014], [x - w / 2, y + h, 0.014], uv);
   m.detail(1).mat('smooth', tr); const F = (a, b, ww, hh, g) => m.panel(a, b, 0, ww, hh, d, 0.014, g); F(x - w / 2 - f / 2, y - f, f, h + f * 2); F(x + w / 2 + f / 2, y - f, f, h + f * 2); F(x, y - f, w, f, 'x'); F(x, y + h, w, f, 'x');
-  const [mv, mh] = o.mull ?? [1, 2]; m.detail(1); for (let i = 1; i <= mv; i++) m.box(x - w / 2 + w * i / (mv + 1), y, 0.035, 0.034, h, 0.03, 0); for (let i = 1; i <= mh; i++) m.box(x, y + h * i / (mh + 1) - 0.016, 0.035, w, 0.032, 0.026, 0);
+  const [mv, mh] = o.mull ?? [1, 2]; m.detail(1); for (let i = 1; i <= mv; i++) m.bar(x - w / 2 + w * i / (mv + 1), y, 0.014, 0.034, h, 0.036); for (let i = 1; i <= mh; i++) m.bar(x, y + h * i / (mh + 1) - 0.016, 0.014, w, 0.032, 0.032);
   m.panel(x, y - f - 0.055, 0, w + 0.26, 0.06, 0.16, 0.014, 'x'); m.panel(x, y + h + f - 0.005, 0, w + 0.24, 0.06, 0.115, 0.012, 'x');
   m.snow(); m.snowPad(x, y - f + 0.004, 0.085, w + 0.2, 0.15, 0.075, { ov: 0.012, dr: 0.02, step: 0.6 }); m.detail(2).snowPad(x, y + h + f + 0.054, 0.058, w + 0.2, 0.1, 0.06, { ov: 0.012, dr: 0.015, step: 0.8 });
-  if (o.shut) for (const k of [-1, 1]) { const sw = w * 0.48, X = x + k * (w / 2 + f + sw / 2 + 0.01); m.detail(1).mat('paint', o.shut, { s: 0.15 }); m.panel(X, y - 0.04, 0, sw, h + 0.08, 0.046, 0.008); m.detail(2); for (const q of [0.16, 0.8]) m.box(X, y + h * q, 0.056, sw - 0.04, 0.07, 0.022, 0); }
+  if (o.shut) for (const k of [-1, 1]) { const sw = w * 0.48, X = x + k * (w / 2 + f + sw / 2 + 0.01); m.detail(1).mat('paint', o.shut, { s: 0.15 }); m.panel(X, y - 0.04, 0, sw, h + 0.08, 0.046, 0.008); m.detail(2); for (const q of [0.16, 0.8]) m.bar(X, y + h * q, 0.045, sw - 0.04, 0.07, 0.022); }
   if (o.box) { m.detail(1).mat('timber', '#6a3f26', { s: 0.1 }); m.box(x, y - f - 0.27, 0.15, w + 0.06, 0.2, 0.22, 0.016, 'x'); const fr = S.f; fr.mat('smooth', '#86b58f', { s: 0.8 }); const n = round((w + 0.1) / 0.13 * S.q); for (let i = 0; i < n; i++) { const a = x - w / 2 + (i + 0.5) / n * w; frond(fr, a, y - f - 0.1, 0.16, (S.rng() - 0.5) * 1.2, 0.55, 0.8, 0.26 + S.rng() * 0.1, 0.17, 0.75, 2, 0.1); } m.detail(2); for (let i = 0; i < 5; i++) m.mat('smooth', '#d8261c', { e: 0.15 }).bulb(x + (i / 4 - 0.5) * w * 0.86, y - f - 0.06, 0.27, 0.04, 1); }
   m.detail(l0);
 }

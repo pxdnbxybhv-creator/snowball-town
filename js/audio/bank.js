@@ -15,13 +15,16 @@ export class Bank {
   _go() {
     const list = itemList();
     try {
-      const w = new Worker(new URL('./bank.worker.js', import.meta.url), { type: 'module' }); let got = 0;
-      w.onmessage = (e) => { if (!e.data) { this.done = true; w.terminate(); return; } got++; this.put(e.data); };
-      w.onerror = (e) => { e.preventDefault?.(); w.terminate(); if (!this.done) this._slice(list.filter((id) => !this.map.has(id))); };
+      const w = new Worker(new URL('./bank.worker.js', import.meta.url), { type: 'module' }); let last = performance.now(), dead = false;
+      // Worker 载入失败、模块类型不支持或中途没了动静：把剩下的放到主线程空闲时算
+      const fall = () => { if (dead) return; dead = true; clearInterval(dog); w.terminate(); if (!this.done) this._slice(list.filter((id) => !this.map.has(id))); };
+      const dog = setInterval(() => { if (document.hidden) last = performance.now(); else if (performance.now() - last > 9000) fall(); }, 1500);
+      w.onmessage = (e) => { if (dead) return; last = performance.now(); if (!e.data) { this.done = true; dead = true; clearInterval(dog); w.terminate(); return; } try { this.put(e.data); } catch (x) { console.warn('采样载入失败', e.data.id, x); } };
+      w.onerror = (e) => { e.preventDefault?.(); fall(); }; w.onmessageerror = fall;
       w.postMessage(list);
     } catch { this._slice(list); }
   }
-  _slice(list) { const next = () => { const id = list.shift(); if (!id) { this.done = true; return; } this.put(renderItem(id)); setTimeout(next, 24); }; next(); }
+  _slice(list) { const next = () => { const id = list.shift(); if (!id) { this.done = true; return; } try { this.put(renderItem(id)); } catch (x) { console.warn('采样合成失败', id, x); } setTimeout(next, 24); }; next(); }
   /** 测试用：同步算完 */
   all() { for (const id of itemList()) if (!this.map.has(id)) this.put(renderItem(id)); this.done = this.begun = true; }
   put(r) {

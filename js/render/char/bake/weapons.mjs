@@ -101,7 +101,7 @@ function rocket(hi) {
 }
 
 /** 手中的雪球（单位半径 0.1） */
-const snowball = (hi) => { const m = new Mesh(); ball(m, [0, 0, 0], 0.1, { n: hi ? 18 : 9, nv: hi ? 12 : 6, lump: 0.13, lf: 2.6, pal: PAL.SNOW, mat: MAT.SNOW, uv: [3, 1.6] }); return m; };
+const snowball = (hi) => { const m = new Mesh(); ball(m, [0, 0, 0], 0.1, { n: hi ? 26 : 9, nv: hi ? 16 : 6, lump: 0.13, lf: 2.6, pal: PAL.SNOW, mat: MAT.SNOW, uv: [3, 1.6] }); return m; };
 
 /** KO 雪人身体；头心在 y=1.32，戴角色自己的帽子 */
 function snowman(hi) {

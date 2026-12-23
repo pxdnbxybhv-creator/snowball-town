@@ -9,7 +9,7 @@ const T = {
   [MAT.SKIN]: [0.62, 0, 0.35, 0.10, LAYER.SOFT, 0.03, 0.10, 6], [MAT.FACE]: [0.58, 0, 0.35, 0.08, LAYER.SOFT, 0.03, 0.12, 6],
   [MAT.PUFFER]: [0.5, 0, 0.25, 0.75, LAYER.PUFFER, 0.30, 0.22, 1], [MAT.KNIT]: [0.95, 0, 0.8, 1.15, LAYER.KNIT, 0.62, 0, 1],
   [MAT.FUR]: [1, 0, 1.2, 1.0, LAYER.FUR, 0.42, 0, 1], [MAT.CANVAS]: [0.86, 0, 0.3, 0.55, LAYER.WEAVE, 0.26, 0, 1],
-  [MAT.LEATHER]: [0.52, 0, 0.1, 0.35, LAYER.SOFT, 0.14, 0.2, 2], [MAT.HAIR]: [0.55, 0, 0.45, 0.85, LAYER.HAIR, 0.5, 0.18, 1],
+  [MAT.LEATHER]: [0.52, 0, 0.1, 0.35, LAYER.SOFT, 0.14, 0.2, 2], [MAT.HAIR]: [0.62, 0, 0.35, 0.6, LAYER.HAIR, 0.5, 0.1, 1],
   [MAT.METAL]: [0.28, 0.75, 0, 0.10, LAYER.SOFT, 0.06, 1, 3], [MAT.GLOSS]: [0.2, 0, 0, 0.06, LAYER.SOFT, 0.02, 0.6, 3],
   [MAT.WOOD]: [0.5, 0, 0, 0.35, LAYER.WOOD, 0.4, 0.25, 1], [MAT.SNOW]: [0.8, 0, 0.5, 0.8, LAYER.SNOW, 0.14, 0, 1],
   [MAT.CANDY]: [0.24, 0, 0, 0.05, LAYER.SOFT, 0.02, 0.6, 3], [MAT.FELT]: [0.96, 0, 0.7, 0.45, LAYER.SOFT, 0.16, 0, 4],
@@ -22,7 +22,7 @@ const VERT = /* glsl */`
 attribute vec4 aInfo;
 uniform vec3 uPal[${PAL_N}];
 flat varying vec3 vCol; flat varying vec3 vCol2; flat varying vec4 vTa; flat varying vec4 vTb; flat varying vec2 vKind;
-varying vec2 vDuv; varying float vAo; varying vec3 vBind;
+varying vec2 vDuv; varying float vAo; varying vec3 vBind; varying vec3 vBnr;
 #ifdef USE_INSTANCING
 attribute vec4 aState; attribute vec4 aTint; flat varying vec4 vState; uniform vec3 uPivot;
 #endif
@@ -31,7 +31,7 @@ const vec4 TA[16] = ${TAB(0)}; const vec4 TB[16] = ${TAB(4)};
 const VMAIN = /* glsl */`
 {
   int k = int(aInfo.x + 0.5), m = int(aInfo.y + 0.5);
-  vCol = uPal[k]; vCol2 = uPal[min(k + 1, ${PAL_N - 1})]; vTa = TA[m]; vTb = TB[m]; vKind = vec2(aInfo.y, aInfo.w); vDuv = uv; vAo = aInfo.z / 255.0; vBind = position;
+  vCol = uPal[k]; vCol2 = uPal[min(k + 1, ${PAL_N - 1})]; vTa = TA[m]; vTb = TB[m]; vKind = vec2(aInfo.y, aInfo.w); vDuv = uv; vAo = aInfo.z / 255.0; vBind = position; vBnr = normal;
   #ifdef USE_INSTANCING
   if (k == ${PAL.TINT}) vCol = aTint.rgb; vState = vec4(aState.xyz, 0.0);
   // 弹仓里的雪球：序号超过剩余弹量就收起；弹鼓绕 X 轴转动
@@ -42,9 +42,9 @@ const VMAIN = /* glsl */`
 `;
 const FRAG = /* glsl */`
 uniform highp sampler2DArray uDetail; uniform sampler2D uAtlas;
-uniform vec3 uPal[${PAL_N}]; uniform vec4 uFace; uniform float uEmblem; uniform float uGlowT;
+uniform vec3 uPal[${PAL_N}]; uniform vec4 uFace; uniform float uEmblem; uniform float uGlowT; uniform vec4 uKey;
 flat varying vec3 vCol; flat varying vec3 vCol2; flat varying vec4 vTa; flat varying vec4 vTb; flat varying vec2 vKind;
-varying vec2 vDuv; varying float vAo; varying vec3 vBind;
+varying vec2 vDuv; varying float vAo; varying vec3 vBind; varying vec3 vBnr;
 #ifdef USE_INSTANCING
 flat varying vec4 vState;
 #define uState vState
@@ -86,7 +86,8 @@ const FCOLOR = /* glsl */`
   float a = vAo; vec3 aoC = pow(vec3(a), m <= 1 ? vec3(0.55, 0.95, 1.05) : vec3(0.95, 0.92, 0.85));
   c *= mix(vec3(1.0), aoC, 0.92);
   kidRough = rough;
-  diffuseColor.rgb = c;
+  // 收一点最高通道，避免饱和色在路灯下整片过曝
+  diffuseColor.rgb = c * (0.9 - 0.16 * smoothstep(0.35, 0.9, max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b))));
 }
 `;
 const FNORMAL = /* glsl */`
@@ -98,10 +99,12 @@ const FNORMAL = /* glsl */`
   // 身上沾雪：朝上与迎击面先覆盖，按绑定姿势取噪声，不会随移动滑动
   kidCover = 0.0;
   if (uState.x > 0.004) {
-    vec3 wn = (vec4(normal, 0.0) * viewMatrix).xyz; vec4 sA = texture(uDetail, vec3(vBind.xy * 2.1 + vBind.z * 1.7, 7.0)), sB = texture(uDetail, vec3(vBind.zy * 5.3 + vBind.x * 4.1, 7.0));
-    float cv = wn.y * 0.4 + (sA.b - 0.5) * 1.2 + (sB.b - 0.5) * 0.55, lim = mix(0.9, -0.62, uState.x); kidCover = smoothstep(lim, lim + 0.26, cv);
+    vec3 wn = (vec4(normal, 0.0) * viewMatrix).xyz, bw = vBnr * vBnr, q = vBind * 1.5; bw /= bw.x + bw.y + bw.z + 1e-4;
+    vec4 sB = texture(uDetail, vec3(q.zy, 7.0)) * bw.x + texture(uDetail, vec3(q.xz + 0.37, 7.0)) * bw.y + texture(uDetail, vec3(q.xy + 0.71, 7.0)) * bw.z;
+    // 满值时也只盖住朝上的面和零星雪块，衣服颜色（队伍色）始终看得见
+    float cv = wn.y * 0.5 + (sB.b - 0.5) * 1.5, lim = mix(1.0, 0.2, uState.x); kidCover = smoothstep(lim, lim + 0.12, cv);
     if (vKind.x == 1.0) kidCover *= smoothstep(0.02, 0.09, length(vec2(abs(vDuv.x) - 0.087, vDuv.y + 0.01)) - 0.02);
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.91, 0.98) * mix(0.8, 1.0, sB.b), kidCover); normal = normalize(mix(normal, normalize(vNormal * faceDirection), kidCover * 0.6)); roughnessFactor = mix(roughnessFactor, 0.85, kidCover); metalnessFactor *= 1.0 - kidCover;
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.86, 0.91, 0.98) * mix(0.85, 1.0, sB.b), kidCover); normal = normalize(mix(normal, normalize(vNormal * faceDirection), kidCover * 0.6)); roughnessFactor = mix(roughnessFactor, 0.85, kidCover); metalnessFactor *= 1.0 - kidCover;
   }
 }
 `;
@@ -110,11 +113,19 @@ const FLIGHT = /* glsl */`
   vec3 V = normalize(vViewPosition), wn = (vec4(normal, 0.0) * viewMatrix).xyz, wr = (vec4(reflect(-V, normal), 0.0) * viewMatrix).xyz; float nv = clamp(dot(normal, V), 0.0, 1.0), fr = pow(1.0 - nv, 4.0);
   // 绒毛感：掠射角处的柔光；以及一点自身底光，避免阴影里死黑
   totalEmissiveRadiance += diffuseColor.rgb * (vTa.z * pow(1.0 - nv, 2.5) * 0.30 * vAo + 0.035) * vec3(0.85, 0.95, 1.15);
-  // 玩具光泽：廉价的假环境反射（冷天光 + 一圈暖窗光）
+  // 跟随镜头的柔和补光：对局里很弱，只保证不死黑；大厅与领奖台作正面主光
+  totalEmissiveRadiance += diffuseColor.rgb * uKey.w * mix(vec3(0.62, 0.8, 1.25), vec3(1.25, 0.98, 0.74), smoothstep(0.2, 0.5, uKey.w)) * (0.25 + 0.75 * max(dot(normal, uKey.xyz), 0.0)) * (0.3 + 0.7 * vAo) * (1.0 - kidCover * 0.4);
+  // 皮肤的次表面暖色
+  if (vKind.x < 1.5) totalEmissiveRadiance += diffuseColor.rgb * vec3(0.10, 0.035, 0.015) * (1.0 - kidEye);
+  // 玩具光泽：廉价的假环境反射（冷天光 + 一圈暖窗光）；有环境贴图时只作点缀
   float gl = max(vTb.z, kidEye * 0.25) * (1.0 - kidCover);
   if (gl > 0.0) {
     vec3 sky = mix(vec3(0.05, 0.07, 0.13), vec3(0.34, 0.48, 0.85), smoothstep(-0.15, 0.85, wr.y)); float hz = exp(-pow((wr.y - 0.06) * 5.0, 2.0)) * (0.45 + 0.55 * smoothstep(0.0, 0.6, sin(atan(wr.x, wr.z) * 7.0 + 1.0)));
-    vec3 env = sky + vec3(1.0, 0.56, 0.24) * hz * 0.85; vec3 f0 = mix(vec3(0.045), diffuseColor.rgb, step(0.5, vTa.y)); totalEmissiveRadiance += env * (f0 + (1.0 - f0) * fr * (1.0 - kidRough * 0.6)) * gl * mix(1.0, 0.5, kidRough) * (0.4 + 0.6 * vAo);
+    vec3 env = sky + vec3(1.0, 0.56, 0.24) * hz * 0.85; vec3 f0 = mix(vec3(0.045), diffuseColor.rgb, step(0.5, vTa.y)); totalEmissiveRadiance += env * (f0 + (1.0 - f0) * fr * (1.0 - kidRough * 0.6)) * gl * mix(1.0, 0.5, kidRough) * (0.4 + 0.6 * vAo)
+    #ifdef USE_ENVMAP
+    * 0.45
+    #endif
+    ;
   }
   // 重生保护：霜蓝呼吸光；受击瞬间泛白
   float pr = uState.z; if (pr > 0.0) totalEmissiveRadiance += vec3(0.35, 0.72, 1.3) * pr * (0.10 + pow(1.0 - nv, 2.0) * 1.1 + 0.35 * smoothstep(0.86, 1.0, sin(vBind.y * 16.0 - uGlowT * 7.0)));
@@ -123,10 +134,10 @@ const FLIGHT = /* glsl */`
 `;
 
 let shared = null;
-export function sharedTextures() { return shared || (shared = { uDetail: { value: detailTexture() }, uAtlas: { value: faceAtlas() }, uGlowT: { value: 0 } }); }
+export function sharedTextures() { return shared || (shared = { uDetail: { value: detailTexture() }, uAtlas: { value: faceAtlas() }, uGlowT: { value: 0 }, uKey: { value: new THREE.Vector4(-0.32, 0.47, 0.82, 0.1) } }); }
 
 /** 建一个角色材质；返回 {mat, u}，u 为逐角色 uniform */
-export function kidMaterial({ palette, emblem = 0, wrap = 0.5, rim = 1.0, pivot = null, glass = false } = {}) {
+export function kidMaterial({ palette, emblem = 0, wrap = 0.42, rim = 0.95, pivot = null, glass = false } = {}) {
   const sh = sharedTextures();
   const u = { uPal: { value: palette }, uFace: { value: new THREE.Vector4(0, 0, 1, 0) }, uState: { value: new THREE.Vector4(0, 1, 0, 0) }, uEmblem: { value: emblem }, uPivot: { value: pivot || new THREE.Vector3() } };
   const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 1, metalness: 1, transparent: glass, depthWrite: !glass });
@@ -139,7 +150,7 @@ export function kidMaterial({ palette, emblem = 0, wrap = 0.5, rim = 1.0, pivot 
     if (glass) s.fragmentShader = s.fragmentShader.replace('#include <opaque_fragment>', 'diffuseColor.a = clamp(0.16 + pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 2.0) * 0.6 + dot(totalEmissiveRadiance, vec3(0.3)), 0.0, 0.92);\n#include <opaque_fragment>');
   };
   mat.customProgramCacheKey = () => (glass ? 'kid1g' : 'kid1');
-  townMaterial(mat, { snow: 0, wrap, rim, sparkle: 0 });
+  townMaterial(mat, { snow: 0, wrap, rim, sparkle: 0, lamp: 0.74 });
   return { mat, u };
 }
 

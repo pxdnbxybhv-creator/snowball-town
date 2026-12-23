@@ -53,11 +53,11 @@ function armR(hi) {
   const vs = [-0.095, -0.075, ...quiltSamples(SQ, hi ? [0, 0.06, 0.2, 0.5, 0.8, 0.94] : [0, 0.2, 0.5, 0.8])];
   m.surf((u, v) => { const [p] = quilt(SQ, v), r = SR(v) + p * 0.016 - 0.006, a = u * TAU; return [Math.sin(a) * r, -v, -Math.cos(a) * r * 1.02]; }, { nu: hi ? 22 : 12, vs, pal: PAL.JACKET, mat: MAT.PUFFER, w, uv: (u, v) => [u * 4, v < SQ[0] ? 0.5 : quilt(SQ, Math.min(v, SQ[5] - 1e-5))[1]], out: [0, -0.1, 0] });
   // 毛绒手套口
-  m.surf((u, v) => { const a = u * TAU, r = 0.058 + 0.014 * Math.pow(Math.sin(Math.PI * clamp(v, 0.02, 0.98)), 0.5); return [Math.sin(a) * r, -mix(0.322, 0.385, v), -Math.cos(a) * r]; }, { nu: hi ? 18 : 10, vs: hi ? [0, 0.08, 0.3, 0.6, 0.9, 1] : [0, 0.3, 0.8, 1], pal: PAL.HATTRIM, mat: MAT.FUR, w: () => [[B.handR, 1]], uv: [3, 0.5], out: [0, -0.35, 0] });
+  m.surf((u, v) => { const a = u * TAU, r = v < 0 || v > 1 ? 0.034 : 0.058 + 0.016 * Math.pow(Math.sin(Math.PI * clamp(v, 0.02, 0.98)), 0.5) + (hi ? 0.0025 * noise(Math.sin(a) * 9, v * 5, Math.cos(a) * 9) : 0); return [Math.sin(a) * r, -mix(0.322, 0.39, clamp(v)), -Math.cos(a) * r]; }, { nu: hi ? 20 : 10, vs: hi ? [-0.01, 0, 0.08, 0.3, 0.6, 0.9, 1, 1.01] : [-0.01, 0, 0.3, 0.8, 1, 1.01], pal: PAL.HATTRIM, mat: MAT.FUR, w: () => [[B.handR, 1]], uv: [3, 0.5], out: [0, -0.35, 0] });
   // 连指手套
   const y0 = -L;
   const f = (x, y, z) => { y -= y0; let d = S.ell(x, y, z, [0, -0.066, 0.004], [0.047, 0.08, 0.06]); d = S.un(d, S.cap(x, y, z, [-0.004, -0.03, -0.03], [-0.012, -0.066, -0.074], 0.026, 0.022), 0.022); return S.un(d, S.cap(x, y, z, [0, 0.02, 0], [0, -0.03, 0], 0.045), 0.03); };
-  m.sdf(f, { min: [-0.075, y0 - 0.165, -0.115], max: [0.075, y0 + 0.085, 0.085], res: hi ? 0.0175 : 0.028, pal: PAL.MITT, mat: MAT.KNIT, w: () => [[B.handR, 1]], uv: (u, v, p) => [(Math.atan2(p[0], -p[2]) / TAU + 0.5) * 3, p[1] * 9], wrapU: 3 });
+  m.sdf(f, { min: [-0.075, y0 - 0.165, -0.115], max: [0.075, y0 + 0.085, 0.085], res: hi ? 0.0175 : 0.028, pal: PAL.MITT, mat: MAT.KNIT, w: () => [[B.handR, 1]], uv: (u, v, p) => [p[2] * 9, p[1] * 9] });
   return m;
 }
 const mirrorBone = { [B.armR]: B.armL, [B.foreR]: B.foreL, [B.handR]: B.handL, [B.thighR]: B.thighL, [B.shinR]: B.shinL, [B.footR]: B.footL, [B.hairR]: B.hairL, [B.hatB]: B.hatA };
@@ -71,7 +71,7 @@ function legR(hi) {
   const w = (p) => { const y = p[1], h = ss(LEG.hip + 0.03, LEG.hip - 0.05, y), k = ss(LEG.hip - LEG.up + 0.055, LEG.hip - LEG.up - 0.055, y); return [[B.hips, 1 - h], [B.thighR, h * (1 - k)], [B.shinR, h * k]]; };
   m.surf((u, v) => { const a = u * TAU, y = mix(0.12, 0.55, v), fold = (0.0075 * Math.sin(y * 105 + Math.sin(a) * 1.1) * (1 - ss(0.22, 0.36, y)) + 0.003 * Math.sin(y * 60 + a * 2)) * ss(0.11, 0.15, y), r = R(y) + fold; return [X - 0.006 * ss(0.3, 0.5, y) + Math.sin(a) * r, y, -Math.cos(a) * r * 1.02]; }, { nu: hi ? 18 : 10, nv: hi ? 16 : 7, pal: PAL.PANTS, mat: MAT.CANVAS, w, uv: [3, 3], out: [X, 0.3, 0] });
   // 靴子
-  const fw = () => [[B.footR, 1]], res = hi ? 0.0195 : 0.027;
+  const fw = (p) => { const k = 0.8 * ss(0.095, 0.185, p[1]); return [[B.footR, 1 - k], [B.shinR, k]]; }, res = hi ? 0.0195 : 0.027;
   const foot = (x, y, z, e) => S.cap((x - X) / 1.06, y, z, [0, 0.064, -0.09], [0, 0.064, 0.04], 0.064 + e, 0.058 + e);
   m.sdf((x, y, z) => { const d = S.un(foot(x, y, z, 0), S.cap(x - X, y, z, [0, 0.09, 0.022], [0, 0.165, 0.006], 0.064, 0.07), 0.05); return S.sub(d, y - 0.018, 0.01); }, { min: [X - 0.1, -0.02, -0.19], max: [X + 0.1, 0.26, 0.14], res, pal: PAL.BOOT, mat: MAT.LEATHER, w: fw, uv: (u, v, p) => [p[2] * 7 + p[0] * 4, p[1] * 7] });
   // 鞋底

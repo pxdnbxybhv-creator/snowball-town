@@ -6,6 +6,8 @@ import { loadTextures, makeTownMat, makeFrondMat } from './mats.js';
 import { buildProp, buildStrings, buildOutskirts, buildPileMark } from './build-props.js';
 import { Dynamic } from './dynamic.js';
 
+/** 各画质的距离分级（米，量到区块近侧）：[细节档消失, 常规档消失] */
+const LOD = { high: [16, 52], medium: [10, 38], low: [-99, 15] };
 const CELL = 24;                                   // 区块边长（米）
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
@@ -16,8 +18,8 @@ export class Town {
     const q = this.stage.quality, k = q === 'low' ? 0.5 : 1; this.quality = q; progress?.(0.02);
     this.tex = await loadTextures(q, (v) => progress?.(0.02 + v * 0.3));
     this.mat = makeTownMat(this.tex); this.frondMat = makeFrondMat(this.tex);
-    const secs = new Map(), smoke = [], clock = [], spin = [];
-    const sec = (x, z) => { const i = Math.max(-3, Math.min(2, Math.floor(x / CELL))), j = Math.max(-3, Math.min(2, Math.floor(z / CELL))), key = i + ',' + j; let s = secs.get(key); if (!s) secs.set(key, s = { m: new Mesher(key, 30000, 60000), f: new Mesher(key + 'f', 8000, 16000), smoke, clock, spin, q: k, world: this.world, seed: (i + 9) * 31 + j + 9 }); return s; };
+    const secs = new Map(), smoke = [], clock = [], spin = [], bulbs = [];
+    const sec = (x, z) => { const i = Math.max(-3, Math.min(2, Math.floor(x / CELL))), j = Math.max(-3, Math.min(2, Math.floor(z / CELL))), key = i + ',' + j; let s = secs.get(key); if (!s) { secs.set(key, s = { m: new Mesher(key, 30000, 60000), f: new Mesher(key + 'f', 8000, 16000), smoke, clock, spin, bulbs, q: k, world: this.world, seed: (i + 9) * 31 + j + 9 }); s.m.noFine = s.f.noFine = s.m.lean = k < 1; } return s; };   // 低画质不生成细节档
     const P = this.layout.props; let t0 = performance.now();
     for (let i = 0; i < P.length; i++) {
       const p = P[i], S = sec(p.x, p.z); S.rng = mulberry(i * 7919 + 13); buildProp(S, p);
@@ -25,23 +27,34 @@ export class Town {
     }
     { const S = sec(0, 0); S.rng = mulberry(5); buildStrings(sec, this.layout, mulberry(77)); this.layout.piles.forEach((p, i) => { const q = sec(p.x, p.z); q.rng = mulberry(i * 31 + 7); buildPileMark(q, p); }); } await tick();
     // 镇外远景单独成块：不投影
-    const far = { m: new Mesher('far', 20000, 40000), f: new Mesher('farf', 30000, 60000), smoke, clock, spin, q: k, world: this.world, rng: mulberry(99) }; buildOutskirts(far, this.layout); progress?.(0.9); await tick();
-    for (const [key, s] of [...secs, ['far', far]]) for (const [ms, mat] of [[s.m, this.mat], [s.f, this.frondMat]]) { if (!ms.tris) continue; this._chunk(ms, mat, key === 'far'); }
+    const fars = new Map(), farRng = mulberry(99), sector = (a) => { const i = Math.floor(((a / (Math.PI * 2)) % 1 + 1) % 1 * 8) & 7; let s = fars.get(i); if (!s) { fars.set(i, s = { m: new Mesher('far' + i, 6000, 9000), f: new Mesher('farf' + i, 16, 16), smoke, clock, spin, bulbs, q: k, world: this.world, rng: farRng }); s.m.gy = s.f.gy = null; s.m.noFine = s.m.lean = k < 1; } return s; };
+    buildOutskirts(sector, this.layout); progress?.(0.9); await tick();
+    for (const s of [...secs.values(), ...fars.values()]) for (const [ms, mat] of [[s.m, this.mat], [s.f, this.frondMat]]) { if (ms.tris) this._chunk(ms, mat, ms.name.startsWith('far')); }
     await tick();
-    this.dyn = new Dynamic(this, { smoke, fire: smoke.fire || [], clock, spin }); progress?.(1);
+    this.dyn = new Dynamic(this, { smoke, fire: smoke.fire || [], clock, spin, bulbs: k < 1 ? bulbs.filter((b) => b[7] < 2) : bulbs }); progress?.(1);
   }
 
   _chunk(ms, mat, far) {
     const g = ms.geometry(), me = new THREE.Mesh(g, mat), L = g.userData.lod; me.name = 'town:' + ms.name; me.castShadow = !far; me.receiveShadow = !far; me.matrixAutoUpdate = false; me.updateMatrix();
     // 阴影只画结构档，省掉窗棂、灯泡等小三角形
-    me.onBeforeShadow = () => { g.drawRange.count = L[0]; }; me.onAfterShadow = () => { g.drawRange.count = me.userData.n; }; me.userData.n = L[2]; g.setDrawRange(0, L[2]);
-    this.group.add(me); this.chunks.push({ me, L, c: g.boundingSphere.center, r: g.boundingSphere.radius, far });
+    const rec = { me, L, c: g.boundingSphere.center, r: g.boundingSphere.radius, far, sh: true, box: g.boundingBox };
+    me.onBeforeShadow = () => { g.drawRange.count = rec.sh ? L[0] : 0; }; me.onAfterShadow = () => { g.drawRange.count = me.userData.n; }; me.userData.n = L[3]; g.setDrawRange(0, L[3]);
+    this.group.add(me); this.chunks.push(rec);
   }
 
   /** match 为 null 时（大厅）只做环境动画 */
   update(dt, view, match) {
-    const cam = this.stage.camera.position, low = this.stage.quality === 'low';
-    for (const k of this.chunks) { const d = Math.hypot(cam.x - k.c.x, cam.z - k.c.z) - k.r * 0.6, n = low || d > 38 ? k.L[1] : k.L[2]; if (k.me.userData.n !== n) { k.me.userData.n = n; k.me.geometry.drawRange.count = n; } }
+    const cam = this.stage.camera.position, [D1, D0] = LOD[this.stage.quality] || LOD.high;
+    for (const k of this.chunks) { const d = Math.hypot(cam.x - k.c.x, cam.z - k.c.z) - k.r * 0.6, n = d > D0 && !k.far ? k.L[1] : d > D1 ? k.L[2] : k.L[3]; if (k.me.userData.n !== n) { k.me.userData.n = n; k.me.geometry.drawRange.count = n; } }
+    // 阴影：按光照空间里的真实包围盒再筛一遍（包围球太松）
+    const X = this.stage._bx, Y = this.stage._by, sun = this.stage.sun;
+    if (X && sun) {
+      const t = sun.target.position, a0 = t.dot(X), b0 = t.dot(Y), R = this.stage.range + 1.5;
+      for (const k of this.chunks) {
+        if (k.far) continue; if (!k.ls) { const b = k.box, q = k.ls = [1e9, -1e9, 1e9, -1e9]; for (let i = 0; i < 8; i++) { const x = i & 1 ? b.max.x : b.min.x, y = i & 2 ? b.max.y : b.min.y, z = i & 4 ? b.max.z : b.min.z, a = x * X.x + y * X.y + z * X.z, c = x * Y.x + y * Y.y + z * Y.z; q[0] = Math.min(q[0], a); q[1] = Math.max(q[1], a); q[2] = Math.min(q[2], c); q[3] = Math.max(q[3], c); } }
+        const q = k.ls; k.sh = q[1] > a0 - R && q[0] < a0 + R && q[3] > b0 - R && q[2] < b0 + R;
+      }
+    }
     this.dyn?.update(dt, view, match);
   }
   onEvent(ev, match) { this.dyn?.onEvent(ev, match); }

@@ -10,6 +10,8 @@ const CAT = { shot: [6, 0.028], impact: [7, 0.03], step: [5, 0.045], body: [5, 0
 const MAT = { snow: 'hitSnow', road: 'hitStone', stone: 'hitStone', wood: 'hitWood', metal: 'hitMetal', glass: 'hitGlass', foliage: 'hitFoliage', ice: 'hitIce', cloth: 'hitCloth', air: 'hitSnow', player: 'hitBody' };
 const STEP = { snow: 'stepSnow', road: 'stepStone', stone: 'stepStone', wood: 'stepWood', ice: 'stepIce' };
 const R = (a, b) => a + (b - a) * Math.random();
+/** 音量滑杆 → 增益；存档里的坏值按默认处理 */
+const vol = (v, d) => clamp(Number.isFinite(+v) ? +v : d, 0, 1) ** 1.5;
 
 export class GameAudio {
   constructor(settings, opt = {}) {
@@ -22,10 +24,11 @@ export class GameAudio {
   // ---------- 生命周期 ----------
   /** 首次用户手势时调用，可重复调用（每次手势都会调到，用来从 interrupted / suspended 恢复） */
   unlock() {
+    if (this.dead) return;                    // 初始化失败过就不再反复创建（iOS 限制 AudioContext 个数）
     if (!this.ctx) {
       const AC = window.AudioContext || /** @type {any} */ (window).webkitAudioContext; if (!AC) return;
-      try { this.ctx = new AC({ latencyHint: 'interactive' }); } catch { try { this.ctx = new AC(); } catch { return; } }
-      try { this._build(); } catch (e) { console.warn('音频初始化失败', e); this.ctx = null; this.dead = true; return; }
+      try { this.ctx = new AC({ latencyHint: 'interactive' }); } catch { try { this.ctx = new AC(); } catch { this.ctx = null; this.dead = true; return; } }
+      try { this._build(); } catch (e) { console.warn('音频初始化失败，本局静音', e); try { this.ctx.close(); } catch { /* 忽略 */ } this.ctx = null; this.mus = null; this.dead = true; return; }
       this.ctx.onstatechange = () => { const c = this.ctx; if (/** @type {any} */ (c.state) === 'interrupted' && !document.hidden) setTimeout(() => this._resume(), 400); };   // 来电、Siri 打断后自动恢复
       try { const s = this.ctx.createBufferSource(); s.buffer = this.ctx.createBuffer(1, 1, 22050); s.connect(this.ctx.destination); s.start(0); } catch { /* 老系统解锁用，失败无妨 */ }
     }
@@ -54,10 +57,10 @@ export class GameAudio {
   }
   /** 音量设置变化 */
   applySettings() {
-    if (!this.ctx) return; this.mus.cap = this.opt.ctx ? 1e9 : this.settings.quality === 'low' ? 56 : 100; const t = this.ctx.currentTime, m = clamp(this.settings.music ?? 0.6, 0, 1) ** 1.5, s = clamp(this.settings.sfx ?? 0.9, 0, 1) ** 1.5;
+    if (!this.ctx) return; this.mus.cap = this.opt.ctx ? 1e9 : this.settings.quality === 'low' ? 56 : 100; const t = this.ctx.currentTime, m = vol(this.settings.music, 0.6), s = vol(this.settings.sfx, 0.9);
     this._set(this.musicVol.gain, m * 1.25 * (this.paused ? 0.4 : 1), 0.08, t); this._set(this.sfxVol.gain, s * 0.95, 0.05, t); this._set(this.uiVol.gain, s * 0.7, 0.05, t);
   }
-  _set(p, v, tc, t = this.ctx.currentTime) { if (this.opt.ctx) p.value = v; else p.setTargetAtTime(v, t, tc); }
+  _set(p, v, tc, t = this.ctx.currentTime) { if (!Number.isFinite(v)) return; if (this.opt.ctx) p.value = v; else p.setTargetAtTime(v, t, tc); }
 
   /** 'menu' | 'match' | 'overtime' | 'results' | null */
   music(track) {
@@ -82,7 +85,7 @@ export class GameAudio {
     const S = SFX[name], b = this.bank.get(name.includes(':') ? name : `s:${name}:${S ? (Math.random() * S.v) | 0 : 0}`); if (!b) return null;
     const cat = o.cat || 'misc', lim = CAT[cat], now = c.currentTime + this.offset; let g = o.g ?? 1, pan = o.pan ?? 0, lp = 20000, wet = o.wet ?? 0.05;
     if (o.pos) { const q = this._space(o.pos, o.ref ?? 6, o.far ?? 60); if (!q) return null; g *= q.g; pan = q.pan; lp = q.lp; wet = q.wet; }
-    if (g < 0.006) return null; const lt = this.last[cat] ?? -9; if (now - lt < lim[1] && !o.force) return null;
+    if (!(g >= 0.006) || !Number.isFinite(g + pan + lp + wet + (o.rate ?? 1) + (o.delay || 0))) return null; const lt = this.last[cat] ?? -9; if (now - lt < lim[1] && !o.force) return null;
     // 同类超限：顶掉最弱的一个
     let n = 0, weak = null, all = 0; for (let i = this.voices.length - 1; i >= 0; i--) { const v = this.voices[i]; if (v.end <= now) { this.voices.splice(i, 1); continue; } all++; if (v.cat === cat) { n++; if (!weak || v.g < weak.g) weak = v; } }
     if (n >= lim[0] || all >= 34) { if (!weak || weak.g > g * 1.1) return null; this._kill(weak); }
@@ -106,6 +109,7 @@ export class GameAudio {
   _loop(key, name, g, rate = 1, pan = 0, lp = 20000) {
     let L = this.loops.get(key); const c = this.ctx; if (!c || c.state !== 'running') return; const t = c.currentTime;
     if (!L) { if (g <= 0.004) return; const b = this.bank.get(`s:${name}`); if (!b) return; L = { src: c.createBufferSource(), g: c.createGain(), p: c.createStereoPanner ? c.createStereoPanner() : null, f: c.createBiquadFilter(), off: 0 }; L.src.buffer = b; L.src.loop = true; L.f.type = 'lowpass'; L.f.frequency.value = lp; L.g.gain.value = 0; L.src.connect(L.f); L.f.connect(L.g); if (L.p) { L.p.pan.value = pan; L.g.connect(L.p); L.p.connect(this.sfxIn); } else L.g.connect(this.sfxIn); L.src.start(t, Math.random() * b.duration); this.loops.set(key, L); }
+    if (!Number.isFinite(g + rate + pan + lp)) return;
     L.g.gain.setTargetAtTime(g, t, 0.07); L.src.playbackRate.setTargetAtTime(rate, t, 0.05); L.f.frequency.setTargetAtTime(lp, t, 0.08); if (L.p) L.p.pan.setTargetAtTime(clamp(pan, -1, 1), t, 0.05); L.seen = this._tick;
     if (g <= 0.004) { L.src.stop(t + 0.5); L.src.onended = () => { L.g.disconnect(); L.p?.disconnect(); }; this.loops.delete(key); }
   }

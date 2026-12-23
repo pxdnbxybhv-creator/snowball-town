@@ -22,7 +22,6 @@ export class Hud {
     this.world = h('div', { class: 'hud-world', 'aria-hidden': 'true' }); this.plates = new Plates(this.world);
     const cross = h('canvas', { class: 'reticle' }); this.reticle = new Reticle(cross); this.world.append(cross);
     E.blocked = h('div', { class: 'blocked' }, '枪口被挡住了'); this.world.append(E.blocked);
-    E.frost = h('div', { class: 'frost', 'aria-hidden': 'true' });
 
     // 顶部比分
     const side = (k) => { const n = h('b', { class: 'num' }), s = h('span'), i = h('span', { class: 'ico' }), bar = h('i'); E[k] = { n, s, i, bar }; return h('div', { class: `side ${k}` }, h('div', { class: 'side-top' }, i, n), s, h('div', { class: 'goal' }, bar)); };
@@ -46,7 +45,7 @@ export class Hud {
     E.vitals = h('div', { class: 'vitals' }, E.buffs, E.hp, E.snow);
 
     // 武器栏
-    E.slots = WEAPONS.map((w, i) => { const am = h('span', { class: 'mag num' }), cost = h('span', { class: 'cost num' }, `${w.cost}`), e = h('button', { type: 'button', class: 'slot', 'data-act': `slot:${i}`, tabindex: -1 }, h('kbd', { class: 'nk' }, i + 1), ico(WEAPON_ICON[i], 'w'), am, h('span', { class: 'locked' }, ico('lock'), cost)); return { e, am }; });
+    E.slots = WEAPONS.map((w, i) => { const am = h('span', { class: 'mag num' }), cost = h('span', { class: 'cost num' }, `${w.cost}`), e = h('button', { type: 'button', class: 'slot', 'data-act': `slot:${i}`, 'aria-label': w.name, tabindex: -1 }, h('kbd', { class: 'nk' }, i + 1), ico(WEAPON_ICON[i], 'w'), am, h('span', { class: 'locked' }, ico('lock'), cost)); return { e, am }; });
     E.mag = h('b', { class: 'num' }); E.magMax = h('span', { class: 'num' }); E.res = h('span', { class: 'num' }); E.resBox = h('div', { class: 'reserve' }, '备弹', E.res); E.wname = h('div', { class: 'wname' }); E.relBar = h('i');
     E.ammo = h('div', { class: 'ammo' }, E.wname, h('div', { class: 'mag-line' }, E.mag, E.magMax, E.resBox), h('div', { class: 'rel' }, E.relBar));
     E.arms = h('div', { class: 'arms' }, E.ammo, h('div', { class: 'slots', role: 'group', 'aria-label': '武器' }, E.slots.map((s) => s.e)));
@@ -68,7 +67,7 @@ export class Hud {
     E.pause = h('button', { type: 'button', class: 'tb pause', 'data-act': 'pause', 'aria-label': '暂停', tabindex: -1 }, ico('pause'));
     E.turn = h('div', { class: 'turn' }, ico('rotate'), '横过来更好玩');
 
-    this.el = h('section', { class: 'hud', 'aria-label': '对战界面' }, E.frost, this.world, E.touch, E.map, h('div', { class: 'top' }, E.score, E.steps, E.call), E.feed, E.pause, E.vitals, E.arms, E.prompts, E.turn, E.count, E.dead, E.board);
+    this.el = h('section', { class: 'hud', 'aria-label': '对战界面' }, this.world, E.touch, E.map, h('div', { class: 'top' }, E.score, E.steps, E.call, E.turn), E.feed, E.pause, E.vitals, E.arms, E.prompts, E.count, E.dead, E.board);
     for (const k of ['blocked', 'up', 'upping', 'hint', 'count', 'dead', 'board', 'steps', 'call', 'turn']) show(E[k], false);
   }
   _buff(i, t) { const n = h('b', { class: 'num' }), e = h('div', { class: 'buff' }, ico(i), h('span', null, t), n); show(e, false); return { e, n }; }
@@ -82,7 +81,7 @@ export class Hud {
     seticon(E.mine.i, team ? TEAM_ICON[me.team] : 'star'); seticon(E.theirs.i, team ? TEAM_ICON[1 - me.team] : 'crown');
     put(E.mine.s, team ? TEAMS[me.team].name : ''); put(E.theirs.s, team ? TEAMS[1 - me.team].name : ''); put(E.goal, team ? `先得 ${match.rules.target} 分` : `先击倒 ${match.rules.target} 人`);
     // 新手引导
-    this.step = this.settings.seenHelp ? -1 : 0; this.stepFire = 0; this.stepT = 0; show(E.steps, false); this.stepSig = '';
+    this.step = this.settings.seenHelp ? -1 : 0; this.hits0 = Infinity; this.stepT = 0; show(E.steps, false); this.stepSig = '';
     this.slow = 1;
   }
 
@@ -94,7 +93,7 @@ export class Hud {
   onEvent(ev, match, view) {
     const me = this.me; if (!me) return; const t = this.t, P = match.players;
     switch (ev.type) {
-      case 'shoot': case 'throw': if (ev.p !== 0) { this.plates.seen.set(ev.p, t); } else { this.stepFire++; } break;
+      case 'shoot': case 'throw': if (ev.p !== 0) this.plates.seen.set(ev.p, t); break;
       case 'hit':
         if (ev.attacker === 0 && ev.victim !== 0) { this.plates.damage(ev, t); this.reticle.hit(ev.ko ? 2 : ev.head ? 1 : 0, t); }
         if (ev.victim === 0) { this.reticle.hurt(ev.dx, ev.dz, Math.min(1, ev.dmg / 60), t); this.jolt = t; }
@@ -114,7 +113,7 @@ export class Hud {
       case 'timeWarn': this.call(ev.left === 60 ? '还剩 1 分钟' : `还剩 ${ev.left} 秒`, null, ev.left <= 10 ? 'hot' : ''); break;
       case 'overtime': this.call('加时赛：下一次领先就赢', 'flame', 'hot', 3); break;
       case 'start': this.goT = t; break;
-      case 'end': this.call(match.mode === 'team' ? (ev.winner < 0 ? '平局' : `${TEAMS[ev.winner].name}获胜`) : ev.winner === 0 ? '你赢了' : `${P[ev.winner].name} 赢了`, 'crown', ev.winner === (match.mode === 'team' ? me.team : 0) ? 'hot' : '', 4); break;
+      case 'end': this._learned(); this.step = -1; show(this.E.steps, false); this.call(match.mode === 'team' ? (ev.winner < 0 ? '平局' : `${TEAMS[ev.winner].name}获胜`) : ev.winner === 0 ? '你赢了' : `${P[ev.winner].name} 赢了`, 'crown', ev.winner === (match.mode === 'team' ? me.team : 0) ? 'hot' : '', 4); break;
       case 'collectStart': if (ev.p === 0) this.lastCollect = t; break;
       case 'collectFail': if (ev.p === 0) this.tell(ev.reason === 'full' ? `背包满了，最多装 ${SNOW.max} 份` : '这里没有雪，去雪地或雪堆', 1.8, 'warn'); break;
       case 'needSnow': if (ev.p === 0) this.tell(['还差 ', h('b', { class: 'num' }, Math.ceil(ev.need)), ` 份雪才能升级成${WEAPONS[me.tier + 1].name}`], 1.8, 'warn'); break;
@@ -159,7 +158,7 @@ export class Hud {
   _bars(t, me, match) {
     const E = this.E, hp = Math.ceil(me.hp), low = me.alive && me.hp < 35;
     put(E.hpN, hp); sty(E.hpFill, 'transform', `translateX(${(-(1 - me.hp / PLAYER.hp) * 100).toFixed(1)}%)`); sty(E.shield, 'transform', `scaleX(${(me.shield / PICKUPS.gift.shield).toFixed(3)})`);
-    cls(E.hp, 'low', low); cls(E.hp, 'jolt', t - (this.jolt ?? -9) < 0.18); sty(E.frost, 'opacity', low ? (0.25 + 0.75 * (1 - me.hp / 35)).toFixed(2) : '0');
+    cls(E.hp, 'low', low); cls(E.hp, 'jolt', t - (this.jolt ?? -9) < 0.18);
     const v = me.snow / SNOW.max, next = me.tier < 3 ? WEAPONS[me.tier + 1] : null; put(E.snowN, Math.floor(me.snow)); sty(E.snowFill, 'transform', `translateX(${(-(1 - v) * 100).toFixed(1)}%)`);
     const can = match.canUpgrade(me); cls(E.snow, 'ready', can); cls(E.snow, 'taking', me.collecting); cls(E.tUp, 'ready', can); cls(E.tCol, 'busy', me.collecting); cls(E.tAim, 'lit', this.aiming);
     if (next) { sty(E.flag, 'left', `${((next.cost / SNOW.max) * 100).toFixed(2)}%`); cls(E.flag, 'flip', next.cost > SNOW.max * 0.8); seticon(E.flagIco, WEAPON_ICON[me.tier + 1]); put(E.goalA, can ? '可以升级成' : '再收'); put(E.goalN, can ? '' : Math.max(1, Math.ceil(next.cost - me.snow))); put(E.goalB, can ? next.name : `升级${next.name}`); } else { put(E.goalA, '最高级，雪留作弹药'); put(E.goalN, ''); put(E.goalB, ''); }
@@ -214,16 +213,20 @@ export class Hud {
     const E = this.E; if (this.step < 0) { return; }
     if (!playing) { show(E.steps, false); return; }
     if (this.step <= 1) this.step = me.tier > 0 ? 2 : match.canUpgrade(me) || me.upgrading > 0 ? 1 : 0;
-    if (this.step === 2) { if (this.hits0 === undefined || this.hits0 > me.stats.hits) this.hits0 = me.stats.hits; if (me.stats.hits - this.hits0 >= 3) { this.step = 3; this.stepT = t; } }
-    if (this.step === 3 && t - this.stepT > 7) { this.step = -1; this.hits0 = undefined; this.settings.seenHelp = true; saveSettings(this.settings); show(E.steps, false); return; }
-    const need = WEAPONS[1].cost, v = this.step === 0 ? Math.min(1, me.snow / need) : this.step === 2 ? Math.min(1, (me.stats.hits - this.hits0) / 3) : 1, sig = `${this.step}|${this.step === 0 ? Math.floor(me.snow) : ''}|${v}`;
+    if (this.step === 2) { this.hits0 = Math.min(this.hits0, me.stats.hits); if (me.stats.hits - this.hits0 >= 3) { this.step = 3; this.stepT = t; this._learned(); } }
+    if (this.step === 3 && t - this.stepT > 6) { this.step = -1; show(E.steps, false); return; }
+    const need = WEAPONS[1].cost, v = this.step === 0 ? Math.min(1, me.snow / need) : this.step === 2 ? Math.min(1, (me.stats.hits - this.hits0) / 3) : 1, sig = `${this.step}|${v}`;
     if (sig === this.stepSig) return; const fresh = this.stepSig[0] !== sig[0]; this.stepSig = sig; show(E.steps, true);
     if (fresh) {
-      const text = [['站在雪地里按住 ', key('collect'), ' 收雪，雪堆更快'], ['雪够了，按 ', key('upgrade'), ' 升级成雪球手枪'], ['按 ', key('fire'), ' 打中对手 3 次'], ['记住：雪也是弹药，冷了就找篝火']][this.step];
-      E.stepBar = h('i'); E.steps.replaceChildren(h('div', { class: 'pips', 'aria-hidden': 'true' }, [0, 1, 2].map((i) => h('i', { class: i < this.step ? 'done' : i === this.step ? 'now' : '' }, i < this.step ? ico('check') : i + 1))), h('p', null, text), h('div', { class: 'step-bar' }, E.stepBar));
+      const text = [['站在雪地里按住 ', key('collect'), '，攒够 ', h('b', { class: 'num' }, need), ' 份雪'], ['雪够了，按一下 ', key('upgrade'), ' 换成雪球手枪'], ['准星对准对手，按住 ', key('fire'), ' 打中 3 次'], ['学会了！雪也是弹药，冷了就去篝火旁']][this.step];
+      E.stepBar = h('i'); const pips = [];
+      ['收雪', '升级', '开打'].forEach((n, i) => { if (i) pips.push(ico('next')); pips.push(h('span', { class: i < this.step ? 'done' : i === this.step ? 'now' : '' }, h('i', null, i < this.step ? ico('check') : i + 1), n)); });
+      E.steps.replaceChildren(h('div', { class: 'pips' }, pips), h('p', null, text), h('div', { class: 'step-bar' }, E.stepBar));
     }
     sty(E.stepBar, 'transform', `scaleX(${v.toFixed(3)})`);
   }
+  /** 引导学完或打完第一局后不再出现 */
+  _learned() { if (!this.settings.seenHelp) { this.settings.seenHelp = true; saveSettings(this.settings); } }
 }
 
 const BAUBLE = '<svg viewBox="0 0 200 224" aria-hidden="true"><path fill="none" stroke="#e3ae4c" stroke-width="5" d="M100 22c-14-10-10-20 0-20s14 10 0 20z"/><path fill="#8a5a16" d="M82 22h36v18H82z"/><path fill="#e3ae4c" d="M82 20h36v14H82z"/><circle cx="100" cy="128" r="92" fill="#7c121b"/><circle cx="100" cy="124" r="92" fill="#f6ecd6"/><circle cx="100" cy="124" r="86" fill="#c8262e"/><path fill="none" stroke="#f6ecd6" stroke-width="4" stroke-dasharray="9 7" d="M17 98c40 18 126 18 166 0M17 150c40 18 126 18 166 0"/></svg>';
