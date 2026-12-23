@@ -2,9 +2,10 @@
 //
 // 每个 AI 一个 Brain：感知（视野锥 + 视线 + 反应时间 + 记忆）→ 决策（效用打分选目标）→ 走位（寻路 / 横移 / 掩体）→ 瞄准（限速转身 + 误差）→ 开火节奏。
 // 难度参数在 config.js 的 DIFFICULTY，性格倾向在下面的 PERSONAS。
-import { PLAYER, WEAPONS, SNOW, PICKUPS, DIFFICULTY } from '../config.js';
+import { PLAYER, WEAPONS, SNOW, PICKUPS, DIFFICULTY, armOf } from '../config.js';
 import { mulberry, wrapAngle, clamp } from '../core/util.js';
 import { Nav } from './nav.js';
+import { ghoulBrain } from './xmasbot.js';
 
 // aggr 好斗；range 交战距离倍率；want 对“升到手枪/步枪/火箭筒”的渴望；caution 惜命；hand 近战爱用徒手的概率；aim 误差倍率
 const PERSONAS = {
@@ -23,7 +24,8 @@ export class Bots {
   /**
    * @param {any} match
    * @param {'easy'|'normal'|'hard'} difficulty
-   * @param {{skill?:Record<number,string|object>, persona?:Record<number,string>}} opt 仅供模拟工具单独指定某个玩家
+   * @param {{skill?:Record<number,string|object>, persona?:Record<number,string>, relative?:boolean}} opt skill/persona 仅供模拟工具单独指定某个玩家；
+   *   relative：难度只作用于 0 号玩家的敌人，同伴固定普通（圣诞特供里阵营会变，每步按当前阵营重算）
    */
   constructor(match, difficulty = 'normal', seed = 7, opt = {}) {
     this.match = match; this.rng = mulberry(seed); this.nav = Nav.for(match.world);
@@ -36,6 +38,9 @@ export class Bots {
       const b = new Brain(this, p, sk, name, mulberry((seed * 131 + p.id * 7717) >>> 0)); this.brains.push(b); this.byId.set(p.id, b);
     }
     this.budget = 0; this.first = 0; this.watch = new Int16Array(match.players.length);
+    this.team = match.mode !== 'ffa';      // 有队友（团队战、圣诞特供）
+    this.rel = opt.relative ? { foe: DIFFICULTY[difficulty] || DIFFICULTY.normal, mate: DIFFICULTY.normal } : null;
+    this.opt = opt;
   }
 
   /** 每个模拟步在 match.step() 之前调用，写 player.cmd */
@@ -44,6 +49,7 @@ export class Bots {
     this.budget = 1;                       // 每步最多一次 A*
     this.watch.fill(0);
     for (const b of this.brains) if (b.p.alive && b.target >= 0) this.watch[b.target]++;
+    if (this.rel) { const me = this.match.players[0]; for (const b of this.brains) if (this.opt.skill?.[b.p.id] === undefined) b.sk = this.match.isEnemy(me, b.p) ? this.rel.foe : this.rel.mate; }
     this.first = (this.first + 1) % n;
     for (let i = 0; i < n; i++) this.brains[(this.first + i) % n].update(dt);
   }
@@ -76,6 +82,7 @@ class Brain {
     if (this.dead) this.reset();
     c.slot = -1; c.jump = c.reload = c.collect = c.upgrade = false;
     if (m.state !== 'playing') { c.mx = c.mz = 0; c.fire = false; if (this.scanT < t) { this.scanT = t + 0.8 + this.rng() * 1.5; this.scan = p.yaw + (this.rng() - 0.5) * 0.9; } this.view(dt, this.scan, 0, 3); c.yaw = this.yaw; c.pitch = this.pitch; return; } // 倒数时四下张望
+    if (m.x && p.team === 1) { if (!this.g) { this.release(); this.target = -1; } return ghoulBrain(this, dt, t); } // 圣诞特供的捣蛋鬼
     this.sense(t);
     if (this.target >= 0 && !m.players[this.target].alive) { this.target = -1; this.area = null; this.thinkT = Math.min(this.thinkT, 0.1 + this.rng() * 0.25); }
     this.thinkT -= dt;
@@ -112,7 +119,7 @@ class Brain {
       if (m.isEnemy(p, P[q.p])) {
         const e = this.seen[q.p]; if (e.vis || !P[q.p].alive || t - e.t < 1) continue;
         const r = 1 + d * 0.13; e.x = q.x + (this.rng() - 0.5) * 2 * r; e.z = q.z + (this.rng() - 0.5) * 2 * r; e.y = p.y; e.vx = e.vz = 0; e.t = t - 0.8;
-      } else if (m.mode === 'team') this.help = { x: q.x, z: q.z, t };
+      } else if (this.ai.team) this.help = { x: q.x, z: q.z, t };
     }
     this.heard = t;
     // 挨打：大致知道来自哪个方向
@@ -143,7 +150,7 @@ class Brain {
       if (s.vis && t < o.protectUntil) v -= 45;
       const crowd = this.ai.watch[o.id] - (mine ? 1 : 0);
       v -= crowd * 8;
-      if (!o.bot && crowd >= this.sk.crowd && !(revenge && d < 22) && d > 7) v -= m.mode === 'team' ? 42 : 60;
+      if (!o.bot && crowd >= this.sk.crowd && !(revenge && d < 22) && d > 7) v -= this.ai.team ? 42 : 60;
       if (p.tier === 3 && s.vis) for (const q of m.players) if (q !== o && q.alive && m.isEnemy(p, q) && this.seen[q.id].vis && Math.hypot(q.x - o.x, q.z - o.z) < 4.5) v += 14;
       if (v > bs) { bs = v; best = o.id; }
     }
@@ -152,7 +159,7 @@ class Brain {
 
   think(t) {
     const m = this.m, p = this.p, per = this.per, rng = this.rng, G = this.goal;
-    if (m.mode === 'team') for (const b of this.ai.brains) if (b !== this && b.p.alive && b.p.team === p.team && b.target >= 0) { // 队友报点
+    if (this.ai.team) for (const b of this.ai.brains) if (b !== this && b.p.alive && b.p.team === p.team && b.target >= 0) { // 队友报点
       const e = b.seen[b.target], s = this.seen[b.target]; if (e.known && t - s.t > 1.5 && Math.hypot(b.p.x - p.x, b.p.z - p.z) < 45) { s.x = e.x; s.y = e.y; s.z = e.z; s.vx = s.vz = 0; s.t = t - 0.9; }
       if (t - b.underT < 1.5) this.help = { x: b.p.x, z: b.p.z, t };
     }
@@ -161,24 +168,25 @@ class Brain {
     const s = this.target >= 0 ? this.seen[this.target] : null, o = this.target >= 0 ? m.players[this.target] : null;
     const vis = !!s && s.known, d = s ? Math.hypot(s.x - p.x, s.z - p.z) : 99, age = s ? t - s.t : 99, hp = p.hp + p.shield * 0.7, under = t - this.underT < 1.6;
     const aggr = Math.min(1, per.aggr + (p.tier === 3 ? 0.35 : 0)); // 扛上火箭筒就主动出击
-    const need = p.tier < 3 ? WEAPONS[p.tier + 1].cost : 0, w = WEAPONS[p.tier], rounds = p.tier ? p.mag[p.tier] + Math.floor(p.snow / w.snowPerRound) : 9;
+    const fin = p.slot > 3, need = p.tier < 3 && !fin ? WEAPONS[p.tier + 1].cost : 0, w = WEAPONS[p.tier], rounds = p.tier ? p.mag[p.tier] + Math.floor(p.snow / w.snowPerRound) : 9;
     const j = () => rng() * 9; let best = null, bs = -1e9;
     const offer = (type, v, extra) => { v += j() + (G.type === type && !G.done ? 8 : 0); if (v > bs) { bs = v; best = { type, extra }; } };
 
     if (vis) offer('fight', 58 + 20 * aggr + (p.tier - o.tier) * 5 + (d < 10 ? 8 : 0) - Math.max(0, 55 - hp) * per.caution * 0.7 - (d > 34 ? 14 : 0) - (rounds < 2 ? 12 : 0) - (t < o.protectUntil ? 40 : 0));
-    else if (s && age < 7) offer('hunt', 36 + 26 * aggr - age * 5 - Math.max(0, 60 - hp) * per.caution * 0.8 + (p.tier - 1) * 5);
+    else if (s && age < 7) offer('hunt', (m.x && !fin ? 6 : 36) + 26 * aggr - age * 5 - Math.max(0, 60 - hp) * per.caution * 0.8 + (p.tier - 1) * 5);
     if (need && p.snow < need) offer('gather', 8 + 64 * per.want[p.tier] + 16 * (p.snow / need) - (vis ? (d < 14 ? 48 : d < 25 ? 30 : 14) : 0) - (under ? 40 : 0));
-    else if (!need || p.snow < RESERVE[p.tier]) { if (p.snow < RESERVE[p.tier]) offer('gather', 20 + 50 * (1 - p.snow / RESERVE[p.tier]) + (rounds < 3 ? 14 : 0) - (vis ? 26 : 0) - (under ? 34 : 0)); }
+    else if (!fin && (!need || p.snow < RESERVE[p.tier])) { if (p.snow < RESERVE[p.tier]) offer('gather', 20 + 50 * (1 - p.snow / RESERVE[p.tier]) + (rounds < 3 ? 14 : 0) - (vis ? 26 : 0) - (under ? 34 : 0)); }
     if (m.canUpgrade(p)) offer('upgrade', 48 + 42 * per.want[p.tier] + (vis ? (d > 24 ? 0 : -26) : 12) - (under ? 26 : 0));
-    if (hp < 72) offer('heal', (78 - hp) * 1.15 * per.caution + (vis ? -4 : 8) + (under ? 6 : 0));
+    if (hp < 72 && !m.x) offer('heal', (78 - hp) * 1.15 * per.caution + (vis ? -4 : 8) + (under ? 6 : 0));
     let it = null, iv = 0;
-    for (const q of m.pickups) {
+    if (!fin) for (const q of m.pickups) {
       if (!q.active || q.kind === 'cocoa' || this.ai.claims.has('i' + q.id) && this.ai.claims.get('i' + q.id) !== p.id || this.isBad(q.x, q.z)) continue;
       const e = Math.hypot(q.x - p.x, q.z - p.z); if (e > (q.kind === 'bag' ? 24 : 34) || (q.kind === 'bag' && (p.snow > SNOW.max - 15 || q.at - t < e / 5))) continue;
       const v = (q.kind === 'gift' ? 58 : 46 + Math.min(16, q.amount * 0.25) * (need ? 1 : 0.4)) - e * 1.15 - (vis ? 24 : 0); if (v > iv) { iv = v; it = q; }
     }
     if (it) offer('take', iv, it);
-    if (m.mode === 'team' && !vis && this.help && t - this.help.t < 4 && Math.hypot(this.help.x - p.x, this.help.z - p.z) > 9) offer('help', 36 + 16 * aggr - Math.hypot(this.help.x - p.x, this.help.z - p.z) * 0.5);
+    if (this.ai.team && !vis && this.help && t - this.help.t < 4 && Math.hypot(this.help.x - p.x, this.help.z - p.z) > 9) offer('help', 36 + 16 * aggr - Math.hypot(this.help.x - p.x, this.help.z - p.z) * 0.5);
+    if (m.x && !fin && !vis) { const g = this.mate(); if (g && g.d > 11) offer('regroup', 30 + Math.min(26, g.d * 0.7), g); }   // 圣诞特供：人类抱团
     offer('roam', 22 + 14 * aggr);
     if (best.type === G.type && !G.done && t < G.until && !(best.type === 'hunt' && Math.hypot(G.x - s.x, G.z - s.z) > 5) && !(best.type === 'take' && G.id !== best.extra.id)) return;
     this.begin(best, t, s);
@@ -194,11 +202,22 @@ class Brain {
     else if (type === 'heal') g = this.healSpot(t);
     else if (type === 'take') { const q = choice.extra; g = { x: q.x, y: q.y, z: q.z, id: q.id, reach: 0.4, until: t + 9 }; this.take('i' + q.id); }
     else if (type === 'help') g = { x: this.help.x, y: p.y, z: this.help.z, reach: 7, until: t + 6 };
+    else if (type === 'regroup') { const q = choice.extra.p; g = { x: q.x, y: q.y, z: q.z, reach: 6, until: t + 3 }; }
     if (!g) g = this.roamSpot(t);
     g.type = g.type || type; g.done = false; g.arrived = false; g.reach = g.reach || 0.7; this.goal = g;
     if (type !== 'fight' && type !== 'upgrade') this.go(g.x, g.y, g.z); else this.path = null;
   }
 
+  /** 圣诞特供：身边人最多的同伴（自己除外），用来抱团 */
+  mate() {
+    const p = this.p, m = this.m; let best = null, bs = 1e9;
+    for (const o of m.players) {
+      if (o === p || !m.x.isHuman(o)) continue; const d = Math.hypot(o.x - p.x, o.z - p.z); let v = d;
+      for (const q of m.players) if (q !== p && q !== o && m.x.isHuman(q)) v -= Math.max(0, 12 - Math.hypot(q.x - o.x, q.z - o.z)) * 0.8;
+      if (v < bs) { bs = v; best = { p: o, d }; }
+    }
+    return best;
+  }
   take(k) { this.claim = k; this.ai.claims.set(k, this.p.id); }
   release() { if (this.claim !== null && this.claim !== undefined) { if (this.ai.claims.get(this.claim) === this.p.id) this.ai.claims.delete(this.claim); this.claim = null; } }
   isBad(x, z) { const t = this.m.time; for (const b of this.bad) if (b.t > t && Math.hypot(b.x - x, b.z - z) < 1.6) return true; return false; }
@@ -214,6 +233,7 @@ class Brain {
       if (s.amount < 25 || e > 60 || this.isBad(s.x, s.z)) continue;
       let c = e / 5 + Math.min(need, s.amount) / SNOW.pile + Math.max(0, need - s.amount) / SNOW.ground + this.rng() * 1.5; if (own !== undefined && own !== p.id) c += 4;
       for (const q of th) c += Math.max(0, 20 - Math.hypot(q.x - s.x, q.z - s.z)) * 0.35;
+      if (m.x) { const g = this.mate(); if (g) c += Math.max(0, Math.hypot(g.p.x - s.x, g.p.z - s.z) - 10) * 0.25; }
       if (c < bs) { bs = c; best = { x: s.x, y: this.w.heightAt(s.x, s.z), z: s.z, pile: s.id, reach: s.r + 0.75, until: t + 22, k }; }
     }
     // 就近找一块看不见敌人的雪地
@@ -245,7 +265,7 @@ class Brain {
       if (q < 0.3 && m.piles.length) { const s = rng.pick(m.piles); x = s.x; z = s.z; bonus = 5; } else if (q < 0.5 && m.pickups.length) { const s = rng.pick(m.pickups); x = s.x; z = s.z; bonus = 6; } else { const n = this.nav.nodes[rng.int(this.nav.nodes.length)]; x = this.nav.x[n]; z = this.nav.z[n]; }
       const b = L.bounds, cx = (b.minX + b.maxX) / 2, cz = (b.minZ + b.maxZ) / 2, e = Math.hypot(x - p.x, z - p.z);
       let v = bonus - Math.hypot(x - cx, z - cz) * 0.45 - Math.abs(e - 24) * 0.25 + rng() * 8; if (e < 6 || this.isBad(x, z)) v -= 60;
-      if (m.mode === 'team') for (const o of m.players) if (o !== p && o.alive && o.team === p.team) v -= Math.max(0, 8 - Math.hypot(o.x - x, o.z - z)) * 0.5;
+      if (this.ai.team) for (const o of m.players) if (o !== p && o.alive && o.team === p.team) v -= Math.max(0, 8 - Math.hypot(o.x - x, o.z - z)) * 0.5;
       if (v > bs) { bs = v; best = { x, z }; }
     }
     const n = this.nav.nearest(best.x, this.w.heightAt(best.x, best.z), best.z, 6, m.props);
@@ -336,6 +356,7 @@ class Brain {
       // 赶路时被打：轻微左右晃
       if (under && !there && (mx || mz) && sk.strafe > 0.5) { const q = Math.sin(t * 5 + p.id) * 0.55 * sk.strafe; const ox = mx; mx += -mz * q; mz += ox * q; }
     }
+    if (m.x && p.team === 0 && !busy && this.kite(t)) { mx = this.mvx; mz = this.mvz; collect = false; } // 圣诞特供：被捣蛋鬼贴近时边退边打
     if (this.dodgeT > t && !collect) { mx += this.dodge * Math.cos(this.yaw); mz -= this.dodge * Math.sin(this.yaw); }
 
     // 瞄准
@@ -345,7 +366,7 @@ class Brain {
     if (p.slot === 3 && !vis && s && t > this.areaT && !this.area) { this.areaT = t + 0.3; if (s.t !== this.areaSeen && t - s.t < 2 && t - s.t > 0.25 && d < 26 && this.sk.think < 0.7) this.scoutArea(t, s); }
     if (vis) this.area = null;
     if (shoot) this.trigger(t, o, s, d); else if (this.area && !collect && !busy) this.areaFire(t); else { this.burst = 0; if (p.charging && G.type === 'hunt' && sk.think < 0.6 && p.charge < 1) { /* 转角前先蓄着 */ } else c.fire = false; }
-    if (p.slot > 0 && !vis && !p.reloading && !collect && p.mag[p.slot] < WEAPONS[p.slot].mag * 0.55 && p.snow >= WEAPONS[p.slot].snowPerRound && t - (s ? s.t : -9) > 0.8) c.reload = true;
+    if (p.slot > 0 && !vis && !p.reloading && !collect && p.mag[p.slot] < m.magOf(p, p.slot) * 0.55 && p.snow >= armOf(p.slot).snowPerRound && t - (s ? s.t : -9) > 0.8) c.reload = true;
     if (collect && !p.charging) { c.fire = false; c.collect = true; mx = mz = 0; }
 
     // 世界方向 → 相对视角
@@ -364,7 +385,7 @@ class Brain {
   }
 
   fightMove(dt, t, o, s, d) {
-    const p = this.p, sk = this.sk, w = WEAPONS[p.slot];
+    const p = this.p, sk = this.sk, w = armOf(p.slot);
     // 装填或体温低时躲到掩体后
     const weak = p.slot > 0 && p.reloading > 0.5 || p.hp < 38 * this.per.caution + 6;
     if (weak && t > this.coverT && !this.cover) { this.coverT = t + 1.4; if (this.rng() < sk.cover) { this.cover = this.findCover(this.threats(t), 9); if (this.cover) this.go(this.cover.x, this.cover.y, this.cover.z); } }
@@ -373,7 +394,7 @@ class Brain {
       if (!weak || t - this.coverT > 2.2 || (at && !p.reloading)) this.cover = null; else if (!at) return;
       if (at) { this.mvx = this.mvz = 0; return; }
     }
-    const pref = PREF[p.slot] * this.per.range, near = pref * 0.6, far = pref * 1.35;
+    const pref = (PREF[p.slot] ?? 14) * this.per.range, near = pref * 0.6, far = pref * 1.35;
     if (d > far + 7 || (Math.abs(s.y - p.y) > 1.6 && d > near)) { // 远：走路径靠近
       if (t > (this.repath || 0)) { this.repath = t + 1.1 + this.rng() * 0.5; this.go(s.x, s.y, s.z); }
       this.follow(t, near); if (this.mvx || this.mvz) return;
@@ -396,6 +417,25 @@ class Brain {
     this.mvx = mx; this.mvz = mz;
     if (t > this.jumpT) { this.jumpT = t + 2 + this.rng() * 6; if (this.rng() < sk.dodge && d < 24) this.press = true; }
     if (sk.dodge > 0.2 && t > (this.dodgeSee || 0)) { this.dodgeSee = t + 0.12; this.incoming(t); }
+  }
+
+  /** 圣诞特供的人类：最近的捣蛋鬼进入一定距离就后撤（带一点横移），撞墙就换方向；返回是否接管了走位 */
+  kite(t) {
+    const p = this.p, m = this.m, R = 5 + 5 * this.sk.strafe; let g = null, gd = R;
+    for (const o of m.players) {
+      if (!o.alive || o.team !== 1 || m.x.locked(o)) continue;
+      const s = this.seen[o.id], d = Math.hypot(o.x - p.x, o.z - p.z);
+      if (d < gd && (t - s.t < 1 || d < 3.5)) { gd = d; g = o; }
+    }
+    if (!g) return false;
+    const d = gd || 1, ax = (p.x - g.x) / d, az = (p.z - g.z) / d;
+    if (t > this.sideT) { this.sideT = t + 0.8 + this.rng() * 1.2; if (this.rng() < 0.5) this.side = -this.side; }
+    const tries = [[0.55 * this.side, 1], [-0.55 * this.side, 1], [1.4 * this.side, 1], [-1.4 * this.side, 1]];
+    for (const [a] of tries) {
+      const c = Math.cos(a), sn = Math.sin(a), ux = ax * c - az * sn, uz = ax * sn + az * c;
+      if (this.step(ux * 1.3, uz * 1.3)) { this.mvx = ux; this.mvz = uz; if (a !== tries[0][0]) this.side = Math.sign(a); return true; }
+    }
+    return false;
   }
 
   /** 附近能直接打到目标的位置 */
@@ -457,7 +497,7 @@ class Brain {
     }
     const k = 1 - Math.exp(-dt * 8); this.ex += (this.tx - this.ex) * k; this.ey += (this.ty - this.ey) * k;
     if (vis) {
-      const w = WEAPONS[p.slot], sp = p.slot === 0 ? w.speed + (w.speedMax - w.speed) * Math.max(p.charge, this.wantCharge) : w.speed, tf = Math.hypot(s.x - p.x, s.z - p.z) / sp * this.lead;
+      const w = armOf(p.slot), sp = p.slot === 0 ? w.speed + (w.speedMax - w.speed) * Math.max(p.charge, this.wantCharge) : w.speed, tf = Math.hypot(s.x - p.x, s.z - p.z) / sp * this.lead;
       A.x = o.x + s.vx * tf; A.z = o.z + s.vz * tf; A.y = o.y + (this.head ? 1.36 : 0.92);
       if (p.slot === 3 && this.feet) A.y = o.y - 0.1; // 打脚下：略微压低，宁可打近也别从头顶飞过去
     } else if (this.area) { A.x = this.area.x; A.y = this.area.y; A.z = this.area.z; }
@@ -479,7 +519,7 @@ class Brain {
 
   // ---------- 武器 ----------
   weapon(t, vis, d) {
-    const p = this.p; if (t < this.slotT || p.upgrading > 0 || p.charging || (p.reloading > 0 && !(vis && d < 16))) return; this.slotT = t + 0.35;
+    const p = this.p; if (p.slot > 3 || t < this.slotT || p.upgrading > 0 || p.charging || (p.reloading > 0 && !(vis && d < 16))) return; this.slotT = t + 0.35;
     const ok = (i) => p.mag[i] > 0 || p.snow >= WEAPONS[i].snowPerRound * (i === 3 ? 1 : 3); let want = 0;
     for (let i = p.tier; i > 0; i--) { if (i === 3 && vis && d < 5.2 && (ok(2) || ok(1))) continue; if (ok(i)) { want = i; break; } }
     // 弹匣打空而敌人就在眼前：换一把有弹的
@@ -499,7 +539,7 @@ class Brain {
   }
 
   trigger(t, o, s, d) {
-    const p = this.p, c = p.cmd, sk = this.sk, w = WEAPONS[p.slot], easyFar = d > w.range * 0.85;
+    const p = this.p, c = p.cmd, sk = this.sk, w = armOf(p.slot), easyFar = d > w.range * 0.85;
     const off = Math.hypot(wrapAngle(this.dy), this.dp) * d;
     const line = this.clearShot(t, o), ready = off < 0.8 + d * 0.02 && line && t >= this.fireT && !easyFar && t >= o.protectUntil;
     if (p.slot === 0) {
@@ -513,7 +553,7 @@ class Brain {
       if (c.fire) this.fireT = t + w.interval + (sk.pace - 1) * 1.1 + this.rng() * 0.35 * sk.pace;
       return;
     }
-    if (p.slot === 1) { c.fire = ready && p.cool <= 0 && p.mag[1] > 0; if (c.fire) { this.fireT = t + w.interval * (sk.pace + this.rng() * 0.5); this.head = this.rng() < sk.head; } return; }
+    if (p.slot === 1 || p.slot === 5) { c.fire = ready && p.cool <= 0 && p.mag[1] > 0; if (c.fire) { this.fireT = t + w.interval * (sk.pace + this.rng() * 0.5); this.head = this.rng() < sk.head; } return; }
     // 步枪：点射
     if (this.burst > 0) { c.fire = line && off < 1.6 + d * 0.03; if (p.cool <= 0 && c.fire) { this.burst--; if (this.burst <= 0) { this.fireT = t + this.rng.range(sk.rest[0], sk.rest[1]); this.head = this.rng() < sk.head; } } if (!line) this.burst = 0; }
     else { c.fire = false; if (ready) { this.burst = Math.round(this.rng.range(sk.burst[0], sk.burst[1]) * (d < 9 ? 1.6 : 1)); c.fire = true; } }

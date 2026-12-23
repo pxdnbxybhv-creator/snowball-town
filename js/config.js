@@ -77,6 +77,7 @@ export const PICKUPS = {
 export const MODES = {
   ffa: { name: '个人战', en: 'Free-for-all', players: 8, target: 12, time: 300 },
   team: { name: '团队战', en: 'Team Battle', players: 10, target: 45, time: 360 },
+  xmas: { name: '圣诞特供', en: 'Christmas Special', players: 10, humans: 6, target: 0, time: 300 },
 };
 export const OVERTIME = 60;
 export const COUNTDOWN = 3;
@@ -85,6 +86,52 @@ export const TEAMS = [
   { id: 0, name: '驯鹿队', en: 'Reindeer', color: '#e5383b', dark: '#8d1a24' },
   { id: 1, name: '雪人队', en: 'Snowmen', color: '#3aa0ff', dark: '#17508f' },
 ];
+
+// ---------- 圣诞特供（规则见 docs/XMAS.md，逻辑在 js/sim/xmas.js） ----------
+/** 圣诞特供的阵营：0 人类，1 捣蛋鬼 */
+export const XTEAMS = [
+  { id: 0, name: '人类', en: 'Humans', color: '#59b8ff', dark: '#1d5d93' },
+  { id: 1, name: '捣蛋鬼', en: 'Tricksters', color: '#ff8a1f', dark: '#8f3d06' },
+];
+/** WEAPONS 之外的两件：slot 4 镰刀（捣蛋鬼专用），slot 5 圣诞星炮（最后一战） */
+export const XARMS = [
+  {
+    id: 'scythe', name: '南瓜镰刀', en: 'Pumpkin Scythe', cost: 0, melee: true,
+    windup: 0.22, reach: 2.3, arc: 110, interval: 0.85, dmg: 0,
+    speed: 1, gravity: 0, radius: 0, spread: 0, bloom: 0, headMul: 1,
+    mag: Infinity, reload: 0, snowPerRound: 0, move: 1, knock: 3.2, range: 2.3, noise: 22,
+  },
+  {
+    id: 'super', name: '圣诞星炮', en: 'Star Cannon', cost: 0, pierce: true,
+    dmg: 30, splash: 22, splashMin: 8, splashRadius: 2.4, selfMul: 0,
+    speed: 64, gravity: 3, radius: 0.16,
+    interval: 0.15, spread: 0.01, bloom: 0.002, headMul: 1.2,
+    mag: Infinity, reload: 0, snowPerRound: 0, move: 1, knock: 7, range: 70, noise: 40,
+  },
+];
+/** 按 slot 查武器：0–3 为 WEAPONS，4–5 为 XARMS */
+export const armOf = (slot) => (slot < WEAPONS.length ? WEAPONS[slot] : XARMS[slot - WEAPONS.length]);
+export const SLOT_SCYTHE = 4, SLOT_SUPER = 5;
+
+export const XMAS = {
+  hearts: 2,             // 人类初始心数：挨两下就被感染
+  hurtGuard: 3.5,         // 挨打后无敌秒数
+  hurtRush: 1.8,         // 挨打后加速秒数
+  hurtRushMul: 1.3,
+  startTier: 1, startSnow: 60,
+  ghoulHp: 28, ghoulStep: 10,   // 捣蛋鬼 maxHp = ghoulHp + ghoulStep × 自己倒下次数
+  ghoulSpeed: 0.78, swingMove: 0.55,
+  stagger: { time: 0.35, slow: 0.35 },   // 被雪球打中后短暂踉跄（减速）
+  gloat: 1.4,             // 砍中人后偷笑的秒数：几乎走不动，也不能出手
+  ghoulRespawn: 11,
+  spawnAway: 26,         // 捣蛋鬼复活点离任何人类至少这么远
+  pounce: { dist: 6, time: 0.3, cool: 7, hitR: 1.05 },
+  turn: 2,               // 被感染后原地变身的秒数
+  cocoaRush: 5, giftSnow: 45,
+  final: { time: 60, hp: 275, heartHp: 50, slash: 70, pounce: 45, speed: 1, respawn: 4.5 },   // speed/respawn：最后一战里捣蛋鬼全员亢奋，跑得更快、回来得更快
+  pal: { orbit: 5, turret: 4, life: 8 },   // 环绕雪球每下伤害、炮台每发伤害、炮台停留秒数
+  tooFewWin: 2,          // 到时仍有这么多人类：人类胜
+};
 
 // AI 难度（用法见 js/sim/bots.js）
 //  react 看见敌人到开始瞄准的秒数区间；turn 转身角速度上限 rad/s；aim 收敛速度；err 瞄准误差（弧度，1σ）；settle 误差稳定下来的秒数

@@ -1,20 +1,22 @@
 // 对战模拟：玩家、弹道、雪量经济、道具、计分。固定步长 TICK，纯 JS，可在 Node 里无界面运行。
 // 渲染/音频/界面只读 Match 的状态，并消费 drain() 返回的事件；不要反向修改模拟状态。
-import { TICK, PLAYER, WEAPONS, SNOW, PICKUPS, MODES, OVERTIME, COUNTDOWN } from '../config.js';
+import { TICK, PLAYER, WEAPONS, SNOW, PICKUPS, MODES, OVERTIME, COUNTDOWN, XMAS, armOf } from '../config.js';
 import { clamp, mulberry } from '../core/util.js';
+import { Xmas } from './xmas.js';
 
 export const emptyCmd = () => ({
   mx: 0, mz: 0,            // 相对视角的移动：mx 右为正，mz 前为正，长度 ≤ 1
   yaw: 0, pitch: 0,        // 视角；yaw=0 朝 -Z，向左转为正；pitch 向上为正
   ax: 0, ay: 0, az: 0,     // 准星指向的世界坐标
   fire: false, jump: false, collect: false, reload: false, upgrade: false,
+  aim: false,              // 瞄准键；圣诞特供里捣蛋鬼按下的瞬间飞扑
   slot: -1,                // 0..3 切换武器，-1 不变
 });
 
 export class Match {
   /**
-   * @param {{world:any, layout:any, mode:'ffa'|'team', roster:any[], rules?:any, seed?:number}} o
-   * roster: [{ name, team, bot, skin }]，下标即玩家 id；个人战 team 传 -1
+   * @param {{world:any, layout:any, mode:'ffa'|'team'|'xmas', roster:any[], rules?:any, seed?:number}} o
+   * roster: [{ name, team, bot, skin }]，下标即玩家 id；个人战 team 传 -1；圣诞特供 0 人类 1 捣蛋鬼
    */
   constructor({ world, layout, mode, roster, rules = {}, seed = 1 }) {
     this.world = world; this.layout = layout; this.mode = mode;
@@ -32,7 +34,9 @@ export class Match {
     this.projectiles = [];
     this.noises = [];         // 最近的响动 {t,p,x,z,r}，供 AI “听见”；r 为可听半径
     this._pid = 0;
+    this.x = mode === 'xmas' ? new Xmas(this) : null;   // 圣诞特供的规则，见 js/sim/xmas.js
     this.players = roster.map((r, i) => this._makePlayer(i, r));
+    if (this.x) for (const p of this.players) this.x.init(p);
     this.piles = (layout.piles || []).map((p, i) => ({ id: i, x: p.x, z: p.z, r: p.r, max: p.amount ?? 120, amount: p.amount ?? 120 }));
     this.pickups = (layout.pickupSpots || []).map((p, i) => ({ id: i, kind: p.kind, x: p.x, y: world.floorAt(p.x, p.z, 0.3, (p.y ?? world.heightAt(p.x, p.z)) + 0.6), z: p.z, active: true, at: 0, spot: true }));
     this._bagId = 10000;
@@ -52,11 +56,11 @@ export class Match {
 
   _makePlayer(id, r) {
     return {
-      id, name: r.name, team: this.mode === 'team' ? r.team : -1, bot: !!r.bot, skin: r.skin ?? id % 8, look: r.look || null,
+      id, name: r.name, team: this.mode === 'team' || this.mode === 'xmas' ? r.team : -1, bot: !!r.bot, skin: r.skin ?? id % 8, look: r.look || null,
       x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, px: 0, py: 0, pz: 0, grounded: true, landed: 0,
       yaw: 0, pitch: 0, ax: 0, ay: 0, az: 0,
       alive: false, hp: PLAYER.hp, shield: 0,
-      snow: SNOW.start, tier: 0, slot: 0, mag: WEAPONS.map((w) => w.mag),
+      snow: SNOW.start, tier: 0, slot: 0, mag: [0, 1, 2, 3, 4, 5].map((i) => armOf(i).mag),
       cool: 0, bloom: 0, shotAt: -99, charging: false, charge: 0, reloading: 0,
       collecting: false, collectPile: -1, upgrading: 0,
       speedUntil: 0, protectUntil: 0, respawnAt: 0, hurtAt: -99, snowed: 0,
@@ -93,13 +97,14 @@ export class Match {
     }
     this._separate();
     this._projectiles(dt);
+    if (this.x) this.x.tick(dt);
     this._items(dt);
   }
 
   _player(p, dt) {
-    const c = p.cmd, frozen = this.state !== 'playing';
+    const c = p.cmd, frozen = this.state !== 'playing' || (this.x !== null && this.x.locked(p));
     p.yaw = c.yaw; p.pitch = c.pitch; p.ax = c.ax; p.ay = c.ay; p.az = c.az;
-    let w = WEAPONS[p.slot];
+    let w = armOf(p.slot);
     p.cool = Math.max(0, p.cool - dt);
     if (this.time - p.shotAt > (w.interval || 0) + 0.06) p.bloom = Math.max(0, p.bloom - dt * 0.09); // 连射时不回稳
     p.snowed = Math.max(0, p.snowed - dt * 0.14);
@@ -108,6 +113,7 @@ export class Match {
     let mx = frozen ? 0 : c.mx, mz = frozen ? 0 : c.mz;
     const ml = Math.hypot(mx, mz); if (ml > 1) { mx /= ml; mz /= ml; }
     let sp = PLAYER.speed * w.move;
+    if (this.x) sp *= this.x.speedMul(p);
     if (this.time < p.speedUntil) sp *= PICKUPS.gift.speedMul;
     if (p.collecting) sp *= SNOW.collectMove; else if (p.upgrading > 0) sp *= SNOW.upgradeMove;
     if (mz < -0.1) sp *= 0.86;
@@ -116,7 +122,7 @@ export class Match {
     const surf = p.grounded ? this.world.surfaceAt(p.x, p.z) : 'air';
     const acc = (surf === 'air' ? PLAYER.airAccel : surf === 'ice' && p.y < this.world.heightAt(p.x, p.z) + 0.05 ? PLAYER.iceAccel : PLAYER.accel) * dt;
     const ex = tx - p.vx, ez = tz - p.vz, el = Math.hypot(ex, ez);
-    if (el <= acc) { p.vx = tx; p.vz = tz; } else { p.vx += (ex / el) * acc; p.vz += (ez / el) * acc; }
+    if (this.x && this.x.drive(p, dt)) { /* 飞扑中 */ } else if (el <= acc) { p.vx = tx; p.vz = tz; } else { p.vx += (ex / el) * acc; p.vz += (ez / el) * acc; }
     if (!frozen && c.jump && !p.jumpHeld && p.grounded) { p.vy = PLAYER.jump; p.grounded = false; this._stopCollect(p); this.emit('jump', { p: p.id }); }
     p.jumpHeld = c.jump;
     this.world.move(p, dt, PLAYER.radius, PLAYER.height, PLAYER.step, PLAYER.gravity);
@@ -130,15 +136,16 @@ export class Match {
     // 回暖
     p.nearFire = false;
     for (const f of this.layout.fires || []) if (Math.hypot(f.x - p.x, f.z - p.z) < f.r) p.nearFire = true;
-    if (p.hp < PLAYER.hp) {
+    if (p.hp < PLAYER.hp && !this.x) {   // 圣诞特供不回暖
       let h = p.nearFire ? PICKUPS.fireHeal : 0;
       if (this.time - p.hurtAt > PLAYER.regenDelay) h += PLAYER.regen;
       p.hp = Math.min(PLAYER.hp, p.hp + h * dt);
     }
     if (frozen) { p.charging = false; p.charge = 0; return; }
+    if (this.x && this.x.act(p, c, dt)) return;   // 捣蛋鬼：挥砍与飞扑
 
     // 切换武器
-    if (c.slot >= 0 && c.slot !== p.slot && c.slot <= p.tier) { p.dryFrom = 0; this._switch(p, c.slot); w = WEAPONS[p.slot]; }
+    if (c.slot >= 0 && c.slot !== p.slot && c.slot <= p.tier) { p.dryFrom = 0; this._switch(p, c.slot); w = armOf(p.slot); }
 
     // 升级
     if (c.upgrade && !p.upHeld && p.upgrading <= 0) {
@@ -149,7 +156,7 @@ export class Match {
     if (p.upgrading > 0) {
       p.upgrading -= dt;
       if (p.upgrading <= 0) {
-        p.upgrading = 0; p.tier++; p.snow = Math.max(0, p.snow - WEAPONS[p.tier].cost); p.dryFrom = 0; p.bloom = 0; p.slot = p.tier; p.mag[p.tier] = WEAPONS[p.tier].mag; p.cool = 0.15; p.stats.upgrades++;
+        p.upgrading = 0; p.tier++; p.snow = Math.max(0, p.snow - WEAPONS[p.tier].cost); p.dryFrom = 0; p.bloom = 0; p.slot = p.tier; p.mag[p.tier] = this.magOf(p, p.tier); p.cool = 0.15; p.stats.upgrades++;
         this.emit('upgrade', { p: p.id, tier: p.tier });
       }
       return;
@@ -161,8 +168,9 @@ export class Match {
       const src = this.collectSource(p);
       if (src && p.snow < SNOW.max) {
         p.collecting = true; p.reloading = 0; p.charging = false; p.charge = 0;
-        let amt = SNOW.ground * dt;
-        if (src.pile) { amt = Math.min(SNOW.pile * dt, src.pile.amount); src.pile.amount -= amt; p.collectPile = src.pile.id; }
+        const cm = this.x ? this.x.collectMul(p) : 1;
+        let amt = SNOW.ground * cm * dt;
+        if (src.pile) { amt = Math.min(SNOW.pile * cm * dt, src.pile.amount); src.pile.amount -= amt; p.collectPile = src.pile.id; }
         amt = Math.min(amt, SNOW.max - p.snow);
         p.snow += amt; p.stats.snow += amt;
         if (!was) this.emit('collectStart', { p: p.id, pile: p.collectPile });
@@ -172,7 +180,7 @@ export class Match {
     if (was && !p.collecting) {
       this.emit('collectStop', { p: p.id });
       // 之前因为没雪被迫换成徒手：攒够了就自动把枪拿回来
-      if (p.dryFrom > 0 && p.slot === 0 && p.dryFrom <= p.tier && p.snow >= Math.min(WEAPONS[p.dryFrom].mag * 0.5, 2) * WEAPONS[p.dryFrom].snowPerRound) { this._switch(p, p.dryFrom); p.dryFrom = 0; w = WEAPONS[p.slot]; }
+      if (p.dryFrom > 0 && p.slot === 0 && p.dryFrom <= p.tier && p.snow >= Math.min(WEAPONS[p.dryFrom].mag * 0.5, 2) * WEAPONS[p.dryFrom].snowPerRound) { this._switch(p, p.dryFrom); p.dryFrom = 0; w = armOf(p.slot); }
     }
     if (p.collecting) return;
 
@@ -181,16 +189,16 @@ export class Match {
       p.reloading -= dt;
       if (p.reloading <= 0) {
         p.reloading = 0;
-        const n = Math.min(w.mag - p.mag[p.slot], Math.floor(p.snow / w.snowPerRound));
+        const n = Math.min(this.magOf(p, p.slot) - p.mag[p.slot], Math.floor(p.snow / w.snowPerRound));
         p.mag[p.slot] += n; p.snow -= n * w.snowPerRound;
         this.emit('reloadEnd', { p: p.id, slot: p.slot });
       }
-    } else if (p.slot > 0 && (c.reload || p.mag[p.slot] === 0) && p.mag[p.slot] < w.mag) {
-      if (p.snow >= w.snowPerRound) { p.reloading = w.reload; this.emit('reloadStart', { p: p.id, slot: p.slot }); }
+    } else if (p.slot > 0 && (c.reload || p.mag[p.slot] === 0) && p.mag[p.slot] < this.magOf(p, p.slot)) {
+      if (p.snow >= w.snowPerRound) { p.reloading = w.reload * (this.x ? this.x.reloadMul(p) : 1); this.emit('reloadStart', { p: p.id, slot: p.slot }); }
       else if (p.mag[p.slot] === 0) {
         this.emit('dry', { p: p.id });
         let best = 0; for (let i = p.tier; i > 0; i--) if (p.mag[i] > 0 || p.snow >= WEAPONS[i].snowPerRound) { best = i; break; }
-        if (best !== p.slot) { if (best === 0) p.dryFrom = p.slot; this._switch(p, best); w = WEAPONS[p.slot]; }
+        if (best !== p.slot) { if (best === 0) p.dryFrom = p.slot; this._switch(p, best); w = armOf(p.slot); }
       }
     }
 
@@ -199,7 +207,8 @@ export class Match {
       if (c.fire && p.cool <= 0) { if (!p.charging) { p.charging = true; p.charge = 0; } p.charge = Math.min(1, p.charge + dt / w.chargeTime); }
       else if (p.charging) { this._fire(p, w, p.charge); p.charging = false; p.charge = 0; p.cool = w.interval; }
     } else if (c.fire && p.cool <= 0 && p.reloading <= 0 && p.mag[p.slot] > 0) {
-      this._fire(p, w, 0); p.mag[p.slot]--; p.cool = w.interval;
+      this._fire(p, w, 0);
+      if (!this.x) { p.mag[p.slot]--; p.cool = w.interval; } else { if (!this.x.noAmmo(p)) p.mag[p.slot]--; p.cool = w.interval / this.x.rateMul(p); }
     }
   }
 
@@ -210,7 +219,9 @@ export class Match {
     this.emit('switch', { p: p.id, slot });
   }
 
-  canUpgrade(p) { return p.alive && p.tier < 3 && p.snow >= WEAPONS[p.tier + 1].cost; }
+  canUpgrade(p) { return p.alive && p.tier < 3 && p.snow >= WEAPONS[p.tier + 1].cost && !(this.x && (p.team !== 0 || p.slot > 3)); }
+  /** 弹匣容量（圣诞特供的卡牌会加大） */
+  magOf(p, slot) { return this.x ? this.x.magOf(p, slot) : armOf(slot).mag; }
 
   /** 当前位置能否收集雪；返回 {pile} / {} / null */
   collectSource(p) {
@@ -244,7 +255,7 @@ export class Match {
 
   /** 徒手蓄力时的预测轨迹：返回 [x,y,z,...]，最后一点为落点 */
   predict(p, charge = p.charge, steps = 40) {
-    const w = WEAPONS[p.slot], m = this.muzzle(p, {}), sp = w.speedMax ? w.speed + (w.speedMax - w.speed) * charge : w.speed;
+    const w = armOf(p.slot), m = this.muzzle(p, {}), sp = w.speedMax ? w.speed + (w.speedMax - w.speed) * charge : w.speed;
     const v = this.solve(m, p.ax, p.ay, p.az, sp, w.gravity, {}), pts = [m.x, m.y, m.z], h = 0.05;
     for (let i = 0; i < steps; i++) {
       const dx = v.x * h, dy = v.y * h - 0.5 * w.gravity * h * h, dz = v.z * h, l = Math.hypot(dx, dy, dz);
@@ -270,8 +281,10 @@ export class Match {
     p.bloom = Math.min(w.bloom * 9, p.bloom + w.bloom);
     p.stats.shots++; p.shotAt = this.time; p.protectUntil = 0;
     this._noise(p.id, p.x, p.z, w.noise);
-    const dmg = w.dmgMax ? w.dmg + (w.dmgMax - w.dmg) * charge : w.dmg;
-    this.projectiles.push({ id: this._pid++, owner: p.id, slot: p.slot, x: m.x, y: m.y, z: m.z, px: m.x, py: m.y, pz: m.z, vx: v.x, vy: v.y, vz: v.z, g: w.gravity, r: w.radius * (1 + charge * 0.5), born: this.time, dmg, charge });
+    const dmg = (w.dmgMax ? w.dmg + (w.dmgMax - w.dmg) * charge : w.dmg) * (this.x ? this.x.dmgMul(p) : 1);
+    const q = { id: this._pid++, owner: p.id, slot: p.slot, x: m.x, y: m.y, z: m.z, px: m.x, py: m.y, pz: m.z, vx: v.x, vy: v.y, vz: v.z, g: w.gravity, r: w.radius * (1 + charge * 0.5), born: this.time, dmg, charge };
+    this.projectiles.push(q);
+    if (this.x) this.x.onFire(p, q, w, v);
     const l = Math.hypot(v.x, v.y, v.z);
     this.emit(p.slot === 0 ? 'throw' : 'shoot', { p: p.id, slot: p.slot, charge, x: m.x, y: m.y, z: m.z, dx: v.x / l, dy: v.y / l, dz: v.z / l });
   }
@@ -288,41 +301,44 @@ export class Match {
       let best = wall ? wall.t : l, victim = null;
       const o = this.players[q.owner];
       for (const v of this.players) {
-        if (!v.alive || !this.isEnemy(o, v)) continue;
+        if (!v.alive || !this.isEnemy(o, v) || (q.hit && q.hit.includes(v.id))) continue;
         const t = segCyl(q.x, q.y, q.z, dx, dy, dz, v.x, v.y, v.z, PLAYER.radius + q.r + 0.04, PLAYER.height + q.r);
         if (t >= 0 && t * l < best) { best = t * l; victim = v; }
       }
+      let w = armOf(q.slot); const through = victim && w.pierce;   // 穿透：打中人不停下
       const done = victim || wall || this.time - q.born > 5 || q.y < -20;
       q.x += done ? ux * best : dx; q.y += done ? uy * best : dy; q.z += done ? uz * best : dz;
       if (!done) continue;
-      list.splice(i, 1);
-      const w = WEAPONS[q.slot]; let hits = 0;
+      if (through) (q.hit || (q.hit = [])).push(victim.id); else list.splice(i, 1);
+      if (this.x && w.splash) w = this.x.blast(o, w);
+      let hits = 0;
       const col = !victim && wall ? wall.collider : null;
       this.emit('impact', { id: q.id, owner: q.owner, slot: q.slot, x: q.x, y: q.y, z: q.z, nx: victim ? -ux : wall ? wall.nx : 0, ny: victim ? -uy : wall ? wall.ny : 1, nz: victim ? -uz : wall ? wall.nz : 0, dx: ux, dy: uy, dz: uz, mat: victim ? 'player' : col ? col.mat || 'wood' : wall ? this.world.surfaceAt(q.x, q.z) : 'air', target: victim ? victim.id : -1, charge: q.charge });
       if (victim) {
         const head = q.y - victim.y > PLAYER.headY;
-        if (this._damage(victim, o, q.dmg * (head ? w.headMul : 1), q.slot, q.x, q.y, q.z, ux, uz, head && w.headMul > 1)) { hits++; victim.vx += ux * w.knock; victim.vz += uz * w.knock; }
+        if (this._damage(victim, o, q.dmg * (head ? w.headMul : 1), q.slot, q.x, q.y, q.z, ux, uz, head && w.headMul > 1, q)) { hits++; victim.vx += ux * w.knock; victim.vz += uz * w.knock; }
       } else if (col && col.prop !== undefined) this._hitProp(col.prop, q.dmg, q.owner);
       if (w.splash) hits += this._explode(q, w, o, victim, victim ? null : wall, ux, uy, uz);
+      else if (q.sx) hits += this._explode(q, { splash: q.dmg * q.sx.f, splashMin: q.dmg * q.sx.f * 0.4, splashRadius: q.sx.r, selfMul: 0, knock: q.sx.k, noise: 20, noSelf: true, kind: 'splash' }, o, victim, victim ? null : wall, ux, uy, uz);
       if (hits) o.stats.hits++;     // 一发弹体最多算一次命中
     }
   }
 
   _explode(q, w, o, direct, wall, ux, uy, uz) {
-    this.emit('explode', { x: q.x, y: q.y, z: q.z, r: w.splashRadius, owner: q.owner });
+    this.emit('explode', { x: q.x, y: q.y, z: q.z, r: w.splashRadius, owner: q.owner, kind: w.kind });
     this._noise(q.owner, q.x, q.z, w.noise);
     // 爆心沿命中面法线退开一点，避免遮挡判定从墙体内部开始
     const R = w.splashRadius, bk = 0.12;
     const bx = q.x + (wall ? wall.nx * 0.14 : 0) - ux * bk, bz = q.z + (wall ? wall.nz * 0.14 : 0) - uz * bk;
     const by = q.y + (wall ? wall.ny * 0.14 : 0) - uy * bk * 0.5; let hits = 0;
     for (const v of this.players) {
-      if (!v.alive || (v.id !== o.id && !this.isEnemy(o, v))) continue;
+      if (!v.alive || (v.id !== o.id && !this.isEnemy(o, v)) || (w.noSelf && v === o)) continue;
       const cy = v.y + PLAYER.height * 0.5, dx = v.x - q.x, dy = cy - q.y, dz = v.z - q.z;
       const d = Math.max(0, Math.hypot(dx, dy, dz) - PLAYER.radius);
       if (d > R) continue;
       if (v !== direct && !this.world.clear(bx, by, bz, v.x, cy, v.z) && !this.world.clear(bx, by, bz, v.x, v.y + 1.4, v.z)) continue;
       const f = 1 - d / R, dmg = (w.splashMin + (w.splash - w.splashMin) * f) * (v === o ? w.selfMul : 1), h = Math.hypot(dx, dz) || 1;
-      if (v.id !== o.id || this.time >= v.protectUntil) { if (!this._damage(v, o, dmg, q.slot, v.x, cy, v.z, dx / h, dz / h, false)) continue; if (v !== o) hits++; }
+      if (v.id !== o.id || this.time >= v.protectUntil) { if (!this._damage(v, o, dmg, q.slot, v.x, cy, v.z, dx / h, dz / h, false, q)) continue; if (v !== o) hits++; }
       v.vx += (dx / h) * w.knock * f; v.vz += (dz / h) * w.knock * f; v.vy += w.knock * 0.55 * f; if (f > 0.15) v.grounded = false;
     }
     for (const pr of this.props) if (!pr.broken) {
@@ -340,7 +356,8 @@ export class Match {
   }
 
   /** 结算伤害；真正造成伤害时返回 true（重生保护、已倒下、已结束时返回 false） */
-  _damage(v, a, dmg, slot, x, y, z, dx, dz, head) {
+  _damage(v, a, dmg, slot, x, y, z, dx, dz, head, src = null) {
+    if (this.x) return this.x.damage(v, a, dmg, slot, x, y, z, dx, dz, head, src);
     if (!v.alive || this.state === 'over') return false;
     if (this.time < v.protectUntil) { this.emit('blocked', { victim: v.id, attacker: a.id, x, y, z }); return false; }
     let left = dmg;
@@ -358,6 +375,7 @@ export class Match {
   }
 
   _ko(v, a, slot, head) {
+    if (this.x) return this.x.ko(v, a, slot, head);
     v.hp = 0; v.alive = false; v.respawnAt = this.time + PLAYER.respawn; v.killer = a.id;
     v.stats.down++; const ended = v.streak; v.streak = 0;
     this._stopCollect(v);
@@ -401,7 +419,7 @@ export class Match {
   }
 
   _checkWin() {
-    if (this.state !== 'playing') return;
+    if (this.state !== 'playing' || this.x) return;
     const t = this.rules.target;
     if (this.mode === 'team') {
       const [x, y] = this.teamScore;
@@ -413,6 +431,7 @@ export class Match {
   }
 
   _timeUp() {
+    if (this.x) return this.x.timeUp();
     let tie, win;
     if (this.mode === 'team') { const [x, y] = this.teamScore; tie = x === y; win = x > y ? 0 : 1; } else { const r = this.ranking(); tie = r.length > 1 && r[0].stats.ko === r[1].stats.ko; win = r[0].id; }
     if (!tie) this._end(win);
@@ -429,7 +448,7 @@ export class Match {
     const sp = this.layout.spawns; let best = sp[0], bs = -Infinity;
     for (const s of sp) {
       let score = this.rng() * 6, near = 99, mate = 99;
-      if (first && this.mode === 'team' && s.side !== p.team) score -= 5000;
+      if (first && (this.mode === 'team' || this.x) && s.side !== p.team) score -= 5000;
       const sy = this.world.heightAt(s.x, s.z);
       for (const o of this.players) {
         if (o === p || !o.alive) continue;
@@ -442,6 +461,7 @@ export class Match {
       }
       score += Math.min(near, 45);
       if (near < 14) score -= 40;
+      if (this.x) score += this.x.spawnScore(p, near, first);
       if (this.mode === 'team' && mate < 99) score -= Math.min(mate, 40) * 0.35;
       if (score > bs) { bs = score; best = s; }
     }
@@ -449,11 +469,12 @@ export class Match {
     p.vx = p.vy = p.vz = 0; p.grounded = true;
     p.yaw = best.yaw ?? Math.atan2(best.x, best.z); p.pitch = 0;
     // 清掉倒下前残留的按键，否则重生瞬间会误开火并丢掉保护
-    const c = p.cmd; c.yaw = p.yaw; c.pitch = 0; c.mx = c.mz = 0; c.fire = c.jump = c.collect = c.reload = c.upgrade = false; c.slot = -1;
+    const c = p.cmd; c.yaw = p.yaw; c.pitch = 0; c.mx = c.mz = 0; c.fire = c.jump = c.collect = c.reload = c.upgrade = c.aim = false; c.slot = -1;
     c.ax = p.x - Math.sin(p.yaw) * 20; c.ay = p.y + 1.2; c.az = p.z - Math.cos(p.yaw) * 20;
     p.hp = PLAYER.hp; p.shield = 0; p.alive = true; p.snowed = 0; p.hurtAt = -99; p.speedUntil = 0;
-    p.slot = p.tier; for (let i = 1; i <= p.tier; i++) p.mag[i] = WEAPONS[i].mag;
+    p.slot = p.tier; for (let i = 1; i <= p.tier; i++) p.mag[i] = this.magOf(p, i);
     p.protectUntil = this.time + (first ? 0 : PLAYER.protect); p.dmgFrom.clear(); p.killer = -1; p.cool = 0; p.bloom = 0; p.dryFrom = 0; p.stepAcc = 0;
+    if (this.x) this.x.onSpawn(p, first);
     this.emit('spawn', { p: p.id, first });
   }
 
@@ -492,7 +513,8 @@ export class Match {
 
   _take(p, it, i) {
     let effect = it.kind, shield = 0;
-    if (it.kind === 'cocoa') {
+    if (this.x) { effect = this.x.take(p, it); if (!effect) return false; }
+    else if (it.kind === 'cocoa') {
       // 真人随时能喝：满体温时多余的变成护盾；AI 满体温时不浪费
       const C = PICKUPS.cocoa, over = p.hp + C.heal - PLAYER.hp, want = Math.min(C.shield, Math.round(over * 0.5));
       if (p.hp >= PLAYER.hp - 1 && (p.bot || p.shield >= want)) { this._full(p, it); return false; }
