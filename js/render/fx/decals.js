@@ -66,8 +66,8 @@ void main() {
   float age = uTime - iA.w, t = age / iB.w;
   if (age < 0.0 || t >= 1.0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
   float e = 1.0 - pow(1.0 - t, 2.6), r = mix(iB.x, iB.y, e), v = position.y, a = position.x * 6.2831853, y = 0.0;
-  if (iD.x < 0.5) { float w = iD.z * (0.6 + 0.8 * t); r = max(r + (v - 0.65) * w, 0.0); float n = texture2D(uNoise, vec2(position.x * 4.0 + iD.w, 0.3 + t * 0.4)).r + 0.6 * texture2D(uNoise, vec2(position.x * 11.0, iD.w - t * 0.6)).g;
-    r += (n - 0.8) * 0.5 * w * v; y = iB.z * (1.0 - t * 0.8) * pow(sin(3.14159 * pow(v, 1.5)), 1.4) * (0.15 + 1.1 * n); }
+  if (iD.x < 0.5) { float w = iD.z * (0.6 + 0.8 * t); r = max(r + (v - 0.65) * w, 0.0); float n = texture2D(uNoise, vec2(position.x * 2.0 + iD.w, 0.3 + t * 0.4)).r + 0.6 * texture2D(uNoise, vec2(position.x * 4.0, iD.w - t * 0.6)).g;
+    r += (n - 0.8) * 0.5 * w * v; y = iB.z * (1.0 - t * 0.8) * sin(1.5708 * pow(v, 1.25)) * (0.45 + 0.75 * n); }   // 向外翻的雪粉冠，上缘在片元里被噪声啃掉
   else if (iD.x < 1.5) y = v * iB.z;
   else { r = max(r + (v - 1.0) * iD.z, 0.0); y = 0.07; }
   vec3 p = iA.xyz + vec3(cos(a) * r, y, sin(a) * r);
@@ -87,7 +87,8 @@ void main() {
   if (vK < 0.5) {
     float k = 1.0 + 3.0 * t; vec2 q = vec2(vQ.x * 4.0 * k + vP.z, vQ.y * 0.8 - t * 0.5);
     float n = texture2D(uNoise, q).r * 0.6 + texture2D(uNoise, q * 2.7 + 0.37).g * 0.4;
-    a = smoothstep(0.0, 0.35, vQ.y) * (1.0 - smoothstep(0.82, 1.0, vQ.y));
+    float c = 0.22 + 0.62 * (0.55 * texture2D(uNoise, vec2(vQ.x * 9.0 + vP.z, vQ.y * 0.7 - t * 0.8)).r + 0.45 * texture2D(uNoise, vec2(vQ.x * 23.0, vQ.y * 1.9 + vP.z - t)).g);
+    a = smoothstep(0.0, 0.22, vQ.y) * (1.0 - smoothstep(c - 0.2, c + 0.24, vQ.y));
     a *= smoothstep(t * 0.95 - 0.1, t * 0.95 + 0.22, n) * (1.0 - t * t); s = 0.62 + 0.75 * n;
   } else if (vK < 1.5) {
     float n = texture2D(uNoise, vec2(vQ.x * 3.0 + vP.z, vQ.y * 0.25 + vP.w * 0.7)).r;
@@ -102,7 +103,7 @@ void main() {
 
 export class Waves {
   constructor(scene, max = 24) {
-    const U = 56, V = 7, g = new THREE.InstancedBufferGeometry(), p = [], ix = [];
+    const U = 72, V = 8, g = new THREE.InstancedBufferGeometry(), p = [], ix = [];
     for (let i = 0; i <= U; i++) for (let j = 0; j <= V; j++) { p.push(i / U, j / V, 0); if (i < U && j < V) { const a = i * (V + 1) + j, b = a + V + 1; ix.push(a, b, a + 1, b, b + 1, a + 1); } }
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(p), 3)); g.setIndex(ix);
     this.ring = new Ring(g, ['iA', 'iB', 'iC', 'iD'], max);

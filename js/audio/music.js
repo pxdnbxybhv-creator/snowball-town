@@ -39,7 +39,8 @@ export class Music {
   update() {
     const d = this.deck, c = this.ctx; if (!d) return; const now = c.currentTime;
     if (d.wait) { if (!this.bank.pitch('box', 72) || !this.bank.pitch('bass', 41) || (d.list !== 'menu' && !this.bank.pitch('pizz', 64))) { d.time = now + 0.1; return; } d.wait = false; }
-    if (d.time < now - 0.25) d.time = now + 0.05;          // 卡顿或从后台回来：接着往下走，不补发
+    // 卡顿或从后台回来：从下一个音接着往下走，不补发。要看“下一个音”是否过期，不能看上一个音，否则遇到长音/休止会一直往后推
+    { const n = d.song.ev[d.i], next = d.time + ((n ? n.b : d.song.len) - d.beat) * 60 / (d.song.bpm * this.tempo); if (next < now - 0.25) d.time += now + 0.05 - next; }
     const until = now + this.ahead;
     for (let guard = 0; guard < 4000; guard++) {
       const s = d.song, spb = 60 / (s.bpm * this.tempo), e = s.ev[d.i], b = e ? e.b : s.len, t = d.time + (b - d.beat) * spb; if (t > until) return;
