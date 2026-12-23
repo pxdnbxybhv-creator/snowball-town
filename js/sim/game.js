@@ -474,17 +474,25 @@ export class Match {
     }
   }
 
+  /** 用不上的道具：提示一次，不消耗 */
+  _full(p, it) { if (p.fullId === it.id && this.time - p.fullAt < 4) return; p.fullId = it.id; p.fullAt = this.time; this.emit('pickupFull', { p: p.id, id: it.id, kind: it.kind }); }
+
   _take(p, it, i) {
-    let effect = it.kind;
-    if (it.kind === 'cocoa') { if (p.hp >= PLAYER.hp - 1) return false; p.hp = Math.min(PLAYER.hp, p.hp + PICKUPS.cocoa.heal); }
-    else if (it.kind === 'bag') { if (p.snow >= SNOW.max) return false; p.snow = Math.min(SNOW.max, p.snow + it.amount); }
+    let effect = it.kind, shield = 0;
+    if (it.kind === 'cocoa') {
+      // 真人随时能喝：满体温时多余的变成护盾；AI 满体温时不浪费
+      const C = PICKUPS.cocoa, over = p.hp + C.heal - PLAYER.hp, want = Math.min(C.shield, Math.round(over * 0.5));
+      if (p.hp >= PLAYER.hp - 1 && (p.bot || p.shield >= want)) { this._full(p, it); return false; }
+      p.hp = Math.min(PLAYER.hp, p.hp + C.heal);
+      if (want > p.shield) { shield = want; p.shield = want; }
+    } else if (it.kind === 'bag') { if (p.snow >= SNOW.max) { this._full(p, it); return false; } p.snow = Math.min(SNOW.max, p.snow + it.amount); }
     else {
       const g = PICKUPS.gift; effect = this.rng.pick(p.snow > SNOW.max - 40 ? ['speed', 'shield'] : ['snow', 'snow', 'speed', 'shield']);
       if (effect === 'snow') p.snow = Math.min(SNOW.max, p.snow + g.snow);
       else if (effect === 'speed') p.speedUntil = this.time + g.speedTime;
       else p.shield = g.shield;
     }
-    this.emit('pickup', { p: p.id, id: it.id, kind: it.kind, effect, x: it.x, y: it.y, z: it.z });
+    this.emit('pickup', { p: p.id, id: it.id, kind: it.kind, effect, shield, x: it.x, y: it.y, z: it.z });
     if (it.spot) { it.active = false; it.at = this.time + PICKUPS[it.kind].respawn; } else this.pickups.splice(i, 1);
     return true;
   }

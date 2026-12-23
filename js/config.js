@@ -67,8 +67,8 @@ export const SNOW = {
 };
 
 export const PICKUPS = {
-  radius: 1.15,
-  cocoa: { respawn: 30, heal: 50 },
+  radius: 1.4,
+  cocoa: { respawn: 30, heal: 50, shield: 25 },   // shield：体温已满时，多余的暖意最多变成这么多护盾
   gift: { respawn: 40, snow: 40, speedTime: 9, speedMul: 1.28, shield: 50 },
   bag: { life: 18 },
   fireHeal: 14,      // 篝火旁每秒回暖

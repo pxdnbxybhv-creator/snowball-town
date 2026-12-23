@@ -121,7 +121,8 @@ export class Hud {
       case 'upgrade': if (ev.p === 0) { this.call(`升级成${WEAPONS[ev.tier].name}`, WEAPON_ICON[ev.tier], 'gold', 1.8); this.upFlash = t; } break;
       case 'upgradeCancel': if (ev.p === 0) this.tell('升级被打断了', 1.6, 'warn'); break;
       case 'dry': if (ev.p === 0) this.tell('没雪装填了，先收雪或徒手扔', 2, 'warn'); break;
-      case 'pickup': if (ev.p === 0) this.tell({ cocoa: `热可可：体温加 ${PICKUPS.cocoa.heal}`, bag: '捡到一包雪', snow: `礼物：${PICKUPS.gift.snow} 份雪`, speed: `礼物：加速 ${PICKUPS.gift.speedTime} 秒`, shield: `礼物：护盾 ${PICKUPS.gift.shield}` }[ev.effect] || '捡到补给', 1.8, 'good'); break;
+      case 'pickup': if (ev.p === 0) this.tell({ cocoa: ev.shield ? `热可可：体温满了，护盾加 ${ev.shield}` : `热可可：体温加 ${PICKUPS.cocoa.heal}`, bag: '捡到一包雪', snow: `礼物：${PICKUPS.gift.snow} 份雪`, speed: `礼物：加速 ${PICKUPS.gift.speedTime} 秒`, shield: `礼物：护盾 ${PICKUPS.gift.shield}` }[ev.effect] || '捡到补给', 1.8, 'good'); break;
+      case 'pickupFull': if (ev.p === 0) this.tell(ev.kind === 'bag' ? `背包满了，最多装 ${SNOW.max} 份` : '体温和护盾都满了，先留着', 1.8, 'warn'); break;
       case 'shieldBreak': if (ev.p === 0) this.tell('护盾碎了', 1.2, 'warn'); break;
       default:
     }
