@@ -161,7 +161,7 @@ export class GameAudio {
   // ---------- 每帧 ----------
   update(dt, view, match) {
     this.view = view; const c = this.ctx; if (!c) return; if (c.state !== 'running' && !this.opt.ctx) return; this._tick = (this._tick || 0) + 1;
-    if (!this.hall.buffer) { const b = this.bank.get('r:hall:0'); if (b) this.hall.buffer = b; } if (!this.town.buffer) { const b = this.bank.get('r:town:0'); if (b) this.town.buffer = b; }
+    if (!this.irDone) this._reverb();
     this.mus.update(); if (this.paused || this.opt.ctx) return;
     const lob = !match; this._loop('w0', 'wind:0', lob ? 0.1 : 0.15, 1, -0.75); this._loop('w1', 'wind:1', lob ? 0.1 : 0.15, 1, 0.75); this._fire(view); if (!match) { for (const k of this.loops.keys()) if (k !== 'w0' && k !== 'w1' && k !== 'fire') this._loop(k, '', 0); return; }
     const me = view.me; if (match.state === 'countdown' && !this.cd) { this.cd = true; if (match.countdown > 2.2) this.on_countdown(); }
@@ -172,6 +172,17 @@ export class GameAudio {
     // 最后十秒
     const sec = Math.ceil(match.timeLeft); if (match.state === 'playing' && sec !== this.lastSec) { if (sec <= 10 && sec > 0 && this.lastSec < 99) this._play(sec <= 3 ? 's:clock:1' : 's:clock:0', { g: sec <= 3 ? 0.6 : 0.4, cat: 'me', rate: 1 }); this.lastSec = sec; }
     if (me) this._self(dt, me, match, view); this._others(dt, match, view);
+  }
+  /** 混响脉冲就绪后装入。ConvolverNode 要求采样率与声卡一致（iPad 是 48000，合成用 44100），不一致时先重采样 */
+  _reverb() {
+    const h = this.bank.get('r:hall:0'), t = this.bank.get('r:town:0'); if (!h || !t) return; this.irDone = true;
+    try { this.hall.buffer = this._fit(h); this.town.buffer = this._fit(t); } catch (e) { console.warn('混响不可用，改为干声', e); }
+  }
+  _fit(b) {
+    const c = this.ctx, sr = c.sampleRate; if (b.sampleRate === sr) return b;
+    const k = b.sampleRate / sr, n = Math.max(1, Math.floor(b.length / k)), o = c.createBuffer(b.numberOfChannels, n, sr);
+    for (let ch = 0; ch < b.numberOfChannels; ch++) { const x = b.getChannelData(ch), y = o.getChannelData(ch); for (let i = 0; i < n; i++) { const p = i * k, j = p | 0, f = p - j; y[i] = x[j] * (1 - f) + (x[j + 1] || 0) * f; } }
+    return o;
   }
   /** 最近的一处篝火 */
   _fire(view) {

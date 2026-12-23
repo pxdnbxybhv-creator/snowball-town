@@ -35,6 +35,13 @@ const view = {
 const game = { settings, view, Q, state: 'boot', match: null, bots: null, lastOpts: null };
 if (DBG) /** @type {any} */ (window).__game = game;
 
+/** 隔离各模块：任何一个出错都不能拖垮主循环，画面必须继续。同一处最多记录 3 次 */
+const faults = new Map();
+function guard(name, fn) {
+  try { fn(); } catch (e) { const n = (faults.get(name) || 0) + 1; faults.set(name, n); if (n <= 3) console.error(`[${name}]`, e); }
+}
+game.faults = faults;
+
 const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r(0)));
 
 async function boot() {
@@ -60,7 +67,7 @@ async function boot() {
   Object.assign(game, { world, ui, stage, town, characters, fx, audio, input, rig, layout: LAYOUT, startMatch, toLobby, resume, pause });
 
   view.muzzle = (id, out) => (characters.muzzleWorld ? characters.muzzleWorld(id, out) : null);
-  const unlock = () => audio.unlock();
+  const unlock = () => guard('audio.unlock', () => audio.unlock());
   for (const e of ['pointerdown', 'touchend', 'keydown', 'click']) window.addEventListener(e, unlock, { passive: true, capture: true });
   addEventListener('resize', () => stage.resize());
   addEventListener('orientationchange', () => setTimeout(() => stage.resize(), 250));
@@ -82,14 +89,14 @@ async function boot() {
     view.me = match.players[0]; view.meId = 0; game.acc = 0; game.overT = 0;
     for (const p of match.players) { p.rx = p.x; p.ry = p.y; p.rz = p.z; p.ryaw = p.yaw; }
     fx.reset(); characters.setMatch(match); ui.bindMatch(match, LAYOUT); rig.reset(view.me);
-    setState('match'); ui.show('hud'); input.enable(true); input.lock(); audio.music('match');
+    setState('match'); ui.show('hud'); input.enable(true); input.lock(); guard('audio.music', () => audio.music('match'));
     for (let s = num('skip', 0); s > 0; s -= TICK) { game.bots.update(TICK); match.step(TICK); if (s > 0.6) match.drain(); }
   }
 
   function toLobby() {
     if (game.match) { game.match.dispose(); game.match = null; }
     view.me = null; view.meId = -1; fx.reset(); input.enable(false);
-    characters.showLobby(settings.skin, LAYOUT.lobby); setState('lobby'); ui.show('menu'); audio.music('menu'); audio.pause(false);
+    characters.showLobby(settings.skin, LAYOUT.lobby); setState('lobby'); ui.show('menu'); guard('audio.music', () => audio.music('menu')); audio.pause(false);
   }
 
   function toResults() {
@@ -98,7 +105,7 @@ async function boot() {
     const top = winners.slice(0, team ? 5 : 3).map((p) => ({ skin: p.skin, team: p.team, name: p.name, me: p.id === 0 }));
     const won = team ? m.winner === m.players[0].team : m.winner === 0;
     input.enable(false); fx.reset(); characters.showPodium(top, LAYOUT.podium, won);
-    setState('results'); ui.show('results', { match: m, won, top }); audio.music('results');
+    setState('results'); ui.show('results', { match: m, won, top }); guard('audio.music', () => audio.music('results'));
   }
 
   function pause() { if (game.state !== 'match' || game.paused || game.match.state === 'over') return; game.paused = true; input.enable(false); ui.show('pause'); audio.pause(true); }
@@ -118,9 +125,10 @@ async function boot() {
     if (game.state === 'match') matchFrame(game.paused ? 0 : dt, m); else staticCam(game.state === 'results' ? LAYOUT.podium.cam : LAYOUT.lobby.cam);
     if (Q.has('cam')) { const c = Q.get('cam').split(',').map(Number); stage.camera.position.set(c[0], c[1], c[2]); stage.camera.lookAt(c[3], c[4], c[5]); stage.camera.updateMatrixWorld(); view.camDist = 9; }
     const live = game.state === 'match' ? m : null, vd = game.paused ? 0 : dt;
-    town.update(vd, view, live); characters.update(vd, view, live); fx.update(vd, view, live); stage.update(vd, view, live);
-    ui.update(dt, view, live); audio.update(dt, view, live);
-    stage.render(dt, view);
+    guard('town', () => town.update(vd, view, live)); guard('characters', () => characters.update(vd, view, live));
+    guard('fx', () => fx.update(vd, view, live)); guard('stage', () => stage.update(vd, view, live));
+    guard('ui', () => ui.update(dt, view, live)); guard('audio', () => audio.update(dt, view, live));
+    guard('render', () => stage.render(dt, view));
     game.frames = (game.frames || 0) + 1;
   }
   game.tick = tick;
@@ -161,8 +169,9 @@ async function boot() {
       if (e.type === 'explode') rig.addShake(0.75 * (1 - clamp(Math.hypot(e.x - me.x, e.z - me.z) / 22, 0, 1)));
       if (e.type === 'land' && e.p === 0) rig.addShake(clamp((e.v - 4) / 30, 0, 0.3));
       if (e.type === 'hit' && e.victim === 0) game.hurt = 0.35;
-      stage.onEvent?.(e, m); town.onEvent(e, m); characters.onEvent(e, m, view); fx.onEvent(e, m, view); ui.onEvent(e, m, view); audio.onEvent(e, m, view);
-      if (e.type === 'overtime') audio.music('overtime');
+      guard('stage.ev', () => stage.onEvent?.(e, m)); guard('town.ev', () => town.onEvent(e, m)); guard('characters.ev', () => characters.onEvent(e, m, view));
+      guard('fx.ev', () => fx.onEvent(e, m, view)); guard('ui.ev', () => ui.onEvent(e, m, view)); guard('audio.ev', () => audio.onEvent(e, m, view));
+      if (e.type === 'overtime') guard('audio.music', () => audio.music('overtime'));
     }
     if (me.alive) rig.update(dt, m, me, act.aim); else rig.death(dt, me.rx, me.ry, me.rz, me.killer > 0 ? m.players[me.killer] : null);
     view.camDist = rig.dist; view.ads = rig.ads; Object.assign(view.aim, rig.aim);
