@@ -1,5 +1,5 @@
 // 装配与主循环。各模块接口见 docs/CONTRACT.md
-import { TICK, MODES, BOT_NAMES, BOT_NAMES_EN, NIGHTMARE_WINS, nightmareOpen } from './config.js';
+import { TICK, MODES, BOT_NAMES, BOT_NAMES_EN, NIGHTMARE_WINS, nightmareOpen, XMAS } from './config.js';
 import { L } from './core/i18n.js';
 import { clamp, lerp, dampAngle, wrapAngle } from './core/util.js';
 import { loadSettings, saveSettings } from './core/settings.js';
@@ -148,13 +148,27 @@ async function boot() {
 
   /** 圣诞特供：真人击倒捣蛋鬼后选能力。开卡期间模拟停住，选完继续；排队的下一组隔一小会儿再弹 */
   function pickFlow(dt, m) {
-    const cards = m.x && !game.auto && m.state === 'playing' ? m.x.offerFor(0) : null; if (!cards) { game.pickT = 0; return; }
-    if (game.pick || (game.pickT = (game.pickT || 0) + dt) < 0.45) return;
-    game.pick = true; input.enable(false); audio.ui('perkopen');
-    const done = (i) => { if (!game.pick || game.match !== m) return; if (!m.x.choose(0, clamp(i | 0, 0, cards.length - 1))) return; closePick(); input.enable(true); input.lock(); };
-    if (ui.pickPerk) guard('ui.pick', () => ui.pickPerk({ cards: [...cards], me: m.players[0] }, done)); else done(0);
+    // 捣蛋鬼的大招在倒计时里（选了捣蛋鬼阵营）或变身完成后三选一；人类每次击倒选能力卡
+    const x = m.x && !game.auto && m.state !== 'over' ? m.x : null, ult = x && x.ultOfferFor(0), cards = ult || (x && m.state === 'playing' ? x.offerFor(0) : null); if (!cards) { game.pickT = 0; view.combo = game.combo = null; return; }
+    if (game.pick) return;
+    const X = m.players[0].xs;
+    if (!ult && settings.comboPick) {   // 连杀读条：每多一次击倒就重新计时
+      const C = game.combo; if (!C || C.n !== X.pending) game.combo = { n: X.pending, until: m.time + XMAS.combo };
+      const left = game.combo.until - m.time; view.combo = { n: X.pending, k: clamp(left / XMAS.combo, 0, 1) }; if (left > 0) return;
+    } else if ((game.pickT = (game.pickT || 0) + dt) < 0.45) return;
+    view.combo = game.combo = null; game.pick = true; input.enable(false); const total = ult ? 1 : X.pending; let nth = 0;
+    // 攒下的卡在暂停里连着选完，再一起回到战斗
+    const show = (list) => {
+      nth++; audio.ui('perkopen');
+      const done = (i) => {
+        if (!game.pick || game.match !== m) return; const k = clamp(i | 0, 0, list.length - 1); if (!(ult ? m.x.chooseUlt(0, k) : m.x.choose(0, k))) return;
+        const next = ult ? null : m.x.offerFor(0); if (next) { show(next); return; } closePick(); input.enable(true); input.lock();
+      };
+      if (ui.pickPerk) guard('ui.pick', () => ui.pickPerk({ cards: [...list], me: m.players[0], ult: !!ult, nth, total }, done)); else done(0);
+    };
+    show(cards);
   }
-  function closePick() { if (game.pick) guard('ui.pick', () => ui.closePerk?.()); game.pick = false; game.pickT = 0; }
+  function closePick() { view.combo = game.combo = null; if (game.pick) guard('ui.pick', () => ui.closePerk?.()); game.pick = false; game.pickT = 0; }
   function setState(s) { game.state = s; game.paused = false; view.screen = s; game.hurt = 0; if (s !== 'match') stage.setHurt?.(0); }
 
   let last = performance.now();
@@ -205,13 +219,14 @@ async function boot() {
         if (m.x && me.team === 1) { act.aim = false; input.aimToggle = false; c.aim = c.aim || act.aimHold; }   // 捣蛋鬼：瞄准键是飞扑
         // 镰刀有冷却：点得早或点得短也算数，缓冲 0.22 秒
         game.fireBuf = act.fireTap ? 0.22 : Math.max(0, (game.fireBuf || 0) - dt); const chop = m.x && me.team === 1 && game.fireBuf > 0;
-        c.fire = act.fire || chop; c.jump = act.jump; c.collect = act.collect; c.reload = act.reload; c.upgrade = act.upgrade; if (act.slot >= 0) c.slot = act.slot;
+        c.fire = act.fire || chop; c.jump = act.jump; const cast = m.x && me.team === 1 && (game.ultTap = game.ultTap || act.colTap); c.collect = act.collect || !!cast;   // 捣蛋鬼：收雪键放大招，点一下锁存到模拟步
+        c.reload = act.reload; c.upgrade = act.upgrade; if (act.slot >= 0) c.slot = act.slot;
       }
     } else if (me.alive) { rig.yaw = dampAngle(rig.yaw, me.yaw, 8, dt); rig.pitch = lerp(rig.pitch, me.pitch - 0.05, 0.1); }
     pickFlow(dt, m);
     if (!freeze && !game.pick) {
       game.acc += dt * num('speed', 1); let n = 0;
-      while (game.acc >= TICK && n++ < 12) { game.bots.update(TICK); m.step(TICK); me.cmd.slot = -1; if (m.x) me.cmd.aim = false; game.acc -= TICK; }
+      while (game.acc >= TICK && n++ < 12) { game.bots.update(TICK); m.step(TICK); me.cmd.slot = -1; if (m.x) { me.cmd.aim = false; if (game.ultTap) { game.ultTap = false; me.cmd.collect = false; } } game.acc -= TICK; }
       if (n >= 12) game.acc = 0;
     }
     const a = freeze ? 1 : clamp(game.acc / TICK, 0, 1); view.alpha = a;

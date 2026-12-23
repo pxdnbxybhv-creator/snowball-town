@@ -9,7 +9,7 @@ A free 3D snowball fight in a Christmas town. It runs in the browser on phones, 
 - **Pack** a snowball by hand. It is always free, and holding longer makes it hit harder.
 - **Gather** snow from the ground or from snow piles, then **upgrade**: Snow Pistol, Snow Rifle, Snow Rocket. Snow is also your ammo, so spend it wisely.
 - **Free-for-all** with 8 players or **Team Battle** 5 v 5. The other players are bots with four difficulty levels. Win three matches on Hard to unlock Nightmare.
-- **Christmas Special**: pick a side. Six humans hold out with snow guns against four pumpkin-headed tricksters with scythes. Every trickster you down lets you choose an upgrade from five branches, but they come back tougher, and two hits turn you into one of them. The last human standing gets the Star Cannon and must survive 60 seconds.
+- **Christmas Special**: pick a side. Six humans hold out with snow guns against four pumpkin-headed tricksters with scythes. Every trickster you down lets you choose an upgrade from five branches, but they come back tougher, and two hits turn you into one of them. As a trickster you pick one of three team ultimates (Stampede, Ghost Fog, Pumpkin Call) that grows each time you go down. The last human standing gets the Star Cannon and must survive 60 seconds.
 - Finish matches to earn 17 **achievements**, each unlocking a piece of clothing you can mix and match in the wardrobe. Pick a face and show it off with the emote button.
 - On touch screens, **move and resize every button** in Settings, under "Customize buttons".
 - Switch between English and Chinese from the lobby, or add `?lang=en` / `?lang=zh` to the link.
@@ -25,7 +25,7 @@ A free 3D snowball fight in a Christmas town. It runs in the browser on phones, 
 - **个人战**：8 人混战，先击倒 12 人获胜，限时 5 分钟
 - **团队战**：驯鹿队对雪人队，5 对 5，先得 45 分获胜，限时 6 分钟
 - 其他玩家由 AI 扮演，有轻松、普通、困难、噩梦四档；在困难难度赢三场解锁噩梦
-- **圣诞特供**：先选阵营，6 名人类用雪球武器对抗 4 个戴南瓜头、拿镰刀的捣蛋鬼。每击倒一个捣蛋鬼就从五个分支里选一次能力，但它们会带着更多血量回来；人类挨两下就会变成捣蛋鬼。最后一名人类得到圣诞星炮，撑过 60 秒就赢
+- **圣诞特供**：先选阵营，6 名人类用雪球武器对抗 4 个戴南瓜头、拿镰刀的捣蛋鬼。每击倒一个捣蛋鬼就从五个分支里选一次能力，但它们会带着更多血量回来；人类挨两下就会变成捣蛋鬼。变成捣蛋鬼后从三个全队大招里选一个（南瓜狂奔、幽灵迷雾、南瓜集结），每倒下一次就升一级。最后一名人类得到圣诞星炮，撑过 60 秒就赢
 - 完成成就解锁 17 件服装，在衣柜里按部位搭配；另有三个表情可选，对局里按表情键展示
 - 触屏按键的位置和大小可以在设置里的“自定义按键”中调整并保存
 - 大厅右上角可以切换中文和英文，也可以在网址后加 `?lang=zh` 或 `?lang=en`

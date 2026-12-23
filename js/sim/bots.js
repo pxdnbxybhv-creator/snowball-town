@@ -99,7 +99,7 @@ class Brain {
       if (!o.alive) { s.vis = s.known = false; s.t = -99; } else {
         const dx = o.x - p.x, dz = o.z - p.z, d = Math.hypot(dx, dz);
         let vis = false;
-        if (d < this.sk.sight || (s.vis && d < this.sk.sight + 6)) {
+        if ((d < this.sk.sight || (s.vis && d < this.sk.sight + 6)) && !(m.x && m.x.unseen(o, d))) {
           const off = Math.abs(wrapAngle(Math.atan2(-dx, -dz) - this.yaw)), fov = t - s.t < 1.2 ? 1.7 : 1.15;
           if (off < fov || d < 3.6) vis = this.w.clear(p.x, p.y + EYE, p.z, o.x, o.y + 0.95, o.z) || this.w.clear(p.x, p.y + EYE, p.z, o.x, o.y + 1.45, o.z);
         }

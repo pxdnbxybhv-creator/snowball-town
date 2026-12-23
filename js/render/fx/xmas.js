@@ -2,13 +2,14 @@
 // 混入 Fx.prototype，复用同一批粒子、光柱与贴花，不增加绘制调用。事件与字段见 docs/XMAS.md。
 import { clamp, TAU } from '../../core/util.js';
 import { BRANCHES, PERK } from '../../data/perks.js';
+import { ULT } from '../../data/ults.js';
 import { F } from './common.js';
 
 const rnd = Math.random, R = (a, b) => a + (b - a) * rnd(), S = (a) => (rnd() * 2 - 1) * a;
 const GOLD = [2.6, 1.45, 0.42], ICE = [0.62, 1.05, 1.7], ORANGE = [2.6, 0.95, 0.18], PURPLE = [1.0, 0.32, 1.9], PINK = [2.4, 0.6, 1.0], WHITE = [0.95, 0.98, 1];
 const SMOKE = [0.34, 0.16, 0.46], PARTY = [[2.6, 0.5, 0.4], [0.5, 2.2, 0.7], [0.5, 1.1, 2.6], GOLD, [2.2, 0.6, 2.2]];
 const rgb = (hex, k = 2) => { const n = parseInt(hex.slice(1), 16), f = (v) => Math.pow(v / 255, 2.2) * k; return [f(n >> 16), f((n >> 8) & 255), f(n & 255)]; };
-const BR = BRANCHES.map((b) => rgb(b.color, 2.4));
+const BR = BRANCHES.map((b) => rgb(b.color, 2.4)), UC = Object.fromEntries(Object.values(ULT).map((u) => [u.id, rgb(u.color, 2.4)])), FOG = [0.42, 0.72, 0.6];
 const yOf = (p) => p.ry ?? p.y;
 
 export const xmasFx = {
@@ -87,6 +88,19 @@ export const xmasFx = {
     this.stage.flash(x, y + 1.1, z, BRANCHES[e.branch].color, ult ? 26 : 12, ult ? 9 : 6, 0.5); this._pillar(x, y, z, 0.6, ult ? 5 : 2.8, ult ? 1.4 : 0.8, c, me ? 0.55 : 0.9); this._ringG(x, y, z, 0.3, ult ? 3.4 : 1.9, 0.6, c, 0.9, 0.35); if (ult) this._ringG(x, y, z, 0.3, 4.6, 0.9, GOLD, 0.8, 0.25, 0.12);
     for (let i = 0, n = this._n(ult ? 30 : 14, x, y, z); i < n; i++) this._orbit(x, y + R(0, 0.5), z, R(0.5, 0.85), R(1, 2.4), (i / n) * TAU, R(4.5, 7), R(0.14, 0.26), R(0.8, 1.3), i % 3 ? c : GOLD, 1, i % 2 ? F.star : F.glow, 0.4);
   },
+  // ---------- 捣蛋鬼的大招 ----------
+  on_ultPick(e, m) { const p = m.players[e.p], x = p.rx, y = yOf(p), z = p.rz, c = UC[e.id]; this._ringG(x, y, z, 0.3, 2.6, 0.6, c, 0.9, 0.35); this._stars(x, y + 1.1, z, 18, 4, [c, PURPLE], 0.24, 2); },
+  on_ult(e, m) {
+    const c = UC[e.id], y0 = this._floor(e.x, e.y + 0.3, e.z); this.stage.flash(e.x, y0 + 1.4, e.z, ULT[e.id].color, 16, 11, 0.45);
+    this._ringG(e.x, y0, e.z, 0.5, 9, 0.7, c, 1, 0.7); this._ringG(e.x, y0, e.z, 0.5, 5, 0.9, PURPLE, 0.9, 0.4, 0.12);
+    for (const p of m.players) {   // 每个受益的队友脚下都亮一下
+      if (p.team !== 1 || !p.alive) continue; const x = p.x, z = p.z, y = this._floor(x, p.y + 0.3, z), back = e.back.includes(p.id), me = p.id === e.p;
+      this._ringG(x, y, z, 0.2, back ? 2.4 : 1.7, 0.6, c, 0.9, 0.4); if (!me) this._pillar(x, y, z, back ? 0.7 : 0.4, back ? 5 : 2.4, back ? 1.1 : 0.7, c, back ? 0.9 : 0.6);
+      for (let i = 0, n = this._n(me ? 16 : 9, x, y, z); i < n; i++) this._orbit(x, y + R(0, 0.4), z, R(0.5, 0.9), R(1, 2.2), (i / n) * TAU, R(5, 8), R(0.13, 0.24), R(0.6, 1), i % 3 ? c : PURPLE, 1, i % 2 ? F.star : F.glow, 0.5);
+      if (back) for (let i = this._n(10, x, y, z); i > 0; i--) { const a = rnd() * TAU, sp = R(1.5, 3.5); this._puff(x, y + R(0.1, 0.6), z, Math.cos(a) * sp, R(0.4, 1.8), Math.sin(a) * sp, 0.35, R(0.7, 1.2), R(0.5, 0.9), 0.8, y, SMOKE); }
+      if (e.id === 'ghost') for (let i = this._n(8, x, y, z); i > 0; i--) { const a = rnd() * TAU; this._puff(x, y + R(0.2, 1.2), z, Math.cos(a) * 1.6, R(0.2, 1), Math.sin(a) * 1.6, 0.4, R(1, 1.6), R(0.8, 1.3), 0.55, y, FOG); }
+    }
+  },
   on_final(e, m) {
     const p = m.players[e.p], x = p.rx, y = yOf(p), z = p.rz; this.stage.flash(x, y + 2, z, '#ffdf90', 60, 16, 1.2); this._pillar(x, y, z, 1.1, 14, 3, GOLD, 1); this._ringG(x, y, z, 0.5, 7, 1, GOLD, 1, 0.8); this._ringG(x, y, z, 0.5, 4.5, 1.2, GOLD, 0.8, 0.4, 0.2); this._stars(x, y + 1.4, z, 30, 6, GOLD, 0.3, 3, 1.1);
   },
@@ -98,6 +112,8 @@ export const xmasFx = {
       if (!p.alive) continue; const x = p.rx, y = p.ry, z = p.rz, q = p.xs; if (Math.hypot(x - cam.x, z - cam.z) > 45) continue; const me = p.id === view.meId && view.camDist < 0.9;
       if (q.turnUntil > 0) { const k = 1 - clamp((q.turnUntil - t) / 2, 0, 1); for (let i = 0; i < n; i++) { this._orbit(x, y + 0.05, z, R(0.7, 1.15) * (1.2 - k * 0.5), R(1.2, 2.4), rnd() * TAU, 6 + k * 6, R(0.12, 0.24), R(0.5, 0.8), rnd() < 0.5 ? PURPLE : ORANGE, 1, rnd() < 0.5 ? F.star : F.glow, -0.4); if (i % 3 === 0) this._puff(x + S(0.4), y + R(0.1, 1.2), z + S(0.4), S(0.5), R(0.5, 1.4), S(0.5), 0.3, 0.8, 0.6, 0.5, y, SMOKE); } }
       if (q.pounceUntil > t && !me) for (let i = 0; i < n; i++) { const s = this._spark(x + S(0.35), y + R(0.3, 1.5), z + S(0.35), -p.vx * 0.1, 0, -p.vz * 0.1, 0.1, R(0.2, 0.35), i % 2 ? ORANGE : PURPLE, 0.9, F.streak, 0, 1); s.stretch = 1.4; }
+      if (q.hasteUntil > t && Math.hypot(p.vx, p.vz) > 1.5) for (let i = 0; i < n; i++) { const s = this._spark(x + S(0.4), y + R(0.05, 1.1), z + S(0.4), p.vx * 0.1, R(0.1, 0.5), p.vz * 0.1, R(0.07, 0.13), R(0.25, 0.45), i % 3 ? UC.rush : ORANGE, 0.95, F.streak, 0, 1.5); s.stretch = 1.1; }
+      if (q.ghostUntil > t) { if (rnd() < dt * 11 * this.k) this._puff(x + S(0.45), y + R(0.1, 1.3), z + S(0.45), S(0.3), R(0.2, 0.7), S(0.3), 0.3, R(0.6, 1), R(0.7, 1.1), me ? 0.22 : 0.4, y, FOG); if (rnd() < dt * 9 * this.k) this._orbit(x, y + 0.1, z, R(0.5, 0.75), R(1, 1.9), rnd() * TAU, 3, R(0.08, 0.15), 0.9, UC.ghost, 0.9, F.glow, 0.3); }
       if (q.frozenUntil > t && rnd() < dt * 14 * this.k) this._flake(x + S(0.45), y + R(0.2, 1.6), z + S(0.45), S(0.2), -0.2, S(0.2), R(0.07, 0.13), 0.7, ICE, 0.9);
       else if (q.slowUntil > t && rnd() < dt * 7 * this.k) this._flake(x + S(0.3), y + R(0.1, 0.9), z + S(0.3), 0, -0.3, 0, R(0.05, 0.09), 0.5, ICE, 0.7);
     }

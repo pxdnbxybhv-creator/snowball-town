@@ -147,7 +147,8 @@ export class Characters {
       // 屏外或远处降低动画频率
       const every = !seen ? (c.id === view.meId ? 1 : 6) : c.d > 45 ? 3 : c.d > 24 ? 2 : 1; c.acc = (c.acc || 0) + dt; if (iced) c.acc = 0; else if (++c.skip >= every || dt === 0) { const st = Math.min(c.acc, 0.1); c.acc = 0; c.skip = 0; if (match.state === 'over' && c.over) this._over(c, p, st); else kid.drive(p, st, match.time, p.grounded ? this.world.surfaceAt(p.x, p.z) : ''); }
       kid.place();
-      const me = c.id === view.meId; c.fade = me ? clamp(smooth(0.42, 0.95, view.camDist), 0, 1) : 1; const prot = match.time < p.protectUntil ? (0.55 + 0.45 * Math.sin(this.time * 11)) * smooth(0, 0.35, p.protectUntil - match.time) : 0;
+      const me = c.id === view.meId; c.fade = me ? clamp(smooth(0.42, 0.95, view.camDist), 0, 1) : 1; if (xs && xs.ghostUntil > match.time) c.fade *= (me ? 0.62 : 0.5) + 0.08 * Math.sin(this.time * 5 + c.id);   // 幽灵迷雾：半透明
+      const prot = match.time < p.protectUntil ? (0.55 + 0.45 * Math.sin(this.time * 11)) * smooth(0, 0.35, p.protectUntil - match.time) : 0;
       c.mesh.visible = c.fade > 0.02 && seen; c.mesh.castShadow = c.d < 30; const lodN = c.lod; this._dress(c, lodN);
       this._apply(c, c.fade, iced ? 0.8 : prot); if (seen) { this._props(c, lodN, c.fade, prot); this._shadow(c, p.grounded ? p.ry : this.world.floorAt(p.rx, p.rz, 0.25, p.ry + 0.3), c.fade); }
       // 护盾、保护罩、加速

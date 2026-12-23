@@ -119,18 +119,28 @@ export const XMAS = {
   hurtRush: 1.8,         // 挨打后加速秒数
   hurtRushMul: 1.3,
   startTier: 1, startSnow: 60,
+  combo: 2,              // 真人连杀合并选卡的读条秒数（设置里可关）
   ghoulHp: 28, ghoulStep: 10,   // 捣蛋鬼 maxHp = ghoulHp + ghoulStep × 自己倒下次数
   ghoulSpeed: 0.78, swingMove: 0.55,
   stagger: { time: 0.35, slow: 0.35 },   // 被雪球打中后短暂踉跄（减速）
   gloat: 1.4,             // 砍中人后偷笑的秒数：几乎走不动，也不能出手
   ghoulRespawn: 11,
-  hero: { speed: 0.94, gloat: 0.5, respawn: 4, hp: 2 },   // 真人当捣蛋鬼时的手感：跑得更快、几乎不僵直、很快复活、血量乘 hp；AI 用上面的数值
+  // 真人当捣蛋鬼时的手感：跑得更快、几乎不僵直、很快复活、血量乘 hp；AI 用上面的数值
+  // stag 中弹减速；lunge 挥刀时朝近处目标突进的距离、半角与速度；pounceAim 飞扑自动对准的半角；hitR 飞扑命中半径
+  hero: { speed: 1.06, gloat: 0.35, respawn: 3.5, hp: 2, stag: 0.12, lunge: { dist: 4.6, cone: 1.05, speed: 9 }, pounceAim: 0.6, hitR: 1.35 },
+  // 真人捣蛋鬼的大招（三选一，对全队生效）。每倒下一次升 1 级：xxUp 是每级增量；cool 冷却，每级减 coolUp，最低 coolMin；refund 倒下时返还的冷却
+  ult: {
+    max: 8, coolUp: 1, coolMin: 12, refund: 5,
+    rush: { cool: 20, dur: 4.5, durUp: 0.5, speed: 0.22, speedUp: 0.03, rate: 1.4 },   // 全队加速、出刀更快，不怕减速和冰冻
+    ghost: { cool: 20, dur: 4.5, durUp: 0.4, cut: 0.5, cutUp: 0.05, see: 6 },          // 全队减伤，see 米外的人类看不见
+    call: { cool: 18, n: 4, nUp: 1, heal: 0.7, healUp: 0.1, rush: 4, speed: 0.25, rate: 1.3 },             // 倒下的队友在身边复活，全队回血，再小跑一阵
+  },
   spawnAway: 26,         // 捣蛋鬼复活点离任何人类至少这么远
   pounce: { dist: 6, time: 0.3, cool: 7, hitR: 1.05 },
   // 玩家当人类时，AI 捣蛋鬼按难度再乘这些系数（近战只靠反应快慢拉不开差距）；全 AI 时不用
   level: { easy: { hp: 0.9, speed: 0.96, respawn: 1.25, dmg: 0.8 }, normal: { hp: 1.2, speed: 1.05, respawn: 0.85, dmg: 1 }, hard: { hp: 1.6, speed: 1.12, respawn: 0.6, dmg: 1.15 }, nightmare: { hp: 2.6, speed: 1.26, respawn: 0.4, dmg: 1.6 } },   // dmg：最后一战里砍掉的血
   // 玩家在捣蛋鬼一边时，AI 捣蛋鬼队友的系数：难度越高人类打得越准，队友要跟着变强，否则高难度没法赢
-  ally: { easy: { hp: 0.9, speed: 0.95, respawn: 1.3 }, normal: { hp: 1, speed: 1, respawn: 1 }, hard: { hp: 1.6, speed: 1.08, respawn: 0.7 }, nightmare: { hp: 3, speed: 1.22, respawn: 0.4 } },   // hp 对玩家自己也生效
+  ally: { easy: { hp: 0.9, speed: 0.95, respawn: 1.3 }, normal: { hp: 1, speed: 1, respawn: 1 }, hard: { hp: 1.4, speed: 1.05, respawn: 0.8 }, nightmare: { hp: 2.2, speed: 1.15, respawn: 0.55 } },   // hp 对玩家自己也生效
   turn: 2,               // 被感染后原地变身的秒数
   cocoaRush: 5, giftSnow: 45,
   final: { time: 60, hp: 275, heartHp: 50, slash: 70, pounce: 45, speed: 1, respawn: 4.5, blast: 14, daze: 2.4, guard: 0.35, heroGuard: 0.9 },   // blast/daze：开场冲击波半径与定住秒数；guard/heroGuard：每次挨打后的无敌秒数，AI / 真人

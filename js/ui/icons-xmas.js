@@ -1,6 +1,7 @@
 // 圣诞特供能力卡的 25 个图标：深色剪影压在分支色上，--i2 为分支色（镂空处）。
 import { ICONS, sq, FILL as c, HOLE as k, ln, ln2 } from './icons.js';
 import { PERK, BRANCHES, branchOf } from '../data/perks.js';
+import { ULT } from '../data/ults.js';
 import { h } from './dom.js';
 import { nameOf, L } from '../core/i18n.js';
 
@@ -38,6 +39,9 @@ export const perkIcon = (id) => art[id] || (art[id] = ICONS[G[id]] || sq(G[id]))
 /** 分支主图标 */
 export const branchIcon = (b) => ICONS[BRANCHES[b].icon] || '';
 export const colorOf = (id) => BRANCHES[branchOf(id)].color;
+/** 大招小图标 */
+export const ultIcon = (id) => ICONS['u_' + id] || '';
+export const ultChip = (id, lv) => h('span', { class: 'pk ult', style: `--bc:${ULT[id].color}`, role: 'img', 'aria-label': `${nameOf(ULT[id])}${L(` ${lv} 级`, `, level ${lv}`)}` }, h('span', { class: 'ico', html: ultIcon(id) }), lv > 1 && h('i', null, lv));
 /** 能力小图标：分支色底，右下角为等级；终极卡是深底金边 */
 export function chip(id, lv, fresh) {
   const p = PERK[id];

@@ -109,3 +109,36 @@ test('真实地图全 AI 整局：能打完、不报错、同种子可复现', (
   for (const s of [1, 2]) { const a = playOne(s); assert.deepEqual(a.faults, []); assert.ok(a.winner === HUMAN || a.winner === GHOUL); assert.deepEqual(playOne(s), a); }
   assert.ok(LAYOUT);
 });
+
+// ---------- 真人捣蛋鬼的大招 ----------
+const ultMatch = (id) => {
+  const m = new Match({ world: new World(LAYOUT), layout: LAYOUT, mode: 'xmas', roster: xmasTeams(1).map((team, i) => ({ name: 'p' + i, team, bot: i > 0 })), seed: 7 });
+  const offered = m.x.ultOfferFor(0); m.x.chooseUlt(0, offered.indexOf(id)); while (m.state === 'countdown') m.step(1 / 60);
+  const me = m.players[0], mates = m.players.filter((p) => p.team === 1 && p.id), foe = m.players.find((p) => p.team === 0); m.drain();
+  const press = () => { me.cmd.collect = true; m.step(1 / 60); me.cmd.collect = false; m.step(1 / 60); };
+  return { m, me, mates, foe, press, offered };
+};
+test('大招：选捣蛋鬼阵营时三选一，AI 没有大招', () => {
+  const { m, me, offered } = ultMatch('rush'); assert.equal(offered.length, 3); assert.equal(me.xs.ult, 'rush'); assert.equal(m.x.ultOfferFor(0), null);
+  for (const p of m.players) if (p.bot) assert.equal(p.xs.ult, null);
+});
+test('大招：南瓜狂奔让全队加速且不会被冻住，冷却中不能再放', () => {
+  const { m, me, mates, foe, press } = ultMatch('rush'), v0 = mates.map((q) => m.x.speedMul(q)); press();
+  mates.forEach((q, i) => assert.ok(m.x.speedMul(q) > v0[i] * 1.15)); m.x._freeze(mates[0], 2, foe); assert.equal(m.x.frozen(mates[0]), false);
+  const n = m.drain().filter((e) => e.type === 'ult').length; press(); assert.equal(n, 1); assert.equal(m.drain().filter((e) => e.type === 'ult').length, 0);
+});
+test('大招：幽灵迷雾给全队减伤并在远处隐身', () => {
+  const { m, mates, foe, press } = ultMatch('ghost'); press(); const q = mates[0]; q.protectUntil = 0; const h = q.hp; m._damage(q, foe, 10, 1, q.x, q.y + 1, q.z, 0, 1, false);
+  assert.ok(Math.abs(h - q.hp - 10 * (1 - XMAS.ult.ghost.cut)) < 1e-6); assert.equal(m.x.unseen(q, 12), true); assert.equal(m.x.unseen(q, 3), false); for (let i = 0; i < 60 * 6; i++) m.step(1 / 60); assert.equal(m.x.unseen(q, 12), false);
+});
+test('大招：南瓜集结把倒下的队友叫到身边，每倒下一次升一级且不超过上限', () => {
+  const { m, me, mates, foe, press } = ultMatch('call'); for (const q of mates) m.x.ko(q, foe, 1, false); press();
+  for (const q of mates) { assert.equal(q.alive, true); assert.ok(Math.hypot(q.x - me.x, q.z - me.z) < 4); }
+  for (let i = 1; i <= 12; i++) { me.alive = true; m.x.ko(me, foe, 1, false); assert.equal(me.xs.ultLv, Math.min(XMAS.ult.max, 1 + i)); }
+});
+test('大招：真人被感染后可以选', () => {
+  const m = new Match({ world: new World(LAYOUT), layout: LAYOUT, mode: 'xmas', roster: xmasTeams(0).map((team, i) => ({ name: 'p' + i, team, bot: i > 0 })), seed: 3 }); while (m.state === 'countdown') m.step(1 / 60);
+  const me = m.players[0], g = m.players.find((p) => p.team === 1); assert.equal(m.x.ultOfferFor(0), null);
+  for (let i = 0; i < 2; i++) { me.protectUntil = 0; m._damage(me, g, 50, 4, me.x, me.y + 1, me.z, 0, 1, false); } for (let i = 0; i < 130; i++) m.step(1 / 60);
+  assert.equal(me.team, 1); assert.equal(m.x.ultOfferFor(0).length, 3);
+});

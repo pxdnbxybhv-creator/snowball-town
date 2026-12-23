@@ -46,11 +46,13 @@ export class MiniMap {
     this.nearest = near ? nd : -1;
     if (!ghoul) for (const q of match.piles) { const p = at(q.x, q.z, q === near); if (p) this._pile(p, d, q.amount / q.max, p[2]); }
     if (!ghoul) for (const it of match.pickups) if (it.active) { const p = at(it.x, it.z); if (p) this._item(p, it.kind, d); }
+    // 捣蛋鬼闻得到人味：人类一直显示在小地图上，最近的一个贴边指路
+    let prey = null; if (ghoul) { let b = 1e9; for (const o of match.players) if (o.alive && match.isEnemy(me, o)) { const l = Math.hypot(o.rx - me.rx, o.rz - me.rz); if (l < b) { b = l; prey = o; } } }
     for (const o of match.players) {
       if (o === me || !o.alive) continue;
-      const mate = !match.isEnemy(me, o); if (!mate && !(t - (seen.get(o.id) ?? -9) < 1.2)) continue;
-      const p = at(o.rx, o.rz, mate); if (!p) continue;
-      if (mate) this._arrow(p, o.ryaw - yaw, 4.6 * d, T[o.team].color, '#fff'); else { g.globalAlpha = clamp((1.2 - (t - seen.get(o.id))) * 3, 0.2, 1); this._diamond(p, 5 * d, o.team >= 0 ? T[o.team].color : '#e5383b', d); g.globalAlpha = 1; }
+      const mate = !match.isEnemy(me, o); if (!mate && !ghoul && !(t - (seen.get(o.id) ?? -9) < 1.2)) continue;
+      const p = at(o.rx, o.rz, mate || o === prey); if (!p) continue;
+      if (mate) this._arrow(p, o.ryaw - yaw, 4.6 * d, T[o.team].color, '#fff'); else { g.globalAlpha = ghoul ? 1 : clamp((1.2 - (t - seen.get(o.id))) * 3, 0.2, 1); this._diamond(p, 5 * d, o.team >= 0 ? T[o.team].color : '#e5383b', d); g.globalAlpha = 1; }
     }
     this._arrow([h, cy], 0, 7.5 * d, '#f2b632', '#0c2a23');
   }

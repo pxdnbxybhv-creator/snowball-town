@@ -113,7 +113,7 @@ export function buildMenu(ui) {
   function sync() {
     const m = n(S.mode), half = m.players / 2, xmas = S.mode === 'xmas', ghoul = xmas && S.side === 1; el.classList.toggle('is-xmas', xmas); if (xmas !== wasX) { wasX = xmas; ui.view0 = ''; }
     if (sided !== undefined && sided !== ghoul) ui.hooks.side?.(ghoul); sided = ghoul;
-    put(note, xmas ? (ghoul ? L('挥镰刀抓人，被你砍中两下就入伙。倒下会更结实。', 'Slash humans twice to turn them. You always come back.') : L(`打倒捣蛋鬼选能力，挨 ${XMAS.hearts} 下就会变成他们。`, `Drop tricksters for perks. ${XMAS.hearts} hits and you join them.`)) : S.mode === 'team'
+    put(note, xmas ? (ghoul ? L('砍中两下就让人类入伙。开局选一个全队大招，越倒下越强。', 'Two slashes turn a human. Pick a team ultimate that grows each time you fall.') : L(`打倒捣蛋鬼选能力，挨 ${XMAS.hearts} 下就会变成他们。`, `Drop tricksters for perks. ${XMAS.hearts} hits and you join them.`)) : S.mode === 'team'
       ? L(`${TEAMS[0].name}对${TEAMS[1].name}，每队 ${half} 人。${minutes(m.time)}到了就比总分。`, `${TEAMS[0].en} vs ${TEAMS[1].en}. Top score in ${minutes(m.time)} wins.`)
       : L(`人人都是对手。${minutes(m.time)}到了，击倒最多的人赢。`, `No friends here. Most KOs in ${minutes(m.time)} wins.`));
     fresh(); drawLevels(); put(skinName, nameOf(SKINS[S.skin])); [...dots.children].forEach((d, i) => { d.setAttribute('aria-pressed', i === S.skin); });
@@ -176,6 +176,7 @@ export function buildSettings(ui) {
     row(L('鼠标与手柄灵敏度', 'Look speed'), range('sens', L('鼠标与手柄灵敏度', 'Look speed, mouse and controller'), 0.3, 3, 0.1, x), L('', 'Mouse and controller')), row(L('触屏灵敏度', 'Touch look speed'), range('touchSens', L('触屏灵敏度', 'Touch look speed'), 0.3, 3, 0.1, x)),
     row(L('震屏', 'Screen shake'), range('shake', L('震屏强度', 'Screen shake strength'), 0, 1, 0.1, pct)),
     row(L('辅助瞄准', 'Aim assist'), toggle('aimAssist', L('辅助瞄准', 'Aim assist')), L('触屏和手柄有效', 'Touch and controller only')), row(L('上下视角反转', 'Invert up and down'), toggle('invertY', L('上下视角反转', 'Invert up and down'))), row(L('左手开火键', 'Left-hand fire button'), toggle('leftFire', L('左手开火键', 'Left-hand fire button')), L('触屏有效', 'Touch only')),
+    row(L('连杀合并选卡', 'Group perk picks'), toggle('comboPick', L('连杀合并选卡', 'Group perk picks')), L(`圣诞特供：击倒后读条 ${XMAS.combo} 秒，再击倒就重新计时，最后一起选`, `Xmas Special: each KO restarts a ${XMAS.combo} s timer, then you pick all your perks at once`)),
     row(L('自定义按键', 'Customize buttons'), btn('pine slim', L('调整', 'Edit'), 'move', () => ui.open('pads')), L('触屏有效', 'Touch only')), ver && h('p', { class: 'ver' }, L(`版本 ${ver}`, `Version ${ver}`)));
 }
 

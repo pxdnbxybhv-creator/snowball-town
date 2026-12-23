@@ -163,7 +163,7 @@ export class Hud {
   // ---------- 每帧 ----------
   update(dt, view, match) {
     const me = view.me; if (!me || match !== this.match) return;
-    const E = this.E, t = this.t += dt, playing = match.state === 'playing';
+    const E = this.E, t = this.t += dt, playing = match.state === 'playing'; this.view = view;
     this.plates.update(t, match, me, view, this.W, this.H);
     this.reticle.update(t, me, view, playing);
     this.map.update(dt, match, me, this.plates.seen, t);

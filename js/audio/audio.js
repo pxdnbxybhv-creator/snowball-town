@@ -183,6 +183,13 @@ export class GameAudio {
   on_turret(e) { this._x('bag', e.owner, e, 0.5, { rate: 1.25 }); }
   on_turretShot(e) { this._at('throw', e.x, e.y, e.z, { g: 0.4, cat: 'shot', ref: 4, far: 26, rate: 1.35 }); }
   on_perk(e, m) { if (this._mine(e.p)) this._play(e.lv === 1 && /_ult$/.test(e.id) ? 'up3' : 'xperk', { g: 0.65, cat: 'me', wet: 0.2, force: true }); }
+  on_ultPick(e) { if (this._mine(e.p)) this._play('up3', { g: 0.6, cat: 'me', wet: 0.25, rate: 0.8, force: true }); }
+  on_ult(e, m) {
+    this._duck(0.6, 0.9); this._xp('xlaugh', e.p, m, 0.8, { rate: 0.82, force: true, wet: 0.3 });
+    if (e.id === 'rush') { this._xp('xswing', e.p, m, 0.9, { rate: 0.5, force: true }); this._xp('xlaugh', e.p, m, 0.5, { rate: 1.2, delay: 0.18, force: true }); }
+    else if (e.id === 'ghost') { this._xp('xturn', e.p, m, 0.6, { rate: 1.9, force: true }); this._xp('xfreeze', e.p, m, 0.5, { rate: 0.5, delay: 0.1, force: true }); }
+    else { this._xp('toll', e.p, m, 0.6, { rate: 0.8, force: true, wet: 0.4 }); for (const id of e.back) this._at('xlaugh', m.players[id].x, 1, m.players[id].z, { g: 0.5, cat: 'misc', ref: 7, far: 44, delay: 0.25 + 0.12 * (id % 4), rate: 1 + (id % 5) * 0.06 }); }
+  }
   on_final(e) { if (this.track === 'match') { this.track = 'overtime'; this._play('p:swell:0', { g: 0.5, cat: 'me', music: true }); this.mus.play('laststand', 0.7, 0.9); } for (let i = 0; i < 3; i++) this._play('toll', { g: 0.65, cat: 'me', rate: 1, wet: 0.4, delay: i * 0.9, force: true }); if (this._mine(e.p)) this._play('up3', { g: 0.75, cat: 'me', wet: 0.25, delay: 0.4, force: true }); }
 
   _heat(e, k) { const c = this.view?.camera; if (!c) return; const d = Math.hypot(e.x - c.position.x, e.z - c.position.z); if (d < 30) this.heat = Math.min(1.4, this.heat + k * (1 - d / 34)); }
