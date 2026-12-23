@@ -1,5 +1,6 @@
 // 头顶名牌、道具名牌与伤害飘字：DOM 池 + transform，投影自己算，不读布局。
-import { PICKUPS, PLAYER, SNOW } from '../config.js';
+import { PICKUPS, PLAYER, SNOW, XMAS } from '../config.js';
+import { XICON, lifeOf } from './xmas.js';
 import { clamp } from '../core/util.js';
 import { L } from '../core/i18n.js';
 import { h, ico, put, cls, sty, seticon } from './dom.js';
@@ -17,9 +18,18 @@ export class Plates {
     const me = match.players[0];
     for (const p of match.players) {
       if (p === me) { this.list.push(null); continue; }
-      const mate = !match.isEnemy(me, p), fill = h('i'), e = h('div', { class: `plate-n ${mate ? 'mate' : 'foe'} ${p.team >= 0 ? `t${p.team}` : ''}` }, h('span', null, p.team >= 0 && ico(TEAM_ICON[p.team]), h('b', null, p.name)), h('div', null, fill));
-      e.style.visibility = 'hidden'; this.root.append(e); this.list.push({ e, fill, mate, los: -9 });
+      const fill = h('i'), i = p.team >= 0 && ico(''), e = h('div', { class: 'plate-n' }, h('span', null, i, h('b', null, p.name)), h('div', null, fill));
+      e.style.visibility = 'hidden'; this.root.append(e); this.list.push({ e, i, fill, mate: false, los: -9 });
     }
+    this.sides(match);
+  }
+  /** 敌我与队伍色；圣诞特供里有人换阵营时重来一遍 */
+  sides(match) {
+    const me = match.players[0], X = !!match.x; this.x = X;
+    this.list.forEach((q, i) => {
+      if (!q) return; const p = match.players[i], mate = !match.isEnemy(me, p); q.mate = mate; q.e.classList.toggle('mate', mate); q.e.classList.toggle('foe', !mate);
+      if (p.team >= 0) { for (const k of [0, 1]) q.e.classList.toggle(`${X ? 'x' : 't'}${k}`, p.team === k); seticon(q.i, (X ? XICON : TEAM_ICON)[p.team]); }
+    });
   }
 
   /** 合成视图投影矩阵；屏幕尺寸由外部缓存 */
@@ -54,7 +64,7 @@ export class Plates {
   _items(t, match, me, c, W, H) {
     if (t >= this.itemAt) {
       this.itemAt = t + 0.16; const near = [];
-      if (me.alive) for (const it of match.pickups) { if (!it.active) continue; const d = Math.hypot(it.x - me.rx, it.z - me.rz); if (d < 7 && Math.abs(it.y - me.ry) < 3) near.push([d, it]); }
+      if (me.alive && !(this.x && me.team === 1)) for (const it of match.pickups) { if (!it.active) continue; const d = Math.hypot(it.x - me.rx, it.z - me.rz); if (d < 7 && Math.abs(it.y - me.ry) < 3) near.push([d, it]); }
       near.sort((a, b) => a[0] - b[0]); let k = 0;
       for (const [, it] of near) { if (k >= 2) break; if (!match.world.clear(c.x, c.y, c.z, it.x, it.y + 0.6, it.z)) continue; const q = this.items[k++]; q.it = it; this._label(q, it, me); }
       while (k < 2) this.items[k++].it = null;
@@ -71,7 +81,7 @@ export class Plates {
   }
   _label(q, it, me) {
     let name = L('圣诞礼物', 'Christmas gift'), does = L('随机惊喜', 'Surprise!'), no = false; const C = PICKUPS.cocoa;
-    if (it.kind === 'cocoa') {
+    if (this.x && it.kind !== 'bag') { if (it.kind === 'cocoa') { name = L('热可可', 'Hot cocoa'); does = L(`加速 ${XMAS.cocoaRush} 秒`, `${XMAS.cocoaRush} s of speed`); } } else if (it.kind === 'cocoa') {
       const full = me.hp >= PLAYER.hp - 1; no = full && me.shield >= C.shield; name = L('热可可', 'Hot cocoa');
       does = no ? L('现在用不上', 'Not needed now') : full ? L(`+${C.shield} 护盾`, `+${C.shield} shield`) : L(`+${C.heal} 体温`, `+${C.heal} warmth`);
     } else if (it.kind === 'bag') { const n = Math.round(it.amount); no = me.snow >= SNOW.max; name = L('雪包', 'Snow bag'); does = no ? L('背包满了', 'No room') : L(`+${n} 雪`, `+${n} snow`); }
@@ -94,7 +104,7 @@ export class Plates {
       if (!on) { sty(q.e, 'visibility', 'hidden'); continue; }
       const s = clamp(1.12 - d / 90, 0.72, 1);
       q.e.style.transform = `translate3d(${this.o[0].toFixed(1)}px,${this.o[1].toFixed(1)}px,0) translate(-50%,-100%) scale(${s.toFixed(2)})`;
-      sty(q.e, 'visibility', 'visible'); sty(q.fill, 'transform', `scaleX(${(Math.ceil(p.hp / 2) / 50).toFixed(2)})`); cls(q.e, 'far', q.mate && d > 30); cls(q.e, 'hurt', p.hp < 35);
+      sty(q.e, 'visibility', 'visible'); sty(q.fill, 'transform', `scaleX(${(this.x ? lifeOf(match, p) : Math.ceil(p.hp / 2) / 50).toFixed(2)})`); cls(q.e, 'far', q.mate && d > 30); cls(q.e, 'hurt', p.hp < 35);
     }
     this._items(t, match, me, c, W, H); this._faces(t, match, c, W, H);
     for (const q of this.nums) {

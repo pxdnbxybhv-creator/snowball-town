@@ -1,13 +1,14 @@
 // 特效总管：弹道、命中、爆炸、收集、升级、击倒、环境小动静。
 // 所有特效共 8 次绘制：雪块 / 弹体 / 贴花 / 雪浪 / 拖尾 / 粒子 / 每帧精灵 / 落点圈。
 import * as THREE from 'three';
-import { TEAMS, WEAPONS, TICK } from '../config.js';
+import { TEAMS, armOf, TICK } from '../config.js';
 import { clamp, lerp, TAU } from '../core/util.js';
 import { F, FXU } from './fx/common.js';
 import { particleMaterial, Particles, Sprites } from './fx/particles.js';
 import { Chunks } from './fx/chunks.js';
 import { Shots } from './fx/shots.js';
 import { Decals, Waves, Marker } from './fx/decals.js';
+import { xmasFx } from './fx/xmas.js';
 
 const rnd = Math.random;
 const R = (a, b) => a + (b - a) * rnd();
@@ -94,6 +95,7 @@ export class Fx {
 
   _color(p, match, view) {
     // 自己：冰蓝；队友与敌人：队色；个人战敌人：暖珊瑚色
+    if (match.x) return this._xcolor(match.players[p], match, view);
     let c = this.tint[p]; if (c) return c;
     if (p === view.meId && match.mode !== 'team') c = [0.55, 0.92, 1.25];
     else if (match.mode === 'team') { const q = new THREE.Color(TEAMS[match.players[p].team].color); c = [lerp(q.r * 1.6, 0.9, 0.34), lerp(q.g * 1.6, 0.9, 0.34), lerp(q.b * 1.6, 0.9, 0.34)]; } else c = [1.35, 0.66, 0.40];
@@ -143,7 +145,7 @@ export class Fx {
   on_impact(e, match, view) {
     const k = this.tracks.get(e.id); if (k) { this._ghost(k, e, match, view); this.tracks.delete(e.id); this.free.push(k); } else this._instant(e, match, view);
     if (e.slot === 3) return; // 交给 explode
-    const s = [0.95 + e.charge * 0.55, 0.72, 0.62][e.slot], { x, y, z, nx, ny, nz, mat } = e;
+    const s = [0.95 + e.charge * 0.55, 0.72, 0.62, 1, 0.8, 0.5][e.slot], { x, y, z, nx, ny, nz, mat } = e;
     if (mat === 'player') { const q = 0.55 + s * 0.6; this._burst(x, y, z, nx * 0.7, ny * 0.7 + 0.25, nz * 0.7, { puffs: 6 * q, sprays: 6 * q, chunks: 8 * q, speed: 3, wide: 1, k: q * 1.15, a: 0.95 }); this._spark(x + nx * 0.1, y, z + nz * 0.1, 0, 0, 0, 0.75 * q, 0.07, [1.1, 1.25, 1.5], 0.8, F.star); return; }
     if (mat === 'air') { this._puff(x, y, z, 0, 0, 0, 0.1, 0.5, 0.5, 0.5); return; }
     const flat = ny > 0.7;
@@ -190,7 +192,8 @@ export class Fx {
     for (let i = this._n(4 * s, x, y, z); i > 0; i--) this._chunk(x + S(0.6), y + S(0.4), z + S(0.6), S(0.6), S(0.6), S(0.6), R(0.03, 0.065), fl);
   }
 
-  on_explode(e) {
+  on_explode(e, m, view) {
+    if (e.kind) { this._xboom(e, m, view); return; }
     const { x, y, z, r } = e, fl = this._floor(x, y + 0.3, z), low = y - fl < 1.6, c = this.stage.camera.position, near = Math.hypot(c.x - x, c.y - y, c.z - z);
     const th = near < 7 ? 0.62 : 1; // 离镜头很近时减薄
     this.stage.flash(x, y + 0.7, z, '#dcecff', 45, 11, 0.35);
@@ -304,7 +307,7 @@ export class Fx {
     for (let i = 0, n = this._n(8 * k, x, y, z); i < n; i++) { const a = (i / n) * TAU + S(0.3), sp = R(1.6, 3) * k; this._puff(x + Math.cos(a) * 0.2, y + 0.08, z + Math.sin(a) * 0.2, Math.cos(a) * sp, 0.35, Math.sin(a) * sp, 0.14, R(0.4, 0.65), R(0.35, 0.55), 0.5, y); }
     for (let i = this._n(4 * k, x, y, z); i > 0; i--) this._spray(x, y + 0.1, z, S(2), R(0.8, 2.2), S(2), 0.12, 0.45, 0.4, 0.8, y);
   }
-  on_end(e, m) { for (const p of m.players) if (p.alive && (m.mode === 'team' ? p.team === e.winner : p.id === e.winner)) { this.waves.add(1, p.rx, p.ry ?? p.y, p.rz, 0.6, 0.9, 4, 1.6, GOLD[0] * 0.24, GOLD[1] * 0.24, GOLD[2] * 0.3, 0.8, 1, 1); for (let i = 0; i < 14; i++) this._flake(p.rx + S(1), (p.ry ?? p.y) + R(1.5, 3.4), p.rz + S(1), S(0.6), R(-0.4, 0.6), S(0.6), R(0.09, 0.17), R(1.6, 2.8), i % 2 ? GOLD : WHITE, 0.8, rnd() * 0.5); } }
+  on_end(e, m) { for (const p of m.players) if (p.alive && (m.mode !== 'ffa' ? p.team === e.winner : p.id === e.winner)) { this.waves.add(1, p.rx, p.ry ?? p.y, p.rz, 0.6, 0.9, 4, 1.6, GOLD[0] * 0.24, GOLD[1] * 0.24, GOLD[2] * 0.3, 0.8, 1, 1); for (let i = 0; i < 14; i++) this._flake(p.rx + S(1), (p.ry ?? p.y) + R(1.5, 3.4), p.rz + S(1), S(0.6), R(-0.4, 0.6), S(0.6), R(0.09, 0.17), R(1.6, 2.8), i % 2 ? GOLD : WHITE, 0.8, rnd() * 0.5); } }
 
   // ---------- 拖尾残影 ----------
   _ghost(k, e, match, view) {
@@ -313,35 +316,36 @@ export class Fx {
   }
   /** 出膛即命中：没有见过这颗弹体，补一段枪口到命中点的拖尾 */
   _instant(e, match, view) {
-    const p = match.players[e.owner], m = view.muzzle?.(e.owner, V); if (!m) return; const w = WEAPONS[e.slot], d = Math.hypot(e.x - V.x, e.y - V.y, e.z - V.z), sp = w.speed; if (d > 4 || !p.alive) return;
+    const p = match.players[e.owner], m = view.muzzle?.(e.owner, V); if (!m) return; const w = armOf(e.slot), d = Math.hypot(e.x - V.x, e.y - V.y, e.z - V.z), sp = w.speed; if (d > 4 || !p.alive) return;
     this.ghosts.push({ x: e.x, y: e.y, z: e.z, vx: (e.x - V.x) / d * sp, vy: (e.y - V.y) / d * sp, vz: (e.z - V.z) / d * sp, g: 0, age: d / sp, ox: 0, oy: 0, oz: 0, slot: e.slot, t: 0, c: this._color(e.owner, match, view) });
   }
 
   _shots(dt, view, match) {
     const a = view.alpha, sh = this.shots, sp = this.sp, cam = this.stage.camera.position; this.fixedStep++;
     for (const q of match.projectiles) {
-      const k = this._track(q, match, view), w = WEAPONS[q.slot], c = this._color(q.owner, match, view), foe = q.owner !== view.meId && (match.mode !== 'team' || !view.me || match.players[q.owner].team !== view.me.team);
+      const k = this._track(q, match, view), w = armOf(q.slot), c = this._color(q.owner, match, view), foe = q.owner !== view.meId && (match.mode === 'ffa' || !view.me || match.players[q.owner].team !== view.me.team);
       k.seen = this.fixedStep; const age = Math.max(0, match.time - q.born - (1 - a) * TICK); k.age = age; k.vx = q.vx; k.vy = q.vy; k.vz = q.vz;
       const bt = q.slot === 0 ? 0.24 : q.slot === 3 ? 0.2 : 0.13, zz = 1 - clamp(age / bt, 0, 1), f = zz * zz;
       const bx = q.px + (q.x - q.px) * a, by = q.py + (q.y - q.py) * a, bz = q.pz + (q.z - q.pz) * a, x = bx + k.ox * f, y = by + k.oy * f, z = bz + k.oz * f;
       const v = Math.hypot(q.vx, q.vy, q.vz) || 1, dx = q.vx / v, dy = q.vy / v, dz = q.vz / v, far = Math.hypot(x - cam.x, y - cam.y, z - cam.z);
-      const T = [0.13, 0.12, 0.1, 0.3][q.slot], wd = [0.12, 0.095, 0.08, 0.3][q.slot] * (1 + (q.charge || 0) * 0.35);
-      sh.ball(x, y, z, q.slot === 3 ? 0.25 : q.r * (q.slot ? 0.95 : 1.05), dx, dy, dz, [1.12, 1.6, 1.85, 1.12][q.slot], lerp(0.96, c[0], 0.36), lerp(0.98, c[1], 0.36), lerp(1, c[2], 0.36), age * [9, 26, 26, 13][q.slot] + k.ph, foe ? 0.34 : 0.2, k.ph);
-      sh.trail(bx, by, bz, q.g, q.vx, q.vy, q.vz, age, k.ox, k.oy, k.oz, bt, c[0], c[1], c[2], [0.62, 0.85, 0.85, 0.7][q.slot] * (foe ? 1.1 : 0.9), 0, Math.min(age, T), wd, foe ? 0.55 : 0.38);
+      const T = [0.13, 0.12, 0.1, 0.3, 0.1, 0.16][q.slot], wd = [0.12, 0.095, 0.08, 0.3, 0.1, 0.15][q.slot] * (1 + (q.charge || 0) * 0.35);
+      sh.ball(x, y, z, q.slot === 3 ? 0.25 : q.r * (q.slot ? 0.95 : 1.05), dx, dy, dz, [1.12, 1.6, 1.85, 1.12, 1, 1.3][q.slot], lerp(0.96, c[0], 0.36), lerp(0.98, c[1], 0.36), lerp(1, c[2], 0.36), age * [9, 26, 26, 13, 9, 22][q.slot] + k.ph, foe ? 0.34 : 0.2, k.ph);
+      sh.trail(bx, by, bz, q.g, q.vx, q.vy, q.vz, age, k.ox, k.oy, k.oz, bt, c[0], c[1], c[2], [0.62, 0.85, 0.85, 0.7, 0.7, 1.1][q.slot] * (foe ? 1.1 : 0.9), 0, Math.min(age, T), wd, foe ? 0.55 : 0.38);
       // 敌弹加一圈淡光晕，远处也能看见来向
+      if (q.slot === 5) sp.put(x, y, z, 0.62, F.star, 2.4, 1.5, 0.5, 0.95, 1, age * 9);
       if (foe || q.slot === 3) sp.put(x, y, z, (q.slot === 3 ? 1.15 : 0.42) * (1 + far * 0.012), F.glow, c[0], c[1], c[2], q.slot === 3 ? 0.42 : 0.55);
       this._shed(q, k, x, y, z, dx, dy, dz, far, dt);
       k.x = x; k.y = y; k.z = z;
     }
     for (const [id, k] of this.tracks) if (k.seen !== this.fixedStep) { this.tracks.delete(id); this.free.push(k); }
     for (let i = this.ghosts.length - 1; i >= 0; i--) {
-      const g = this.ghosts[i]; g.t += dt; const L = [0.16, 0.14, 0.12, 0.4][g.slot], u = g.t / L; if (u >= 1) { this.ghosts.splice(i, 1); continue; }
-      const T = Math.min(g.age, [0.13, 0.12, 0.1, 0.3][g.slot]); if (T > 0.002) sh.trail(g.x, g.y, g.z, g.g, g.vx, g.vy, g.vz, g.age, g.ox, g.oy, g.oz, 0.15, g.c[0], g.c[1], g.c[2], 0.7 * (1 - u), 0, T * (1 - u * 0.5), [0.12, 0.095, 0.08, 0.3][g.slot] * (1 + u), 0.35 * (1 - u));
+      const g = this.ghosts[i]; g.t += dt; const L = [0.16, 0.14, 0.12, 0.4, 0.1, 0.16][g.slot], u = g.t / L; if (u >= 1) { this.ghosts.splice(i, 1); continue; }
+      const T = Math.min(g.age, [0.13, 0.12, 0.1, 0.3, 0.1, 0.16][g.slot]); if (T > 0.002) sh.trail(g.x, g.y, g.z, g.g, g.vx, g.vy, g.vz, g.age, g.ox, g.oy, g.oz, 0.15, g.c[0], g.c[1], g.c[2], 0.7 * (1 - u), 0, T * (1 - u * 0.5), [0.12, 0.095, 0.08, 0.3, 0.1, 0.15][g.slot] * (1 + u), 0.35 * (1 - u));
     }
   }
   /** 沿途洒落的雪尘；按路程计数，与帧率无关 */
   _shed(q, k, x, y, z, dx, dy, dz, far, dt) {
-    if (dt <= 0) return; const L = Math.hypot(x - k.x, y - k.y, z - k.z), gap = [1.5, 2.6, 3.4, 0.42][q.slot] / this.k * (far > 30 ? 2 : 1); k.acc += L; let n = 0;
+    if (dt <= 0) return; const L = Math.hypot(x - k.x, y - k.y, z - k.z), gap = [1.5, 2.6, 3.4, 0.42, 9, 1.8][q.slot] / this.k * (far > 30 ? 2 : 1); k.acc += L; let n = 0;
     while (k.acc > gap && n++ < 14) {
       k.acc -= gap; const u = clamp(1 - k.acc / Math.max(L, 1e-3), 0, 1), px = lerp(k.x, x, u), py = lerp(k.y, y, u), pz = lerp(k.z, z, u);
       if (q.slot === 3) {
@@ -402,7 +406,7 @@ export class Fx {
     this.t += dt; this.load_ *= Math.exp(-1.7 * dt); FXU.uTime.value = this.t; for (const s of this.systems) s.now = this.t;
     FXU.uPx.value = (2 * Math.tan((cam.fov * Math.PI) / 360)) / Math.max(320, innerHeight); if (st.scene.fog) FXU.uFogD.value = st.scene.fog.density ?? 0.0075;
     this.shots.start(); this.sp.start(this.t);
-    if (match) { this._shots(dt, view, match); this._players(dt, view, match); this._aim(dt, view, match); this._pickups(dt, match); } else { this.marker.mesh.visible = false; if (dt > 0) this._idle(dt, view); }
+    if (match) { this._shots(dt, view, match); this._players(dt, view, match); this._aim(dt, view, match); this._pickups(dt, match); if (match.x) this._xmas(dt, view, match); } else { this.marker.mesh.visible = false; if (dt > 0) this._idle(dt, view); }
     for (let i = this.pocks.length - 1; i >= 0; i--) { const p = this.pocks[i]; if (this.t >= p.t) { if (this.world.surfaceAt(p.x, p.z) === 'snow') this.stage.stampSnow(p.x, p.z, p.r, 0.6, 0, 0, 0); this.pocks.splice(i, 1); } }
     this.shots.finish(); this.sp.finish(); for (const s of this.systems) s.flush(this.t);
   }
@@ -415,3 +419,4 @@ export class Fx {
   }
 }
 const SHOT = { shot: true };
+Object.assign(Fx.prototype, xmasFx);

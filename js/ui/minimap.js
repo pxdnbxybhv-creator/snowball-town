@@ -1,6 +1,6 @@
 // 小地图：以自己为中心、随视角旋转。静态底图只画一次，动态层约 30 Hz。
 import { clamp } from '../core/util.js';
-import { TEAMS } from '../config.js';
+import { TEAMS, XTEAMS } from '../config.js';
 
 const COL = { snow: '#e4edf2', plaza: '#cbbfa8', road: '#b7ad9a', ice: '#a4d3ea', building: '#2a4d43', wall: '#7c8a86', tree: '#4f8f70' };
 const RANGE = 34, TAU = Math.PI * 2;
@@ -40,17 +40,17 @@ export class MiniMap {
     const at = (x, z, edge) => { const u = (x - me.rx) * s, v = (z - me.rz) * s; let X = u * cs - v * sn + h, Y = u * sn + v * cs + cy; const q = Math.hypot(X - h, Y - h); if (q > R) { if (!edge) return null; X = h + ((X - h) / q) * R; Y = h + ((Y - h) / q) * R; } return [X, Y, q > R]; };
     const dot = (p, r, fill, line = '#0c2a23', lw = 1.4) => { g.beginPath(); g.arc(p[0], p[1], r * d, 0, TAU); g.fillStyle = fill; g.fill(); g.lineWidth = lw * d; g.strokeStyle = line; g.stroke(); };
     for (const f of this.layout.fires || []) { const p = at(f.x, f.z); if (p) { g.beginPath(); g.arc(p[0], p[1], f.r * s, 0, TAU); g.fillStyle = 'rgba(240,138,40,.32)'; g.fill(); this._flame(p, d); } }
-    // 雪堆：最近的一个贴边显示
-    let near = null, nd = 1e9;
-    for (const q of match.piles) { const l = Math.hypot(q.x - me.rx, q.z - me.rz); if (q.amount > 12 && l < nd) { nd = l; near = q; } }
+    // 雪堆：最近的一个贴边显示；捣蛋鬼用不上雪和道具，不画
+    const T = match.x ? XTEAMS : TEAMS, ghoul = !!match.x && me.team === 1; let near = null, nd = 1e9;
+    if (!ghoul) for (const q of match.piles) { const l = Math.hypot(q.x - me.rx, q.z - me.rz); if (q.amount > 12 && l < nd) { nd = l; near = q; } }
     this.nearest = near ? nd : -1;
-    for (const q of match.piles) { const p = at(q.x, q.z, q === near); if (p) this._pile(p, d, q.amount / q.max, p[2]); }
-    for (const it of match.pickups) if (it.active) { const p = at(it.x, it.z); if (p) this._item(p, it.kind, d); }
+    if (!ghoul) for (const q of match.piles) { const p = at(q.x, q.z, q === near); if (p) this._pile(p, d, q.amount / q.max, p[2]); }
+    if (!ghoul) for (const it of match.pickups) if (it.active) { const p = at(it.x, it.z); if (p) this._item(p, it.kind, d); }
     for (const o of match.players) {
       if (o === me || !o.alive) continue;
       const mate = !match.isEnemy(me, o); if (!mate && !(t - (seen.get(o.id) ?? -9) < 1.2)) continue;
       const p = at(o.rx, o.rz, mate); if (!p) continue;
-      if (mate) this._arrow(p, o.ryaw - yaw, 4.6 * d, TEAMS[o.team].color, '#fff'); else { g.globalAlpha = clamp((1.2 - (t - seen.get(o.id))) * 3, 0.2, 1); this._diamond(p, 5 * d, o.team >= 0 ? TEAMS[o.team].color : '#e5383b', d); g.globalAlpha = 1; }
+      if (mate) this._arrow(p, o.ryaw - yaw, 4.6 * d, T[o.team].color, '#fff'); else { g.globalAlpha = clamp((1.2 - (t - seen.get(o.id))) * 3, 0.2, 1); this._diamond(p, 5 * d, o.team >= 0 ? T[o.team].color : '#e5383b', d); g.globalAlpha = 1; }
     }
     this._arrow([h, cy], 0, 7.5 * d, '#f2b632', '#0c2a23');
   }

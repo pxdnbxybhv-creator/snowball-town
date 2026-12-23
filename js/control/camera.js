@@ -1,5 +1,5 @@
 // 第三人称越肩相机：视角、避障、准星取点、辅助瞄准、后坐与震屏。
-import { PLAYER, WEAPONS } from '../config.js';
+import { PLAYER, armOf } from '../config.js';
 import { clamp, damp, wrapAngle, lerp } from '../core/util.js';
 
 const CAM = { cam: true }, SHOT = { shot: true };
@@ -14,7 +14,7 @@ export class CameraRig {
 
   reset(p) { this.yaw = p.yaw; this.pitch = -0.04; this.dist = 3.2; this.y = p.y; this.kick = 0; this.shake = 0; }
   addShake(a) { this.shake = Math.min(1, this.shake + a * this.settings.shake); }
-  recoil(slot) { this.kick += [0.004, 0.009, 0.0065, 0.035][slot]; }
+  recoil(slot) { this.kick += [0.004, 0.009, 0.0065, 0.035, 0.012, 0.011][slot] ?? 0.005; }
 
   /** 应用视角输入；mode 非 kbm 时启用辅助瞄准 */
   look(dx, dy, dt, match, me, mode, moving) {
@@ -89,7 +89,7 @@ export class CameraRig {
     A.x = ox + fx * t; A.y = oy + fy * t; A.z = oz + fz * t; A.dist = t + skip;
     // 枪口被近处遮挡提示
     const m = match.muzzle(me, this._m || (this._m = {})), dx = A.x - m.x, dy = A.y - m.y, dz = A.z - m.z, l = Math.hypot(dx, dy, dz);
-    A.blocked = l > 1.5 && WEAPONS[me.slot].id !== 'hand' && !!this.world.raycast(m.x, m.y, m.z, dx / l, dy / l, dz / l, l - 0.6, SHOT);
+    A.blocked = l > 1.5 && me.slot > 0 && !armOf(me.slot).melee && !!this.world.raycast(m.x, m.y, m.z, dx / l, dy / l, dz / l, l - 0.6, SHOT);
   }
 
   /** 倒下时：绕着原地的雪人缓慢环视，并看向击倒者 */

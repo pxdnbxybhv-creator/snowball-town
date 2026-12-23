@@ -117,17 +117,17 @@ export class GameAudio {
   _duck(k, tc = 0.35) { const p = this.duck.gain, t = this.ctx.currentTime; if (this.opt.ctx) return; p.cancelScheduledValues(t); p.setTargetAtTime(k, t, 0.015); p.setTargetAtTime(1, t + 0.09, tc); }
 
   // ---------- 事件 ----------
-  onEvent(ev, match, view) { if (view) this.view = view; if (ev.type === 'end') { const me = match.players[0]; this.won = match.mode === 'team' ? match.winner === me.team : match.winner === me.id; } if (!this.ctx) return; const f = this['on_' + ev.type]; if (f) f.call(this, ev, match, view); }
+  onEvent(ev, match, view) { if (view) this.view = view; if (ev.type === 'end') { const me = match.players[0]; this.won = match.mode !== 'ffa' ? match.winner === me.team : match.winner === me.id; } if (!this.ctx) return; const f = this['on_' + ev.type]; if (f) f.call(this, ev, match, view); }
   _mine(id) { return this.view && id === this.view.meId; }
   _who(id, m) { const p = m.players[id]; return p; }
 
   on_throw(e) { this._heat(e, 0.05); if (this._mine(e.p)) this._play('throw', { g: 0.4 + 0.25 * e.charge, rate: 0.92 + 0.22 * e.charge, cat: 'me', pan: 0.12, wet: 0.03 }); else this._at('throw', e.x, e.y, e.z, { g: 0.5, cat: 'shot', ref: 3.5, far: 26 }); }
   on_shoot(e) {
-    this._heat(e, 0.06); const n = ['throw', 'pistol', 'rifle', 'rocket'][e.slot], mine = this._mine(e.p);
-    if (mine) { this._play(n, { g: [0.5, 0.5, 0.42, 0.85][e.slot], cat: 'me', pan: 0.1, wet: 0.1, rate: R(0.975, 1.025) }); if (e.slot === 3) this._duck(0.6); } else this._at(n, e.x, e.y, e.z, { g: [0.5, 0.62, 0.55, 1.15][e.slot], cat: e.slot === 3 ? 'boom' : 'shot', ref: e.slot === 3 ? 13 : 7, far: e.slot === 3 ? 90 : 62 });
+    this._heat(e, 0.06); const n = ['throw', 'pistol', 'rifle', 'rocket', 'throw', 'xstar'][e.slot], mine = this._mine(e.p);
+    if (mine) { this._play(n, { g: [0.5, 0.5, 0.42, 0.85, 0.5, 0.5][e.slot], cat: 'me', pan: 0.1, wet: 0.1, rate: R(0.975, 1.025) }); if (e.slot === 3) this._duck(0.6); } else this._at(n, e.x, e.y, e.z, { g: [0.5, 0.62, 0.55, 1.15, 0.5, 0.7][e.slot], cat: e.slot === 3 ? 'boom' : 'shot', ref: e.slot === 3 ? 13 : 7, far: e.slot === 3 ? 90 : 62 });
   }
-  on_impact(e) { if (e.slot === 3 || e.mat === 'player') return; const mine = this._mine(e.owner); this._heat(e, 0.03); this._at(MAT[e.mat] || 'hitSnow', e.x, e.y, e.z, { g: (mine ? 0.75 : 0.6) * [1, 0.72, 0.6][e.slot], cat: 'impact', ref: 5, far: 42, rate: R(0.93, 1.07) * (e.slot ? 1.08 : 0.96) }); }
-  on_explode(e) { this._heat(e, 0.5); const v = this._at('explode', e.x, e.y, e.z, { g: 1.35, cat: 'boom', ref: 15, far: 110, rate: R(0.94, 1.05), force: true }); if (v && this._q.d < 20) this._duck(0.42 + 0.02 * this._q.d, 0.5); }
+  on_impact(e) { if (e.slot === 3 || e.mat === 'player') return; const mine = this._mine(e.owner); this._heat(e, 0.03); this._at(MAT[e.mat] || 'hitSnow', e.x, e.y, e.z, { g: (mine ? 0.75 : 0.6) * ([1, 0.72, 0.6][e.slot] ?? 0.6), cat: 'impact', ref: 5, far: 42, rate: R(0.93, 1.07) * (e.slot ? 1.08 : 0.96) }); }
+  on_explode(e) { if (e.kind) { this._xboom(e); return; } this._heat(e, 0.5); const v = this._at('explode', e.x, e.y, e.z, { g: 1.35, cat: 'boom', ref: 15, far: 110, rate: R(0.94, 1.05), force: true }); if (v && this._q.d < 20) this._duck(0.42 + 0.02 * this._q.d, 0.5); }
   on_hit(e, m) {
     const me = this._mine(e.victim), mine = this._mine(e.attacker) && !me; if (me || mine) this.heat = Math.min(1.4, this.heat + 0.25);
     if (me) { this._play('hurt', { g: clamp(0.45 + e.dmg / 70, 0.45, 1), cat: 'me', force: true }); this._play('hitBody', { g: 0.5, cat: 'body', force: true }); } else this._at('hitBody', e.x, e.y, e.z, { g: mine ? 0.8 : 0.6, cat: 'body', ref: 6, far: 45 });
@@ -143,7 +143,7 @@ export class GameAudio {
   on_land(e, m) { const p = m.players[e.p], g = clamp(e.v / 9, 0.3, 1); if (this._mine(e.p)) this._play('land', { g: 0.5 * g, cat: 'me' }); else this._at('land', p.x, p.y, p.z, { g: 0.5 * g, cat: 'step', ref: 4.5, far: 24 }); }
   on_step(e, m) { const p = m.players[e.p], n = STEP[e.surface] || 'stepSnow'; if (this._mine(e.p)) this._play(n, { g: n === 'stepSnow' ? 0.22 : 0.26, cat: 'me', rate: R(0.9, 1.1), pan: R(-0.08, 0.08), wet: 0.02 }); else this._at(n, p.x, p.y, p.z, { g: 0.42, cat: 'step', ref: 4, far: 22, rate: R(0.88, 1.1) }); }
   on_dry(e) { if (this._mine(e.p)) this._play('dry', { g: 0.5, cat: 'me', rate: 1 }); }
-  on_switch(e) { if (this._mine(e.p)) this._play('switch', { g: 0.45, cat: 'me', rate: [1.12, 1.06, 1, 0.84][e.slot] }); }
+  on_switch(e) { if (this._mine(e.p)) this._play('switch', { g: 0.45, cat: 'me', rate: [1.12, 1.06, 1, 0.84][e.slot] ?? 0.9 }); }
   on_reloadStart(e, m) { const o = { rate: [1, 1.18, 1, 0.8][e.slot] }; if (this._mine(e.p)) this._play('reload', { ...o, g: 0.48, cat: 'me' }); else { const p = m.players[e.p]; this._at('reload', p.x, p.y + 1, p.z, { ...o, g: 0.36, cat: 'misc', ref: 3.5, far: 16 }); } }
   on_reloadEnd(e) { if (this._mine(e.p)) this._play('reloadEnd', { g: 0.5, cat: 'me', rate: [1, 1.1, 1, 0.82][e.slot] }); }
   on_collectFail(e) { if (this._mine(e.p)) this._play('need', { g: 0.42, cat: 'me', rate: 1 }); }
@@ -155,24 +155,48 @@ export class GameAudio {
   on_propHit(e, m) { const p = m.props[e.id]; if (p) this._at('hitSnow', p.x, p.h * 0.6, p.z, { g: 0.6, cat: 'impact', ref: 5, far: 36, rate: 0.8 }); }
   on_propBreak(e) { this._heat(e, 0.15); this._at('propBreak', e.x, 0.6, e.z, { g: 0.95, cat: 'boom', ref: 9, far: 60, force: true }); }
   on_countdown() { this._play('count', { g: 0.6, cat: 'me', rate: 1, wet: 0.2 }); }
-  on_start() { this._play('go', { g: 0.75, cat: 'me', rate: 1, wet: 0.2 }); if (this.waitGo) { this.waitGo = false; this.mus.play('match', 0.4, 0.55); } }
+  on_start() { this._play('go', { g: 0.75, cat: 'me', rate: 1, wet: 0.2 }); if (this.waitGo) { this.waitGo = false; this.mus.play(this.xm ? 'xmas' : 'match', 0.4, 0.55); } }
   on_timeWarn(e) { const n = e.left >= 60 ? 3 : e.left >= 30 ? 2 : 1; for (let i = 0; i < n; i++) this._play('toll', { g: 0.62, cat: 'me', rate: 1, wet: 0.4, delay: i * 1.15, force: true }); this._duck(0.6, 1.6); }
   on_overtime() { this._play('toll', { g: 0.7, cat: 'me', rate: 0.84, wet: 0.4 }); }
   on_lead(e, m, view) { const me = m.players[view.meId]; if (!me || m.time < 6) return; const mine = m.mode === 'team' ? e.who === me.team : e.who === me.id; if (mine) { this._led = true; this._play('leadUp', { g: 0.42, cat: 'me', rate: 1, delay: 0.3, wet: 0.15 }); } else if (this._led || m.mode === 'team') { this._led = false; this._play('leadDown', { g: 0.38, cat: 'me', rate: 1, delay: 0.3, wet: 0.15 }); } }
   on_end() { this._stopLoops(); this.mus.stop(0.7); this._play(this.won ? 'win' : 'lose', { g: 0.85, cat: 'me', rate: 1, wet: 0.2, delay: 0.1, force: true }); if (this.track === 'match' || this.track === 'overtime') this.track = 'ended'; }
 
+  // ---------- 圣诞特供 ----------
+  /** 自己的走近场，别人的按距离 */
+  _x(n, id, e, g = 0.6, o = {}) { if (this._mine(id)) this._play(n, { g, cat: 'me', wet: 0.12, ...o }); else this._at(n, e.x, (e.y ?? 0) + 1, e.z, { g: g * 0.9, cat: 'misc', ref: 7, far: 44, ...o }); }
+  _xp(n, id, m, g, o) { const p = m.players[id]; this._x(n, id, p, g, o); }
+  _xboom(e) {
+    const k = e.kind; this._heat(e, 0.12);
+    if (k === 'splash') this._at('hitSnow', e.x, e.y, e.z, { g: 0.55, cat: 'impact', ref: 5, far: 34, rate: R(0.78, 0.9) }); else if (k === 'star') this._at('xspark', e.x, e.y, e.z, { g: 0.5, cat: 'impact', ref: 6, far: 45, rate: R(0.9, 1.15) });
+    else if (k === 'firework') this._at('xfirework', e.x, e.y, e.z, { g: 0.95, cat: 'boom', ref: 11, far: 80, rate: R(0.9, 1.12) }); else this._at('explode', e.x, e.y, e.z, { g: 0.75, cat: 'boom', ref: 10, far: 70, rate: k === 'shatter' ? R(1.5, 1.7) : R(1.2, 1.35) });
+  }
+  on_swing(e, m) { this._xp('xswing', e.p, m, 0.6, { rate: R(0.93, 1.07) }); }
+  on_slash(e) { if (e.hits) this._x('xcut', e.p, e, 0.75); }
+  on_pounce(e) { this._x('xswing', e.p, e, 0.7, { rate: 0.7 }); this._x('xlaugh', e.p, e, 0.55, { rate: R(1.05, 1.2) }); }
+  on_heart(e, m) { if (this._mine(e.p)) { this._play('xheart', { g: 0.7, cat: 'me', force: true }); this._duck(0.5, 0.8); } this._xp('xlaugh', e.by, m, 0.6, { rate: R(0.92, 1.08), delay: 0.2 }); }
+  on_turnStart(e) { this._x('xturn', e.p, e, 0.8, { force: true }); if (this._mine(e.p)) this._duck(0.3, 2); }
+  on_infected(e, m) { this._xp('poof', e.p, m, 0.7); this._xp('xlaugh', e.p, m, 0.85, { rate: 0.86, force: true }); }
+  on_freeze(e, m) { this._xp('xfreeze', e.p, m, 0.55); }
+  on_zero(e) { this._x('xfreeze', e.p, e, 0.9, { rate: 0.7, force: true }); }
+  on_shatter(e) { this._at('shieldBreak', e.x, e.y, e.z, { g: 0.7, cat: 'misc', ref: 7, far: 45 }); }
+  on_angel(e) { this._x('xangel', e.p, e, 0.9, { force: true, wet: 0.35 }); }
+  on_turret(e) { this._x('bag', e.owner, e, 0.5, { rate: 1.25 }); }
+  on_turretShot(e) { this._at('throw', e.x, e.y, e.z, { g: 0.4, cat: 'shot', ref: 4, far: 26, rate: 1.35 }); }
+  on_perk(e, m) { if (this._mine(e.p)) this._play(e.lv === 1 && /_ult$/.test(e.id) ? 'up3' : 'xperk', { g: 0.65, cat: 'me', wet: 0.2, force: true }); }
+  on_final(e) { if (this.track === 'match') { this.track = 'overtime'; this._play('p:swell:0', { g: 0.5, cat: 'me', music: true }); this.mus.play('laststand', 0.7, 0.9); } for (let i = 0; i < 3; i++) this._play('toll', { g: 0.65, cat: 'me', rate: 1, wet: 0.4, delay: i * 0.9, force: true }); if (this._mine(e.p)) this._play('up3', { g: 0.75, cat: 'me', wet: 0.25, delay: 0.4, force: true }); }
+
   _heat(e, k) { const c = this.view?.camera; if (!c) return; const d = Math.hypot(e.x - c.position.x, e.z - c.position.z); if (d < 30) this.heat = Math.min(1.4, this.heat + k * (1 - d / 34)); }
 
   // ---------- 每帧 ----------
   update(dt, view, match) {
-    this.view = view; const c = this.ctx; if (!c) return; if (c.state !== 'running' && !this.opt.ctx) return; this._tick = (this._tick || 0) + 1;
+    this.view = view; this.xm = !!match?.x; const c = this.ctx; if (!c) return; if (c.state !== 'running' && !this.opt.ctx) return; this._tick = (this._tick || 0) + 1;
     if (!this.irDone) this._reverb();
     this.mus.update(); if (this.paused || this.opt.ctx) return;
     const lob = !match; this._loop('w0', 'wind:0', lob ? 0.1 : 0.15, 1, -0.75); this._loop('w1', 'wind:1', lob ? 0.1 : 0.15, 1, 0.75); this._fire(view); if (!match) { for (const k of this.loops.keys()) if (k !== 'w0' && k !== 'w1' && k !== 'fire') this._loop(k, '', 0); return; }
     const me = view.me; if (match.state === 'countdown' && !this.cd) { this.cd = true; if (match.countdown > 2.2) this.on_countdown(); }
-    if (this.waitGo && match.state === 'playing') { this.waitGo = false; this.mus.play('match', 0.4); }
+    if (this.waitGo && match.state === 'playing') { this.waitGo = false; this.mus.play(match.x ? 'xmas' : 'match', 0.4); }
     // 战况 → 配器层与速度
-    this.heat = Math.max(0, this.heat - dt * (0.1 + this.heat * 0.16)); const T = match.rules.target, best = match.mode === 'team' ? Math.max(...match.teamScore) : match.leader >= 0 ? match.players[match.leader].stats.ko : 0, late = match.state === 'playing' && (match.overtime || match.timeLeft <= 60 || best >= T * 0.88);
+    this.heat = Math.max(0, this.heat - dt * (0.1 + this.heat * 0.16)); const T = match.rules.target, best = match.mode === 'team' ? Math.max(...match.teamScore) : match.leader >= 0 ? match.players[match.leader].stats.ko : 0, late = match.state === 'playing' && (match.x ? !!match.x.final : match.overtime || match.timeLeft <= 60 || best >= T * 0.88);
     if (match.state === 'playing') { this.mus.level(1, late ? 1 : Math.round(smooth(0.12, 0.6, this.heat) * 20) / 20, this.heat > 0.4 ? 0.35 : 1.4); this.mus.level(2, late ? 1 : 0, 0.8); this.mus.tempo = late ? 1.05 : 1; }
     // 最后十秒
     const sec = Math.ceil(match.timeLeft); if (match.state === 'playing' && sec !== this.lastSec) { if (sec <= 10 && sec > 0 && this.lastSec < 99) this._play(sec <= 3 ? 's:clock:1' : 's:clock:0', { g: sec <= 3 ? 0.6 : 0.4, cat: 'me', rate: 1 }); this.lastSec = sec; }
@@ -200,7 +224,8 @@ export class GameAudio {
     const ready = match.canUpgrade(me); if (ready && !this.wasReady && match.state === 'playing') this._play('ready', { g: 0.4, cat: 'me', rate: 1, wet: 0.12 }); this.wasReady = ready;
     const full = me.charging && me.charge >= 1; if (full && !this.full) this._play('charged', { g: 0.34, cat: 'me', rate: 1 }); this.full = full;
     // 低体温：心跳、哆嗦，音乐变闷
-    const low = me.alive && me.hp < 32 && match.state === 'playing'; this._muffle(low || (!me.alive && match.state === 'playing')); if (low) { this.beat -= dt; if (this.beat <= 0) { this.beat = 0.62 + (me.hp / 32) * 0.42; this._play('heart', { g: 0.75 - me.hp / 80, cat: 'me', rate: 1, wet: 0 }); } this.shiver -= dt; if (this.shiver <= 0) { this.shiver = R(3.5, 6); this._play('shiver', { g: 0.3, cat: 'me' }); } } else this.beat = 0.15;
+    const hp = !match.x ? me.hp : me.team === 1 || match.x.final?.p === me.id ? (me.hp / me.xs.hpMax) * 100 : 100;   // 圣诞特供的人类按心数算，不走体温心跳
+    const low = me.alive && hp < 32 && match.state === 'playing'; this._muffle(low || (!me.alive && match.state === 'playing')); if (low) { this.beat -= dt; if (this.beat <= 0) { this.beat = 0.62 + (hp / 32) * 0.42; this._play('heart', { g: 0.75 - hp / 80, cat: 'me', rate: 1, wet: 0 }); } this.shiver -= dt; if (this.shiver <= 0) { this.shiver = R(3.5, 6); this._play('shiver', { g: 0.3, cat: 'me' }); } } else this.beat = 0.15;
   }
   _others(dt, match, view) {
     // 别人的收集声（只取最近一个）

@@ -56,4 +56,5 @@ export const HAT_BONES = {
   santa: { hatA: [0.01, 1.57, 0.03], hatB: [0.06, 1.675, 0.06], hatC: [0.16, 1.675, 0.1] },
   tree: { hatA: [0, 1.6, 0.01] },
   crown: { hatA: [0, 1.5, 0] },
+  pumpkin: { hatA: [0, 1.51, 0] },
 };

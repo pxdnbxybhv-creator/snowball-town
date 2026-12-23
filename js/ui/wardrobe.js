@@ -56,6 +56,6 @@ export function buildCloset(ui, page = 'wear', slot = 'head') {
   const up = (e) => { if (e.pointerId === id) id = -1; }; el.addEventListener('pointerup', up); el.addEventListener('pointercancel', up);
   turn(tab);
   for (const type of ['touchstart', 'touchmove', 'touchend']) el.addEventListener(type, (e) => { if (e.cancelable && !panel.contains(/** @type {Node} */ (e.target))) e.preventDefault(); }, { passive: false });   // 同自定义按键：拖动不交给浏览器识别
-  return { el, open: () => { ui.wearing = cur; K.wardrobe(cur); }, closed: () => { mark(); K.wardrobe(null); } };
+  return { el, open: () => { ui.wearing = cur; K.wardrobe(cur); }, closed: () => { mark(); K.wardrobe(null); if (ui.settings.mode === 'xmas' && ui.settings.side === 1) K.side?.(true); } };
 }
 export const ACH_ALL = ACHIEVEMENTS.length;

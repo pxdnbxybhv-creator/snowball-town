@@ -106,7 +106,7 @@ export const XARMS = [
     dmg: 30, splash: 22, splashMin: 8, splashRadius: 2.4, selfMul: 0,
     speed: 64, gravity: 3, radius: 0.16,
     interval: 0.15, spread: 0.01, bloom: 0.002, headMul: 1.2,
-    mag: Infinity, reload: 0, snowPerRound: 0, move: 1, knock: 7, range: 70, noise: 40,
+    mag: Infinity, reload: 0, snowPerRound: 0, move: 1, knock: 7, range: 70, noise: 40, kind: 'star',
   },
 ];
 /** 按 slot 查武器：0–3 为 WEAPONS，4–5 为 XARMS */
@@ -124,12 +124,18 @@ export const XMAS = {
   stagger: { time: 0.35, slow: 0.35 },   // 被雪球打中后短暂踉跄（减速）
   gloat: 1.4,             // 砍中人后偷笑的秒数：几乎走不动，也不能出手
   ghoulRespawn: 11,
+  hero: { speed: 0.94, gloat: 0.5, respawn: 4, hp: 2 },   // 真人当捣蛋鬼时的手感：跑得更快、几乎不僵直、很快复活、血量乘 hp；AI 用上面的数值
   spawnAway: 26,         // 捣蛋鬼复活点离任何人类至少这么远
   pounce: { dist: 6, time: 0.3, cool: 7, hitR: 1.05 },
+  // 玩家当人类时，AI 捣蛋鬼按难度再乘这些系数（近战只靠反应快慢拉不开差距）；全 AI 时不用
+  level: { easy: { hp: 0.9, speed: 0.96, respawn: 1.25, dmg: 0.8 }, normal: { hp: 1.2, speed: 1.05, respawn: 0.85, dmg: 1 }, hard: { hp: 1.6, speed: 1.12, respawn: 0.6, dmg: 1.15 }, nightmare: { hp: 2.6, speed: 1.26, respawn: 0.4, dmg: 1.6 } },   // dmg：最后一战里砍掉的血
+  // 玩家在捣蛋鬼一边时，AI 捣蛋鬼队友的系数：难度越高人类打得越准，队友要跟着变强，否则高难度没法赢
+  ally: { easy: { hp: 0.9, speed: 0.95, respawn: 1.3 }, normal: { hp: 1, speed: 1, respawn: 1 }, hard: { hp: 1.6, speed: 1.08, respawn: 0.7 }, nightmare: { hp: 3, speed: 1.22, respawn: 0.4 } },   // hp 对玩家自己也生效
   turn: 2,               // 被感染后原地变身的秒数
   cocoaRush: 5, giftSnow: 45,
-  final: { time: 60, hp: 275, heartHp: 50, slash: 70, pounce: 45, speed: 1, respawn: 4.5 },   // speed/respawn：最后一战里捣蛋鬼全员亢奋，跑得更快、回来得更快
-  pal: { orbit: 5, turret: 4, life: 8 },   // 环绕雪球每下伤害、炮台每发伤害、炮台停留秒数
+  final: { time: 60, hp: 275, heartHp: 50, slash: 70, pounce: 45, speed: 1, respawn: 4.5, blast: 14, daze: 2.4, guard: 0.35, heroGuard: 0.9 },   // blast/daze：开场冲击波半径与定住秒数；guard/heroGuard：每次挨打后的无敌秒数，AI / 真人
+    // speed/respawn：最后一战里捣蛋鬼全员亢奋，跑得更快、回来得更快
+  pal: { orbit: 5, turret: 3.5, life: 7 },   // 环绕雪球每下伤害、炮台每发伤害、炮台停留秒数
   tooFewWin: 2,          // 到时仍有这么多人类：人类胜
 };
 

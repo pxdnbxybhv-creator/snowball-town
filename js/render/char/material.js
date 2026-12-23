@@ -58,6 +58,14 @@ vec4 kidAtlas(vec2 cell, vec2 q, vec2 dx, vec2 dy) { // q∈[-.5,.5]
 }
 float kidIGN(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 float kidHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float kidGrin(vec2 p, float sq) {   // 坏笑脸的有向距离（负为镂空），x 左右对称
+  float ax = abs(p.x); vec2 e = vec2(ax - 0.46, p.y - 0.17);
+  float D = max(max((e.y - 0.06 + sq * 0.13 - 0.62 * e.x) * 0.85, -(e.y + 0.14 - 0.5 * e.x * e.x)), (e.x - 0.2 + 0.4 * e.y) * 0.93);
+  D = min(D, max(-(p.y + 0.155), (p.y - 0.005 + ax * 1.5) * 0.55));
+  float yU = -0.25 + 0.36 * ax * ax, yL = -0.6 + 0.8 * ax * ax, mo = max(p.y - yU, yL - p.y) * 0.8;
+  float tt = min(max(abs(ax - 0.2) - 0.08, yU - p.y - 0.13), min(max(abs(ax - 0.47) - 0.06, p.y - yL - 0.1), max(ax - 0.055, p.y - yL - 0.12)));
+  return min(D, max(mo, -tt));
+}
 vec3 kidCandy(vec2 uv, vec3 a, vec3 b) { float x = uv.x, w = fwidth(x) * 0.8 + 1e-4, t = abs(fract(x) - 0.5); return mix(a, b, smoothstep(0.25 - w, 0.25 + w, t)); }
 `;
 const FCOLOR = /* glsl */`
@@ -83,6 +91,15 @@ const FCOLOR = /* glsl */`
   }
   else if (fl == 11) { float y = fract(vDuv.y), w = fwidth(vDuv.y), z = abs(fract(vDuv.x * 2.0) - 0.5) * 0.36; c = mix(c, vCol2, max(smoothstep(0.1 + w, 0.1, abs(y - 0.4 - z)), 0.0)); }
   else if (fl == 9) { float b = 0.5 + 0.5 * sin(uGlowT * 3.4 + vDuv.x * 6.283); totalEmissiveRadiance += vCol * (0.5 + 1.45 * b * b); }
+  else if (fl == 13 || fl == 14) { // 捣蛋鬼衣边的橙色滚边；披风背后绣一张坏笑脸
+    float w = fwidth(vDuv.y), t = smoothstep(3.7 - w, 3.7 + w, vDuv.y); if (fl == 14) { vec2 p = vec2((vDuv.x - 2.0) * 0.95, 1.75 - vDuv.y) * 0.72; float q = fwidth(p.y) + 0.004; t = max(t, smoothstep(q, -q, kidGrin(p, 0.0))); }
+    c = mix(c, vCol2, t); totalEmissiveRadiance += vCol2 * t * 0.12;
+  }
+  else if (fl == 12) { // 南瓜灯脸：斜眼、尖鼻、缺牙坏笑；uFace.x 亮度，uFace.y 眯眼
+    vec2 p = vDuv; float w = fwidth(p.y) * 0.9 + 0.003, D = kidGrin(p, uFace.y);
+    float in0 = smoothstep(w, -w, D), fk = (0.88 + 0.12 * sin(uGlowT * 11.0) * sin(uGlowT * 6.3 + 1.0)) * uFace.x; vec3 hot = mix(vec3(1.0, 0.3, 0.03), vec3(1.0, 0.72, 0.2), smoothstep(0.015, 0.1, -D));
+    c = mix(c * mix(0.55, 1.0, smoothstep(0.0, 0.03, D)), hot * 0.25, in0); totalEmissiveRadiance += (in0 * hot * mix(0.7, 2.3, smoothstep(0.02, 0.11, -D)) + (1.0 - in0) * vec3(1.0, 0.33, 0.05) * exp(-max(D, 0.0) * 8.0) * 0.16) * fk;
+  }
   else if (fl == 10) totalEmissiveRadiance += vCol * 0.2;
   if (m == ${MAT.FACE}) {
     vec2 p = vDuv, px = dFdx(p), py = dFdy(p); float ax = abs(p.x);

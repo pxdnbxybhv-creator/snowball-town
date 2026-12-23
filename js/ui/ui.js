@@ -5,6 +5,7 @@ import { buildLoading, buildMenu, buildHelp, buildSettings, buildPause, buildRes
 import { Hud } from './hud.js';
 import { buildPadEdit, placePads } from './padedit.js';
 import { buildCloset } from './wardrobe.js';
+import { buildPick } from './xmas.js';
 import { LAYOUT } from '../map/layout.js';
 import { BOT_NAMES, BOT_NAMES_EN } from '../config.js';
 import { L, lang, setLang } from '../core/i18n.js';
@@ -47,6 +48,7 @@ export class UI {
     const menu = buildMenu(this), hud = new Hud(this), m = this.hud.match;
     if (m) { const from = L(BOT_NAMES_EN, BOT_NAMES), to = L(BOT_NAMES, BOT_NAMES_EN); for (const p of m.players) { const i = from.indexOf(p.name); if (p.id === 0) { if (!this.settings.name) p.name = L('你', 'You'); } else if (i >= 0) p.name = to[i]; } }
     swap(this.menu.el, menu.el); this.menu = menu; hud.adopt(this.hud); swap(this.hud.el, hud.el); this.hud = hud; this.pauseBox = buildPause(this);
+    if (this.pick) this.pickPerk(this.pick.data, this.pick.done);
     this.setInputMode(this.mode); this.applyPads(); this.hud.resize(); this.view0 = '';
     for (const o of open) { this._push(o.name, o.name === 'pause' ? this.pauseBox.el : this._dialog(o.name).el); const e = this.stack[this.stack.length - 1].el; e.classList.add('still'); const b = e.querySelector('.dlg-body'); if (b) b.scrollTop = o.y; }
     if (open.length) this._focus(this.stack[this.stack.length - 1].el.querySelector('input[name=set-lang]:checked')); else if (was) this._focus(this.menu.tongue);
@@ -59,6 +61,7 @@ export class UI {
   show(screen, data) {
     const was = this.screen; this.screen = screen; this.root.dataset.screen = screen; this.closeAll();
     if (screen !== 'loading' && was === 'loading') { const e = this.loading.el; e.classList.add('gone'); setTimeout(() => e.remove(), 700); }
+    if (screen !== 'hud' && screen !== 'pause') this.closePerk();
     show(this.menu.el, screen === 'menu'); show(this.hud.el, screen === 'hud' || screen === 'pause');
     if (this.results) { this.results.el.remove(); this.results = null; }
     if (screen === 'results') { this.results = buildResults(this, data); this.root.insertBefore(this.results.el, this.layers); this._focus(this.results.focus); }
@@ -73,14 +76,25 @@ export class UI {
   /** 'help' | 'settings' | 'pads'（自定义按键）| 'closet'（衣柜；参数为页签 wear/ach 与部位） */
   open(name, ...a) { if (this.stack.some((s) => s.name === name)) return; this.sound('open'); const d = this._dialog(name, a); this._push(name, d.el, d); d.draw?.(); d.open?.(); }
   toCloset(slot) { this.hooks.quit(); this.open('closet', 'wear', slot); }
+  // ---------- 圣诞特供：选卡（不进对话框栈，暂停菜单能盖在上面） ----------
+  pickPerk(data, done) {
+    this.closePerk(); const p = this.pick = { ...buildPick(this, data, done), data, done }; this.root.insertBefore(p.el, this.layers); this._inert();
+    if (this.mode !== 'touch') setTimeout(() => { if (this.pick === p && !this.stack.length) this._focus(p.cards[0]); }, 360);   // 过了防误触时间再给焦点，免得按着空格就选了
+  }
+  closePerk() { if (this.pick) { this.pick.el.remove(); this.pick = null; this._inert(); } }
   close(name) { const i = this.stack.findIndex((s) => s.name === name); if (i < 0) return; const s = this.stack.splice(i, 1)[0]; s.el.remove(); s.ctl?.closed?.(); this.sound('close'); this._inert(); this._focus(s.back); }
   closeAll() { for (const s of this.stack) { s.el.remove(); s.ctl?.closed?.(); } this.stack = []; this._inert(); }
   _push(name, el, ctl) { if (this.stack.some((s) => s.name === name)) return; this.stack.push({ name, el, ctl, back: document.activeElement }); this.layers.append(el); this._inert(); this._focus(el.querySelector('.btn') || el.querySelector('.x')); }
-  _inert() { const top = this.stack.length; for (const e of [this.menu.el, this.hud.el, this.results?.el]) if (e) e.inert = top > 0; this.stack.forEach((s, i) => { s.el.inert = i < top - 1; }); const n = this.stack[top - 1]?.name; this.root.classList.toggle('editing', n === 'pads'); this.dressing = n === 'closet'; this.root.classList.toggle('dressing', this.dressing); }
+  _inert() { const top = this.stack.length; for (const e of [this.menu.el, this.hud.el, this.results?.el, this.pick?.el]) if (e) e.inert = top > 0; if (this.pick) this.hud.el.inert = true; this.root.classList.toggle('picking', !!this.pick); this.stack.forEach((s, i) => { s.el.inert = i < top - 1; }); const n = this.stack[top - 1]?.name; this.root.classList.toggle('editing', n === 'pads'); this.dressing = n === 'closet'; this.root.classList.toggle('dressing', this.dressing); }
   _focus(e) { if (e && e.isConnected && this.mode !== 'touch') e.focus({ preventScroll: true }); }
 
   _key(e) {
     if (e.code === 'Tab' || e.code.startsWith('Arrow') || e.code === 'Enter' || e.code === 'Space') this.root.classList.add('keynav');
+    if (this.pick && !this.stack.length) {
+      const c = this.pick.cards, n = /^(?:Digit|Numpad)([1-3])$/.exec(e.code), i = c.indexOf(document.activeElement);
+      if (n && !e.repeat) this.pick.take(+n[1] - 1); else if (e.code === 'Escape' && !e.repeat) this.hooks.pause?.(); else if (/^Arrow|^Tab$/.test(e.code)) { e.preventDefault(); const d = /Left|Up/.test(e.code) || e.shiftKey ? -1 : 1; c[i < 0 ? 0 : (i + d + c.length) % c.length].focus(); }
+      return;
+    }
     if (this.screen === 'hud' || this.screen === 'loading') return;
     this.root.classList.remove('padnav');
     if (e.code === 'Escape' && !e.repeat) this.back(e);
@@ -88,7 +102,7 @@ export class UI {
     if (e.code === 'Tab' && this.stack.length) { const l = this._focusables(), i = l.indexOf(document.activeElement); if (l.length && ((e.shiftKey && i <= 0) || (!e.shiftKey && i === l.length - 1))) { e.preventDefault(); l[e.shiftKey ? l.length - 1 : 0].focus(); } }
   }
   back(e) { const top = this.stack[this.stack.length - 1]; if (!top) return; e?.preventDefault?.(); if (top.name === 'pause') { this.sound('close'); this.hooks.resume(); } else this.close(top.name); }
-  _focusables() { const r = this.stack.length ? this.stack[this.stack.length - 1].el : this.results?.el || this.menu.el; return [...r.querySelectorAll(FOCUS)].filter((x) => x.offsetParent !== null && !(x.type === 'radio' && !x.checked)); }
+  _focusables() { if (this.pick && !this.stack.length) return this.pick.cards; const r = this.stack.length ? this.stack[this.stack.length - 1].el : this.results?.el || this.menu.el; return [...r.querySelectorAll(FOCUS)].filter((x) => x.offsetParent !== null && !(x.type === 'radio' && !x.checked)); }
 
   /** 手柄操作菜单：方向键/左摇杆移动焦点，A 确定，B 返回 */
   _pad() {
@@ -102,7 +116,7 @@ export class UI {
     else if (hit('l') || hit('r')) {
       const s = hit('r') ? 1 : -1;
       if (cur?.type === 'range') { cur.value = +cur.value + s * cur.step; cur.dispatchEvent(new Event('input')); cur.dispatchEvent(new Event('change')); } else if (cur?.type === 'radio') { const rs = [...cur.closest('fieldset,[role=radiogroup]').querySelectorAll('input[type=radio]')], n = rs[(rs.indexOf(cur) + s + rs.length) % rs.length]; n.focus(); n.click(); } else l[(i + s + l.length) % l.length]?.focus();
-    } else if (hit('a')) { if (i < 0) l[0]?.focus(); else cur.click(); } else if (hit('b') || (hit('s') && this.screen === 'pause')) this.back();
+    } else if (hit('a')) { if (i < 0) l[0]?.focus(); else cur.click(); } else if (hit('s') && this.pick && !this.stack.length) this.hooks.pause?.(); else if (hit('b') || (hit('s') && this.screen === 'pause')) this.back();
   }
 
   fullscreen() {
@@ -114,7 +128,7 @@ export class UI {
 
   // ---------- 对局 ----------
   bindMatch(match, layout) { const c = this._cam; if (c?.view?.enabled) c.clearViewOffset(); this.view0 = ''; this.hud.bind(match, layout); }
-  setInputMode(mode) { this.mode = mode; this.root.dataset.input = mode; setKeys(this.root, mode); this.hud.stepSig = this.hud.hintSig = ''; }
+  setInputMode(mode) { this.mode = mode; this.root.dataset.input = mode; setKeys(this.root, mode); this.hud.stepSig = this.hud.hintSig = this.hud.x.stepSig = ''; }
   onEvent(ev, match, view) { this.hud.onEvent(ev, match, view); }
   /** 对局中刚达成的成就 */
   achieved(list) { this.hud.achieved(list); }
@@ -155,7 +169,7 @@ export class UI {
   }
 
   update(dt, view, match) {
-    if (this.screen === 'hud' && match) this.hud.update(dt, view, match);
+    if (this.screen === 'hud' && match) { if (this.pick) this._pad(); this.hud.update(dt, view, match); }
     else if (this.screen !== 'loading') { if (!match) this._frame(view); this._pad(); }
   }
   _resize() { this.view0 = ''; this.applyPads(); this.hud.resize(); this.stack[this.stack.length - 1]?.ctl?.draw?.(); }

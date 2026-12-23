@@ -10,6 +10,7 @@ import { World } from './sim/world.js';
 import { Match } from './sim/game.js';
 import { Bots } from './sim/bots.js';
 import { Nav } from './sim/nav.js';
+import { xmasTeams } from './sim/xmas.js';
 import { Stage } from './render/stage.js';
 import { Town } from './map/town.js';
 import { Characters } from './render/characters.js';
@@ -46,6 +47,8 @@ function guard(name, fn) {
 }
 game.faults = faults;
 
+/** 圣诞特供里各种小爆炸的震屏强度（火箭弹为 0.75） */
+const KIND_SHAKE = { splash: 0.03, star: 0.06, pop: 0.3, shatter: 0.22, firework: 0.2 };
 /** 衣柜镜头对准的高度（离脚底，米） */
 const WARD_Y = { head: 1.25, face: 1.2, neck: 1.05, mood: 1.2, body: 0.9, back: 0.95, feet: 0.6 };
 
@@ -55,14 +58,16 @@ async function boot() {
   const world = new World(LAYOUT);
   const ui = new UI(document.getElementById('ui'), settings, {
     start: (o) => startMatch(o), resume: () => resume(), quit: () => toLobby(), rematch: () => startMatch(game.lastOpts),
-    skin: (id) => { settings.skin = id; saveSettings(settings); if (game.state === 'lobby') characters.showLobby(id, LAYOUT.lobby, settings.look); },
+    skin: (id) => { settings.skin = id; saveSettings(settings); if (game.state === 'lobby') characters.showLobby(id, LAYOUT.lobby, settings.look, game.ghoul); },
     progress,
     // 衣柜：界面改好 settings.look 后调用 look()；wardrobe(部位|null) 拉近镜头并转到对应朝向；spin(弧度) 手动转身
-    look: () => { saveSettings(settings); if (game.state === 'lobby') characters.showLobby(settings.skin, LAYOUT.lobby, settings.look); },
-    wardrobe: (slot) => { game.ward = slot; characters.turnTo?.(slot === 'back' ? Math.PI * 0.86 : 0); },
+    look: () => { saveSettings(settings); if (game.state === 'lobby') characters.showLobby(settings.skin, LAYOUT.lobby, settings.look, game.ghoul); },
+    wardrobe: (slot) => { game.ward = slot; if (slot && game.ghoul) { game.ghoul = false; characters.showLobby(settings.skin, LAYOUT.lobby, settings.look); } characters.turnTo?.(slot === 'back' ? Math.PI * 0.86 : 0); },
     spin: (d) => characters.spin?.(d),
+    side: (ghoul) => { saveSettings(settings); if (game.state === 'lobby' && game.ghoul !== ghoul) { game.ghoul = ghoul; characters.showLobby(settings.skin, LAYOUT.lobby, settings.look, ghoul); } },
     settings: () => { saveSettings(settings); stage.setQuality(settings.quality); stage.resize(); audio.applySettings(); },
     sound: (n) => audio.ui(n),
+    pause: () => pause(),
   });
   ui.show('loading');
   const weights = { stage: 0.35, town: 0.4, characters: 0.15, fx: 0.1 }, got = {};
@@ -93,14 +98,15 @@ async function boot() {
     if (o.difficulty === 'nightmare' && !nightmareOpen(settings) && !DBG) o = { ...o, difficulty: 'hard' };
     game.lastOpts = { ...o }; progress.end();      // 中途重开：上一局已发生的数据照样累计
     if (game.match) game.match.dispose();
-    const mode = o.mode, n = MODES[mode].players, seed = num('seed', (Math.random() * 1e9) | 0);
+    const xmas = o.mode === 'xmas', side = xmas ? (o.side ? 1 : 0) : 0, mode = o.mode, n = MODES[mode].players, seed = num('seed', (Math.random() * 1e9) | 0);
     const names = [...L(BOT_NAMES, BOT_NAMES_EN)].sort(() => Math.random() - 0.5), skins = SKINS.map((s) => s.id).filter((i) => i !== settings.skin).sort(() => Math.random() - 0.5);
-    const roster = [{ name: settings.name || L('你', 'You'), team: 0, bot: false, skin: settings.skin, look: settings.look }];
-    for (let i = 1; i < n; i++) roster.push({ name: names[i % names.length], team: i % 2, bot: true, skin: skins[(i - 1) % skins.length], look: randomLook() });
-    const match = new Match({ world, layout: LAYOUT, mode, roster, seed });
+    const teams = xmas ? xmasTeams(side) : null;
+    const roster = [{ name: settings.name || L('你', 'You'), team: side, bot: false, skin: settings.skin, look: settings.look }];
+    for (let i = 1; i < n; i++) roster.push({ name: names[i % names.length], team: teams ? teams[i] : i % 2, bot: true, skin: skins[(i - 1) % skins.length], look: randomLook() });
+    const match = new Match({ world, layout: LAYOUT, mode, roster, seed, rules: xmas ? { level: o.difficulty } : undefined });
     if (Q.has('auto')) match.players[0].bot = true;          // 调试：让 AI 代打
-    game.match = match; game.bots = new Bots(match, o.difficulty, seed + 1); game.auto = Q.has('auto');
-    progress.begin(match, !game.auto); game.emoteAt = -9; game.ward = null;
+    game.match = match; game.bots = new Bots(match, o.difficulty, seed + 1, { relative: xmas }); game.auto = Q.has('auto');
+    progress.begin(match, !game.auto); game.emoteAt = -9; game.ward = null; closePick(); game.side0 = side;
     view.me = match.players[0]; view.meId = 0; game.acc = 0; game.overT = 0;
     for (const p of match.players) { p.rx = p.x; p.ry = p.y; p.rz = p.z; p.ryaw = p.yaw; }
     fx.reset(); characters.setMatch(match); ui.bindMatch(match, LAYOUT); rig.reset(view.me);
@@ -109,16 +115,16 @@ async function boot() {
   }
 
   function toLobby() {
-    progress.end(); game.ward = null;
+    progress.end(); game.ward = null; closePick(); game.ghoul = settings.mode === 'xmas' && !!settings.side;
     if (game.match) { game.match.dispose(); game.match = null; }
     view.me = null; view.meId = -1; fx.reset(); input.enable(false);
-    characters.showLobby(settings.skin, LAYOUT.lobby, settings.look); setState('lobby'); ui.show('menu'); guard('audio.music', () => audio.music('menu')); audio.pause(false);
+    characters.showLobby(settings.skin, LAYOUT.lobby, settings.look, game.ghoul); setState('lobby'); ui.show('menu'); guard('audio.music', () => audio.music('menu')); audio.pause(false);
   }
 
   function toResults() {
-    const m = game.match, r = m.ranking(), team = m.mode === 'team';
+    const m = game.match, r = m.ranking(), team = m.mode !== 'ffa';
     const winners = team ? (m.winner < 0 ? r : r.filter((p) => p.team === m.winner)) : r;
-    const top = winners.slice(0, team ? 5 : 3).map((p) => ({ skin: p.skin, look: p.look, team: p.team, name: p.name, me: p.id === 0 }));
+    const top = winners.slice(0, team ? 5 : 3).map((p) => ({ skin: p.skin, look: p.look, team: m.x ? -1 : p.team, ghoul: !!m.x && p.team === 1, name: p.name, me: p.id === 0 }));
     const won = team ? m.winner === m.players[0].team : m.winner === 0;
     // 困难难度赢满场次解锁噩梦；progress 只在困难获胜且尚未解锁时给界面
     let night = null;
@@ -138,7 +144,17 @@ async function boot() {
   }
 
   function pause() { if (game.state !== 'match' || game.paused || game.match.state === 'over') return; game.paused = true; input.enable(false); ui.show('pause'); audio.pause(true); }
-  function resume() { if (!game.paused) return; game.paused = false; ui.show('hud'); input.enable(true); input.lock(); audio.pause(false); }
+  function resume() { if (!game.paused) return; game.paused = false; ui.show('hud'); if (!game.pick) { input.enable(true); input.lock(); } audio.pause(false); }
+
+  /** 圣诞特供：真人击倒捣蛋鬼后选能力。开卡期间模拟停住，选完继续；排队的下一组隔一小会儿再弹 */
+  function pickFlow(dt, m) {
+    const cards = m.x && !game.auto && m.state === 'playing' ? m.x.offerFor(0) : null; if (!cards) { game.pickT = 0; return; }
+    if (game.pick || (game.pickT = (game.pickT || 0) + dt) < 0.45) return;
+    game.pick = true; input.enable(false); audio.ui('perkopen');
+    const done = (i) => { if (!game.pick || game.match !== m) return; if (!m.x.choose(0, clamp(i | 0, 0, cards.length - 1))) return; closePick(); input.enable(true); input.lock(); };
+    if (ui.pickPerk) guard('ui.pick', () => ui.pickPerk({ cards: [...cards], me: m.players[0] }, done)); else done(0);
+  }
+  function closePick() { if (game.pick) guard('ui.pick', () => ui.closePerk?.()); game.pick = false; game.pickT = 0; }
   function setState(s) { game.state = s; game.paused = false; view.screen = s; game.hurt = 0; if (s !== 'match') stage.setHurt?.(0); }
 
   let last = performance.now();
@@ -153,7 +169,7 @@ async function boot() {
     const m = game.match;
     if (game.state === 'match') matchFrame(game.paused ? 0 : dt, m); else staticCam(game.state === 'results' ? LAYOUT.podium.cam : LAYOUT.lobby.cam, dt);
     if (Q.has('cam')) { const c = Q.get('cam').split(',').map(Number); stage.camera.position.set(c[0], c[1], c[2]); stage.camera.lookAt(c[3], c[4], c[5]); stage.camera.updateMatrixWorld(); view.camDist = 9; }
-    const live = game.state === 'match' ? m : null, vd = game.paused ? 0 : dt;
+    const live = game.state === 'match' ? m : null, vd = game.paused || game.pick ? 0 : dt;
     guard('town', () => town.update(vd, view, live)); guard('characters', () => characters.update(vd, view, live));
     guard('fx', () => fx.update(vd, view, live)); guard('stage', () => stage.update(vd, view, live));
     guard('ui', () => ui.update(dt, view, live)); guard('audio', () => audio.update(dt, view, live));
@@ -186,12 +202,16 @@ async function boot() {
         rig.look(lk.x, lk.y, dt, m, me, input.mode, Math.abs(act.mx) + Math.abs(act.mz) > 0.1);
         const c = me.cmd, A = rig.aim; c.mx = act.mx; c.mz = act.mz; c.yaw = rig.yaw; c.pitch = rig.pitch; c.ax = A.x; c.ay = A.y; c.az = A.z;
         if (act.emote && view.t - game.emoteAt > 1.6) { game.emoteAt = view.t; emote(me); }
-        c.fire = act.fire; c.jump = act.jump; c.collect = act.collect; c.reload = act.reload; c.upgrade = act.upgrade; if (act.slot >= 0) c.slot = act.slot;
+        if (m.x && me.team === 1) { act.aim = false; input.aimToggle = false; c.aim = c.aim || act.aimHold; }   // 捣蛋鬼：瞄准键是飞扑
+        // 镰刀有冷却：点得早或点得短也算数，缓冲 0.22 秒
+        game.fireBuf = act.fireTap ? 0.22 : Math.max(0, (game.fireBuf || 0) - dt); const chop = m.x && me.team === 1 && game.fireBuf > 0;
+        c.fire = act.fire || chop; c.jump = act.jump; c.collect = act.collect; c.reload = act.reload; c.upgrade = act.upgrade; if (act.slot >= 0) c.slot = act.slot;
       }
     } else if (me.alive) { rig.yaw = dampAngle(rig.yaw, me.yaw, 8, dt); rig.pitch = lerp(rig.pitch, me.pitch - 0.05, 0.1); }
-    if (!freeze) {
+    pickFlow(dt, m);
+    if (!freeze && !game.pick) {
       game.acc += dt * num('speed', 1); let n = 0;
-      while (game.acc >= TICK && n++ < 12) { game.bots.update(TICK); m.step(TICK); me.cmd.slot = -1; game.acc -= TICK; }
+      while (game.acc >= TICK && n++ < 12) { game.bots.update(TICK); m.step(TICK); me.cmd.slot = -1; if (m.x) me.cmd.aim = false; game.acc -= TICK; }
       if (n >= 12) game.acc = 0;
     }
     const a = freeze ? 1 : clamp(game.acc / TICK, 0, 1); view.alpha = a;
@@ -204,10 +224,10 @@ async function boot() {
       if (e.type === 'spawn' && e.p === 0) { rig.reset(me); me.ryaw = me.yaw; }
       if ((e.type === 'shoot' || e.type === 'throw') && e.p === 0) rig.recoil(e.slot);
       if (e.type === 'hit' && e.victim === 0) rig.addShake(clamp(e.dmg / 60, 0.12, 0.7));
-      if (e.type === 'explode') rig.addShake(0.75 * (1 - clamp(Math.hypot(e.x - me.x, e.z - me.z) / 22, 0, 1)));
+      if (e.type === 'explode') rig.addShake((e.kind ? KIND_SHAKE[e.kind] ?? 0.2 : 0.75) * (1 - clamp(Math.hypot(e.x - me.x, e.z - me.z) / 22, 0, 1)));
       if (e.type === 'land' && e.p === 0) rig.addShake(clamp((e.v - 4) / 30, 0, 0.3));
       if (e.type === 'hit' && e.victim === 0) game.hurt = 0.35;
-      guard('stage.ev', () => stage.onEvent?.(e, m)); guard('town.ev', () => town.onEvent(e, m)); guard('characters.ev', () => characters.onEvent(e, m, view));
+      if (!(e.type === 'explode' && (e.kind === 'splash' || e.kind === 'star'))) guard('stage.ev', () => stage.onEvent?.(e, m)); guard('town.ev', () => town.onEvent(e, m)); guard('characters.ev', () => characters.onEvent(e, m, view));
       guard('fx.ev', () => fx.onEvent(e, m, view)); guard('ui.ev', () => ui.onEvent(e, m, view)); guard('audio.ev', () => audio.onEvent(e, m, view));
       progress.onEvent(e);
       if (e.type === 'ko' && e.attacker > 0 && m.players[e.attacker].bot && m.players[e.attacker].look?.mood && Math.random() < 0.3) { const b = m.players[e.attacker]; if (b.alive) emote(b); }
@@ -217,15 +237,21 @@ async function boot() {
     if (me.alive) rig.update(dt, m, me, act.aim); else rig.death(dt, me.rx, me.ry, me.rz, me.killer > 0 ? m.players[me.killer] : null);
     view.camDist = rig.dist; view.ads = rig.ads; Object.assign(view.aim, rig.aim);
     game.hurt = Math.max(0, (game.hurt || 0) - dt * 0.9);
-    stage.setHurt?.(me.alive ? Math.min(1, Math.max(0, 1 - me.hp / 45) * 0.8 + game.hurt) : 1);
+    stage.setHurt?.(me.alive ? Math.min(1, low(me, m) * 0.8 + game.hurt) : 1);
     if (m.state === 'over' && !game.paused) { game.overT += dt; if (game.overT > 3.2 && !Q.has('stay')) toResults(); }
+  }
+
+  /** 画面边缘泛红的程度：0 健康，1 危急 */
+  function low(p, m) {
+    if (!m.x) return Math.max(0, 1 - p.hp / 45); const X = p.xs;
+    return p.team === 1 || m.x.final?.p === p.id ? Math.max(0, 1 - p.hp / (X.hpMax * 0.45)) : X.turnUntil > 0 ? 1 : X.hearts <= 1 ? 0.35 : 0;
   }
 
   // 预编译着色器，避免开局卡顿
   if (stage.warmup) await stage.warmup();
   ui.progress(1, L('准备好了', 'Ready'));
   toLobby();
-  if (Q.has('start')) startMatch({ mode: Q.get('start') || 'ffa', difficulty: Q.get('diff') || 'normal' });
+  if (Q.has('start')) startMatch({ mode: Q.get('start') || 'ffa', difficulty: Q.get('diff') || 'normal', side: num('side', settings.side) });
   if (Q.has('ui') && Q.get('ui') === '0') document.getElementById('ui').style.display = 'none';
   /** @type {any} */ (window).__ready = true;
   requestAnimationFrame((t) => { last = t; frame(t); });

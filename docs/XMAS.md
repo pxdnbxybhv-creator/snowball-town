@@ -1,6 +1,6 @@
 # 圣诞特供（mode: 'xmas'）
 
-**现状：只有模拟层。** 界面、角色、特效、声音和 js/main.js 的接线都没做，菜单里没有入口，网页里还不能玩。
+人类（6 人）用雪球武器对抗捣蛋鬼（4 人）的感染模式，击倒捣蛋鬼选能力；最后一名人类撑过 60 秒获胜。
 
 - 代码：`js/sim/xmas.js`（规则）、`js/sim/xmasbot.js`（捣蛋鬼 AI）、`js/data/perks.js`（卡牌数据与中英文案）；参数在 `js/config.js` 的 `MODES.xmas`、`XMAS`、`XARMS`、`XTEAMS`。
 - `game.js`、`bots.js` 的钩子都以 `this.x` / `m.x` 判断，个人战和团队战不受影响。
@@ -8,7 +8,10 @@
 
 ## 接入要点
 - 名单用 `xmasTeams(side)`（side 是 0 号玩家的阵营：0 人类，1 捣蛋鬼）；AI 用 `new Bots(match, diff, seed + 1, { relative: true })`，难度只影响玩家的敌人。
-- `p.cmd.aim`：捣蛋鬼按下瞬间飞扑（模拟层按边沿触发）。触屏瞄准现在是切换式，要改成点按。
+- `p.cmd.aim`：捣蛋鬼按下瞬间飞扑（模拟层按边沿触发）。触屏和键鼠都是点一下就飞扑（`main.js` 用 `act.aimHold`）；挥刀有 0.22 秒输入缓冲（`fireTap`）。
+- 真人当捣蛋鬼时用 `XMAS.hero` 的手感数值（更快、几乎不僵直、很快复活），AI 用普通数值。
+- 难度：`rules.level` 取 easy / normal / hard / nightmare。玩家是人类时捣蛋鬼按 `XMAS.level` 变强，玩家在捣蛋鬼一边时按 `XMAS.ally` 变强；全 AI 对局不用。平衡脚本 `tools/xmas-sim.mjs` 测的是全 AI。
+- 最后一战开场有冲击波（`final.blast` 米内震开并定住 `final.daze` 秒），之后每次挨打有短暂无敌（`guard` AI / `heroGuard` 真人）。
 - 真人选卡：`m.x.offerFor(0)` 不为空时暂停 `m.step`，选好后调 `m.x.choose(0, i)`；排队的下一张会接着出现。
 - 查武器一律用 `armOf(slot)`：4 是镰刀，5 是圣诞星炮。`WEAPONS` 仍是 4 项。
 
@@ -31,4 +34,9 @@
 | firework | owner, x0, y0, z0, x, y, z, at |
 | orbitHit | p, victim, x, y, z |
 
-原有事件的新增字段：`hit.hearts`（人类剩余心数）、`explode.kind`（splash / pop / shatter / firework）。`ko`、`hit` 的 `slot` 可能是 4 或 5。
+原有事件的新增字段：`hit.hearts`（人类剩余心数）、`explode.kind`（splash / pop / shatter / firework / star）。`ko`、`hit` 的 `slot` 可能是 4 或 5。
+
+## 画面与声音
+- 特效：`js/render/fx/xmas.js`（混入 Fx，不增加绘制调用）；雪弹颜色跟着投入最多的分支走。
+- 声音：`audio.js` 的“圣诞特供”一节；音乐 `xmas`、`laststand` 用《钟声颂歌》旋律（1916，公有领域）。
+- 选卡流程在 `main.js` 的 `pickFlow`；界面实现 `ui.pickPerk` / `ui.closePerk`。

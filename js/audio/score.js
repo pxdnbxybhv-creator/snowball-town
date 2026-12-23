@@ -1,6 +1,7 @@
 // 乐谱与编配。旋律全部是已进入公有领域的传统圣诞曲调，编配为本项目自写。
 //   Jingle Bells（J. Pierpont 1857）· Deck the Halls（威尔士民谣）· We Wish You a Merry Christmas（英格兰民谣）
 //   Good King Wenceslas（中世纪 Tempus adest floridum）· Joy to the World（L. Mason 1839）
+//   Shchedryk / Carol of the Bells（M. Leontovych 1916）
 //   O Christmas Tree（德国民谣）· Silent Night（F. X. Gruber 1818）· God Rest Ye Merry, Gentlemen（英格兰民谣）· Auld Lang Syne（苏格兰民谣）
 // 记谱：音名:拍数，省略拍数为 1；r 为休止；| 为小节线（tools 检查每小节拍数）。和弦谱同理。
 
@@ -37,6 +38,11 @@ export const TUNES = {
   restYe: { key: 'Em', bar: 4, up: 'E4', mel: `E4 B4 B4 A4 | G4 F#4 E4 D4 | E4 F#4 G4 A4 | B4:3 E4 | E4 B4 B4 A4 | G4 F#4 E4 D4 | E4 F#4 G4 A4 | B4:3 B4 | C5 A4 B4 C5 | D5 E5 B4 A4 | G4 E4 F#4 G4 | A4:2 G4 A4 |
       B4:2 C5 B4 | B4 A4 G4 F#4 | E4:2 G4:.5 F#4:.5 E4 | A4:2 G4 A4 | B4 C5 D5 E5 | B4 A4 G4 F#4 | E4:3 E4 |`,
     ch: 'Em | Em:2 C:1 D:1 | C:2 Am:2 | B7 | Em | Em:2 C:1 D:1 | C:2 Am:2 | B7 | Am | G | Em | D | G | B7 | Em | D | G:2 C:2 | B7 | Em' },
+  // 《钟声颂歌》Shchedryk（M. Leontovych，1916，公有领域）：四音动机与上行句，和声为自写
+  bells: { key: 'Gm', bar: 3, mel: `Bb4 A4:.5 Bb4:.5 G4 | Bb4 A4:.5 Bb4:.5 G4 | Bb4 A4:.5 Bb4:.5 G4 | Bb4 A4:.5 Bb4:.5 G4 | Bb4 A4:.5 Bb4:.5 G4 | Bb4 A4:.5 Bb4:.5 G4 | Bb4 A4:.5 Bb4:.5 G4 | Bb4 A4:.5 Bb4:.5 G4 |
+      D5 C5:.5 D5:.5 Bb4 | D5 C5:.5 D5:.5 Bb4 | D5 C5:.5 D5:.5 Bb4 | D5 C5:.5 D5:.5 Bb4 | G5 G5 G5:.5 F5:.5 | Eb5 D5 D5 | C5 C5 D5:.5 C5:.5 | G4 G4 G4 |
+      D4:.5 E4:.5 F#4:.5 G4:.5 A4:.5 Bb4:.5 | C5:.5 Bb4:.5 A4 G4 | D4:.5 E4:.5 F#4:.5 G4:.5 A4:.5 Bb4:.5 | C5:.5 D5:.5 C5 A4 | Bb4 A4:.5 Bb4:.5 G4 | Bb4 A4:.5 Bb4:.5 G4 | Bb4 A4:.5 Bb4:.5 G4 | G4:3 |`,
+    ch: 'Gm | F | Eb | D7 | Gm | F | Eb | D7 | Gm | F | Eb | D7 | Eb | Gm | Cm | D7 | D7 | Gm | D7 | Gm | Gm | F | Eb:2 D7:1 | Gm' },
   auld: { key: 'F', bar: 4, up: 'C4', mel: `F4:1.5 E4:.5 F4 A4 | G4:1.5 F4:.5 G4 A4 | F4:1.5 F4:.5 A4 C5 | D5:3 D5 | C5:1.5 A4:.5 A4 F4 | G4:1.5 F4:.5 G4 A4 | F4:1.5 D4:.5 D4 C4 | F4:3 D5 |
       C5:1.5 A4:.5 A4 F4 | G4:1.5 F4:.5 G4 D5 | C5:1.5 A4:.5 A4 C5 | D5:3 D5 | C5:1.5 A4:.5 A4 F4 | G4:1.5 F4:.5 G4 A4 | F4:1.5 D4:.5 D4 C4 | F4:4 |`,
     ch: 'F | C7 | F:2 F7:2 | Bb | F | C7 | Bb:2 C7:2 | F | F | C7 | F:2 F7:2 | Bb | F | C7 | Bb:2 C7:2 | F' },
@@ -159,6 +165,17 @@ const SONGS = {
     lay(P, { tune: 'restYe', lead: [{ i: 'clar', v: 0.6 }, { i: 'pizz', v: 0.5 }, { i: 'horn', oct: -1, v: 0.34, l: 1 }], bass: 'drive', comp: 'eighth', perc: 'march', timp: 1, ost: 0 });
     lay(P, { tune: 'restYe', lead: [{ i: 'horn', v: 0.5, harm: true }, { i: 'glock', oct: 1, v: 0.44 }], bass: 'drive', comp: 'eighth', pad: ['strings', 0.24], perc: 'march', timp: 1, ost: 1 });
   } },
+  // 圣诞特供：小调华尔兹，八音盒起头，交火时加入圆号与弦乐；最后一战提速、弦乐顿弓常驻
+  bells: { bpm: 174, make(P) {
+    vamp(P, { chords: 'Gm F Eb D7', bar: 3, bars: 4 });
+    lay(P, { tune: 'bells', lead: [{ i: 'box', oct: 1, v: 0.6 }, { i: 'pizz', v: 0.34, l: 1 }], bass: 'waltz', comp: 'waltz', perc: 'waltz', horn: 0.22, timp: 1 });
+    lay(P, { tune: 'bells', lead: [{ i: 'clar', v: 0.58 }, { i: 'glock', oct: 1, v: 0.36 }], bass: 'waltz', comp: 'waltz', pad: ['choir', 0.2], perc: 'waltz', horn: 0.28, timp: 1, ost: 2 });
+    lay(P, { tune: 'bells', tr: 2, lead: [{ i: 'pizz', oct: 1, v: 0.6 }, { i: 'horn', v: 0.36, l: 1, harm: true }, { i: 'box', oct: 1, v: 0.42 }], bass: 'waltz', comp: 'waltz', pad: ['strings', 0.22, 1], perc: 'waltz', timp: 1, ost: 2 });
+  } },
+  bellsFast: { bpm: 226, make(P) {
+    lay(P, { tune: 'bells', lead: [{ i: 'horn', v: 0.5, harm: true }, { i: 'glock', oct: 1, v: 0.5 }], bass: 'waltz', comp: 'waltz', pad: ['choir', 0.26], perc: 'waltz', timp: 1, ost: 0 });
+    lay(P, { tune: 'bells', tr: 1, lead: [{ i: 'clar', v: 0.56, harm: true }, { i: 'glock', oct: 1, v: 0.5 }, { i: 'horn', v: 0.4 }], bass: 'waltz', comp: 'waltz', pad: ['strings', 0.28], perc: 'waltz', timp: 1, ost: 1 });
+  } },
   menu: { bpm: 84, make(P) {
     P.n(0, 'box', 84, 0.3, 2); P.n(1, 'box', 79, 0.26, 2); P.n(2, 'box', 76, 0.24, 2); P.n(0, 'bass', 48, 0.4, 3); P.len = 3;
     lay(P, { tune: 'silent', lead: [{ i: 'box', oct: 1, v: 0.56 }], bass: 'soft', comp: 'arp' });
@@ -188,7 +205,7 @@ const cache = new Map();
 export function song(name) {
   let s = cache.get(name); if (s) return s; const P = new Part(); SONGS[name].make(P); P.ev.sort((a, b) => a.b - b.b); s = { name, bpm: SONGS[name].bpm, ev: P.ev, len: P.len }; cache.set(name, s); return s;
 }
-export const LISTS = { menu: ['menu'], match: ['jingle', 'deck', 'wish', 'king', 'joy'], overtime: ['rest'], win: ['win'], lose: ['lose'] };
+export const LISTS = { menu: ['menu'], match: ['jingle', 'deck', 'wish', 'king', 'joy'], overtime: ['rest'], xmas: ['bells'], laststand: ['bellsFast'], win: ['win'], lose: ['lose'] };
 /** 乐器音量、声像、混响送量 */
 export const MIX = {
   box: [0.62, 0.16, 0.36], glock: [0.38, 0.32, 0.32], pizz: [0.54, -0.36, 0.22], harp: [0.5, -0.42, 0.32], bass: [0.68, 0, 0.06], strings: [0.38, -0.22, 0.44], choir: [0.42, 0.18, 0.55], horn: [0.44, 0.42, 0.42], clar: [0.33, -0.2, 0.28], timp: [0.58, 0.14, 0.3],

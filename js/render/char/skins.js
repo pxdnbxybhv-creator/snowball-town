@@ -33,10 +33,14 @@ export function skinPalette(id, team, look) {
 export const hatType = (id, look) => look?.head || (id === 6 ? 'pom2' : SKINS[id].hat);
 /** 网格由哪些部件拼成（kids.bin 里的块名，不带 LOD 后缀） */
 export function partsOf(id, look) {
-  const L = look || {}, o = ['core', 'straps'];
+  const L = look || {}, o = ['head', 'core', 'straps'];
   o.push(L.head || `hat${id}`, L.head && id === 2 ? 'hairB2' : `hair${id}`);
   if ((id === 1 || id === 2) && L.face !== 'rednose') o.push(`nose${id}`); if (id === 3) o.push('ears3'); if (L.face) o.push(L.face);
   if (L.neck !== 'bells') o.push('scarf'); if (L.neck) o.push(L.neck);
   if (L.body === 'sweater' || L.body === 'suit') o.push(L.body); else { o.push('coat'); if ((id === 4 || id === 5) && !L.body) o.push(`trim${id}`); }
   if (L.back !== 'sack') o.push('bag'); if (L.back) o.push(L.back); o.push(L.feet || 'boots'); return o;
 }
+
+/** 捣蛋鬼：所有人同一种造型 */
+export const GHOUL_PARTS = ['core', 'boots', 'robe', 'pumpkin'];
+export const ghoulPalette = () => makePalette({ HAT: '#f27a16', JACKET: '#5b2a80', JACKET2: '#ff8a1f', PANTS: '#2a2140', SCARF: '#ff8a1f', SCARF2: '#5a2f96', HATTRIM: '#43246f', MITT: '#ff9a35', BOOT: '#33264a', BOOTCUFF: '#7a4cc0', LEATHER: '#2a2030', ACCENT: '#ff8a1f', GREEN: '#6f7f2f' });

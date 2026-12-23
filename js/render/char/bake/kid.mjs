@@ -188,8 +188,8 @@ function straps(m, hi) {
 
 /** 公共身体，按可替换部位拆开 */
 export function buildParts(hi) {
-  const o = {}; for (const k of ['core', 'coat', 'scarf', 'straps', 'bag', 'boots']) o[k] = new Mesh();
-  const m = o.core; head(m, hi); bothArms(m, gloveR(hi)); bothSides(m, pantsR(hi));
+  const o = {}; for (const k of ['head', 'core', 'coat', 'scarf', 'straps', 'bag', 'boots']) o[k] = new Mesh();
+  const m = o.core; head(o.head, hi); bothArms(m, gloveR(hi)); bothSides(m, pantsR(hi));
   m.surf((u, v) => { const th = u * TAU, b = (v - 0.5) * Math.PI; return [Math.sin(th) * Math.cos(b) * 0.182, 0.485 + Math.sin(b) * 0.095, -Math.cos(th) * Math.cos(b) * 0.158]; }, { nu: hi ? 20 : 12, nv: hi ? 7 : 4, pal: PAL.PANTS, mat: MAT.CANVAS, w: (p) => [[B.hips, 0.7], [B.thighL, 0.3 * ss(0.05, -0.05, p[0])], [B.thighR, 0.3 * ss(-0.05, 0.05, p[0])]], uv: [5, 2], out: [0, 0.485, 0] });
   jacket(o.coat, hi); bothArms(o.coat, sleeveR(hi)); scarf(o.scarf, hi); straps(o.straps, hi); bag(o.bag, hi); bothSides(o.boots, bootR(hi));
   return o;

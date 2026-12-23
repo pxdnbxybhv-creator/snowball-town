@@ -55,10 +55,19 @@ export const ICONS = {
   list: sq(`<path ${c} d="M3 5h5v5H3zM11 5h18v5H11zM3 14h5v5H3zM11 14h18v5H11zM3 23h5v5H3zM11 23h18v5H11z"/>`),
   rotate: sq(`<path ${c} d="M3 12h9v18H3z" opacity=".55"/><path ${c} d="M14 20h16v10H14z"/><path d="M14 5c7-1 11 3 11 9" fill="none" stroke="currentColor" stroke-width="3"/><path ${c} d="M20 12h10l-5 6z"/>`),
   temp: sq(`<path ${c} d="M12 6c0-5 8-5 8 0v12c3 2 4 4 4 6 0 9-16 9-16 0 0-2 1-4 4-6z"/><path ${k} d="M14.8 8h2.400v11.500c1.6.5 2.6 2 2.6 4 0 5-7.6 5-7.6 0 0-2 1-3.5 2.6-4z"/><path ${c} d="M15.5 13h1v8h-1z"/><circle ${c} cx="16" cy="23.5" r="2.2"/>`),
+  // —— 圣诞特供
+  scythe: wide(`<path d="M8 31 37 5" fill="none" stroke="currentColor" stroke-width="4.5"/><path ${c} d="M42 1C28-1 11 3 3 17 14 8 27 8 40 11z"/><path ${c} d="m17 17 6 6-3 3-6-6z"/>`),
+  star5: wide(`<path ${c} d="M1 11h23V7h6v18h-6v-4H15l-2 9H6l1-9H1z"/><path ${k} d="M5 14h16v2H5z"/><path ${c} d="m39 5 3.200 7 7.300.700-5.500 5 1.600 7.300-6.600-3.800-6.600 3.800 1.600-7.300-1.500-1.400V12.500l3.300-.500z"/>`),
+  human: sq(`<path ${c} d="M5 13.500C5 3 27 3 27 13.500z"/><circle ${c} cx="16" cy="4" r="3.500"/><path ${c} d="M3 14.500h26v4H3z"/><path ${c} d="M6 19.500h20c0 7-4 11-10 11s-10-4-10-11z"/><path ${k} d="M11 21.500h3v4h-3zM18 21.500h3v4h-3z"/>`),
+  pumpkin: sq(`<path ${c} d="M14 2c2-2 5-1 6 0l-2 5c7-1 13 4 13 11 0 8-6 12-15 12S1 26 1 18C1 11 7 6 14 7z"/><path ${k} d="m7 12.500 6 5H6zM25 12.500l-6 5h7zM5 20.500l4 1.200 2.500-1.700 2 2 2.500-2 2.500 2 2-2 2.500 1.700 4-1.200c-2 8.500-20 8.500-22 0z"/>`),
+  pounce: sq(`<path d="M4 25C5 11 13 6 23 11" fill="none" stroke="currentColor" stroke-width="4.8"/><path ${c} d="M19 1 31 15l-14 5z"/><path ${c} d="M1 27h13v3H1zM18 27h6v3h-6z"/>`),
+  flake: sq(`${ln('M16 1.500v29M3.500 8.700l25 14.600M28.500 8.700l-25 14.600', 3)}${ln('m11.500 3.500 4.500 4 4.500-4M11.500 28.500l4.500-4 4.500 4M3 14.500l5.500-2-1-5.500M29 14.500l-5.500-2 1-5.500M3 17.500l5.500 2-1 5.500M29 17.500l-5.500 2 1 5.500', 2.4)}`),
   // —— 键位图示
   mouseL: sq(`<path d="M7 12a9 9 0 0 1 18 0v8a9 9 0 0 1-18 0z" fill="none" stroke="currentColor" stroke-width="2.4"/><path ${c} d="M8 13v-2c0-4 3-7 7-7v9z"/>`),
   mouseR: sq(`<path d="M7 12a9 9 0 0 1 18 0v8a9 9 0 0 1-18 0z" fill="none" stroke="currentColor" stroke-width="2.4"/><path ${c} d="M24 13v-2c0-4-3-7-7-7v9z"/>`),
 };
-export const WEAPON_ICON = ['hand', 'pistol', 'rifle', 'rocket'];
+/** 按 slot 取图标：0–3 四级武器，4 镰刀，5 圣诞星炮 */
+export const WEAPON_ICON = ['hand', 'pistol', 'rifle', 'rocket', 'scythe', 'star5'];
+export { sq, c as FILL, k as HOLE, ln, ln2 };
 export const TEAM_ICON = ['deer', 'snowman'];
 export const icon = (n) => ICONS[n] || '';

@@ -37,6 +37,7 @@ export function installPaper(root = document.documentElement) {
   set('--cut-red', cut({ face: P.red, edge: P.redEdge, rim: P.cream }));
   set('--cut-redbtn', cut({ face: P.red, edge: P.redEdge, stitch: 'rgba(255,240,214,.75)' }));
   set('--cut-hud', cut({ face: 'rgba(12,42,35,.88)', edge: 'rgba(4,20,16,.55)', corner: 8, thick: 3 }));
+  set('--cut-pump', cut({ face: '#a63c05', edge: '#5e2002', rim: '#ffd9ae' }));
   set('--cut-on', cut({ face: P.cream, edge: P.goldEdge, corner: 8, thick: 4 }));
   set('--snowcap', snowcap());
   set('--drift', drift());

@@ -8,6 +8,7 @@ import { Mesh, bakeAO, stat } from './geo.mjs';
 import { buildParts } from './kid.mjs';
 import { SKIN_BUILD, SKIN_PARTS } from './hats.mjs';
 import { OUTFITS } from './outfits.mjs';
+import { pumpkin, robe } from './ghoul.mjs';
 
 const fast = process.argv.includes('--fast'), OUT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../../assets/char/kids.bin');
 const chunks = [], add = (name, m) => { chunks.push([name, m]); console.log(name.padEnd(10), stat(m)); };
@@ -18,6 +19,7 @@ const skins = SKIN_BUILD.map((f) => [0, 1].map((l) => { const P = Object.fromEnt
 for (const l of [0, 1]) for (const [k, m] of Object.entries(body[l])) { ao(m, [...all(body[l]), ...all(skins[0][l])]); add(`${k}_${l}`, m); }
 skins.forEach((s, i) => { for (const l of [0, 1]) for (const [k, m] of Object.entries(s[l])) if (m.nv) { ao(m, [...all(body[l]), ...all(s[l], k === 'hairB' ? ['hair', 'hat'] : [])]); add(`${k}${i}_${l}`, m); } });
 for (const [id, [f, drop]] of Object.entries(OUTFITS)) for (const l of [0, 1]) { const m = new Mesh(); f(m, l === 0); ao(m, [...all(body[l], drop), ...all(skins[0][l], drop), m]); add(`${id}_${l}`, m); }
+for (const l of [0, 1]) { const a = new Mesh(), b = new Mesh(), rest = all(body[l], ['head', 'coat', 'scarf', 'straps', 'bag']); pumpkin(a, l === 0); robe(b, l === 0); ao(a, [a, b, ...rest]); ao(b, [a, b, ...rest]); add(`pumpkin_${l}`, a); add(`robe_${l}`, b); }
 let W = null; try { W = await import('./weapons.mjs'); } catch (e) { if (e.code !== 'ERR_MODULE_NOT_FOUND') throw e; }
 if (W) for (const [name, parts] of Object.entries(W.buildWeapons())) for (const [k, m] of Object.entries(parts)) { if (!k.startsWith('glass')) ao(m, [m], { dist: 0.1 }); add(`${name}_${k}`, m); }
 

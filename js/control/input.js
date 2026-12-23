@@ -60,7 +60,7 @@ export class Input {
       if (!this.enabled || this._recentTouch()) return;
       this.setMode('kbm');
       if (document.pointerLockElement !== c) { this.lock(); this._drag = true; if (c.requestPointerLock && !this._noLock) return; }
-      if (e.button === 0) this.held.add('fire'); if (e.button === 2) this.held.add('aim');
+      if (e.button === 0) { this.held.add('fire'); this.fireTap = true; } if (e.button === 2) this.held.add('aim');
     });
     w.addEventListener('mouseup', (e) => { this._drag = false; if (e.button === 0) this.held.delete('fire'); if (e.button === 2) this.held.delete('aim'); });
     w.addEventListener('mousemove', (e) => {
@@ -110,8 +110,9 @@ export class Input {
     this.touchHeld.set(id, a);
     if (a.act.startsWith('slot:')) this.slotReq = +a.act.slice(5);
     else if (a.act === 'pause') this.onPause('button');
-    else if (a.act === 'aim') this.aimToggle = !this.aimToggle;
+    else if (a.act === 'aim') { this.aimToggle = !this.aimToggle; this.aimTap = true; }
     else if (a.act === 'emote') this.emoteReq = true;
+    else if (a.act === 'fire') this.fireTap = true;
   }
 
   _release(id) { const a = this.touchHeld.get(id); if (a) { a.el.classList.remove('on'); this.touchHeld.delete(id); } }
@@ -192,10 +193,10 @@ export class Input {
     let mx = this.stick.x + this.pad.mx, mz = -this.stick.y - this.pad.my;
     if (this.held.has('r')) mx += 1; if (this.held.has('l')) mx -= 1; if (this.held.has('f')) mz += 1; if (this.held.has('b')) mz -= 1;
     const l = Math.hypot(mx, mz); if (l > 1) { mx /= l; mz /= l; }
-    let slot = this.slotReq; this.slotReq = -1; const emote = !!this.emoteReq; this.emoteReq = false;
+    let slot = this.slotReq; this.slotReq = -1; const emote = !!this.emoteReq; this.emoteReq = false; const aimTap = !!this.aimTap, fireTap = !!this.fireTap; this.aimTap = this.fireTap = false;   // aimTap：触屏点了一下瞄准键（捣蛋鬼用来飞扑）
     if (this.wheel && player) { const n = player.tier + 1; slot = (((player.slot + Math.sign(this.wheel)) % n) + n) % n; } this.wheel = 0;
     this.scores = this._is('scores');
-    return { mx, mz, fire: this._is('fire'), aim: this._is('aim') || this.aimToggle, jump: this._is('jump'), collect: this._is('collect'), reload: this._is('reload'), upgrade: this._is('upgrade'), slot, emote };
+    return { mx, mz, fire: this._is('fire'), aim: this._is('aim') || this.aimToggle, aimHold: aimTap || this._is('aim'), fireTap, jump: this._is('jump'), collect: this._is('collect'), reload: this._is('reload'), upgrade: this._is('upgrade'), slot, emote };
   }
 
   takeLook() { const x = this.look.x, y = this.look.y; this.look.x = this.look.y = 0; return { x, y }; }

@@ -3,6 +3,7 @@
 import { mulberry, clamp, TAU } from '../core/util.js';
 
 export const SR = 44100, LO = 22050;
+const TAU_ = Math.PI * 2;
 const buf = (sec, sr = SR) => new Float32Array(Math.ceil(sec * sr));
 export const mtof = (m) => 440 * 2 ** ((m - 69) / 12);
 
@@ -186,6 +187,23 @@ export const SFX = {
   need: { v: 1, render: () => { const o = buf(0.3); modes(o, 0, [[311, 0.7, 0.09], [622, 0.25, 0.05]]); modes(o, 0.09, [[262, 0.7, 0.12], [524, 0.25, 0.06]]); return fadeOut(norm(o, 0.55), 0.06); } },
   // 道具
   cocoa: { v: 1, render: () => { const o = buf(1.3); chord(o, [[0, 72, 0.5], [0.08, 76, 0.5], [0.16, 79, 0.6]], 'box'); for (let k = 0; k < 3; k++) { let ph = 0; const s = Math.round((0.02 + k * 0.075) * SR); for (let i = 0; i < 0.06 * SR; i++) { const t = i / SR; ph += (TAU * (300 + k * 90 + 3400 * t)) / SR; o[s + i] += Math.sin(ph) * Math.sin((Math.PI * t) / 0.06) * 0.2; } } return fadeOut(norm(o, 0.7), 0.4); } },
+  // 圣诞特供：挥刀、砍中、坏笑、变身、冻结、天使、星炮、烟花、掉心、能力
+  xswing: { v: 2, render: (i) => { const o = buf(0.42); hiss(o, 0, 0.36, bell(0.36, 2.2), 1, mulberry(610 + i), [['bp', (t) => 500 + 3600 * Math.exp(-(((t - 0.17) / 0.09) ** 2)), 1.1]]); modes(o, 0.13, [[3150, 0.05, 0.12], [4720, 0.03, 0.09]]); return fadeOut(norm(o, 0.7), 0.08); } },
+  xcut: { v: 2, render: (i) => { const r = mulberry(620 + i), o = buf(0.5); thump(o, 0, 210, 74, 0.02, 0.12, 0.9, SR, 1.6); hiss(o, 0, 0.1, ad(0.0008, 0.035), 1, r, [['bp', 2900, 0.7]]); modes(o, 0, [[2210, 0.25, 0.16], [3370, 0.18, 0.12], [5120, 0.1, 0.08]]); crunch(o, 0.005, 0.09, r, 0.8); return fadeOut(norm(o, 0.85), 0.08); } },
+  xlaugh: { v: 3, render: (i) => {
+    // “嘿嘿嘿”：锯齿声源过两个共振峰，逐声下滑
+    const r = mulberry(630 + i), n = [4, 5, 3][i], o = buf(0.16 * n + 0.25), src = new Float32Array(o.length), f0 = [310, 350, 270][i]; let ph = 0;
+    for (let k = 0; k < src.length; k++) { const t = k / SR, u = t / 0.15, j = Math.floor(u), q = (u - j) * 0.15; if (j >= n) break; ph += (f0 * (1 - j * 0.07) * (1 + 0.25 * Math.exp(-q / 0.03))) / SR; src[k] = (2 * (ph % 1) - 1 + (r() - 0.5) * 0.5) * Math.min(1, q / 0.008) * Math.exp(-q / 0.05) * (1 - j * 0.1); }
+    mix(o, filt(src.slice(), 'bp', 620, 4), 0, 1.2); mix(o, filt(src.slice(), 'bp', 1850, 6), 0, 1); mix(o, filt(src, 'bp', 3100, 5), 0, 0.4); return fadeOut(norm(o, 0.75), 0.08); } },
+  xturn: { v: 1, render: () => { const o = buf(2.3), r = mulberry(640); let a = 0, b = 0; for (let k = 0; k < o.length; k++) { const t = k / SR, u = Math.min(1, t / 2), f = 110 * 2 ** (u * 2.2) * (1 + 0.03 * Math.sin(t * (30 + 40 * u))); a += f / SR; b += (f * 1.414) / SR; o[k] = (Math.sin(TAU_ * a) + 0.6 * Math.sin(TAU_ * b)) * 0.3 * u * (1 - Math.max(0, (t - 2) / 0.3)); } hiss(o, 0, 2.2, (t) => (t / 2.2) ** 2, 0.5, r, [['bp', (t) => 400 + 1500 * t, 1.2]]); chord(o, [[0, 63, 0.4], [0.06, 69, 0.4]], 'box'); return fadeOut(norm(o, 0.75), 0.25); } },
+  xfreeze: { v: 2, render: (i) => { const r = mulberry(650 + i), o = buf(0.9); for (let k = 0; k < 18; k++) modes(o, r() ** 1.6 * 0.22, [[2300 + 5200 * r(), 0.2 * (0.4 + r()), 0.12 + 0.3 * r()]]); hiss(o, 0, 0.25, ad(0.002, 0.08), 0.5, r, [['hp', 3600, 0.7]]); return fadeOut(norm(o, 0.7), 0.3); } },
+  xangel: { v: 1, render: () => { const o = buf(2.6); chord(o, [[0, 67, 0.4], [0.07, 71, 0.4], [0.14, 74, 0.42], [0.21, 79, 0.46], [0.28, 83, 0.5], [0.35, 86, 0.55], [0.42, 91, 0.6]], 'harp'); chord(o, [[0.42, 91, 0.35], [0.5, 95, 0.3]]); return fadeOut(norm(o, 0.75), 0.8); } },
+  xstar: { v: 3, render: (i) => { const r = mulberry(660 + i), o = buf(0.42); thump(o, 0, 320, 96, 0.018, 0.09, 0.8, SR, 1.8); hiss(o, 0, 0.12, ad(0.0008, 0.04), 0.8, r, [['bp', 1700, 0.6]]); modes(o, 0.004, [[1568 * (1 + i * 0.02), 0.22, 0.16], [3136, 0.12, 0.1], [4704, 0.05, 0.07]]); return fadeOut(norm(o, 0.75), 0.1); } },
+  xspark: { v: 3, render: (i) => { const r = mulberry(670 + i), o = buf(0.45); hiss(o, 0, 0.12, ad(0.001, 0.05), 0.8, r, [['bp', 1500, 0.5]]); for (let k = 0; k < 6; k++) modes(o, r() * 0.08, [[1800 + 3800 * r(), 0.22, 0.1 + 0.12 * r()]]); return fadeOut(norm(o, 0.7), 0.12); } },
+  xfirework: { v: 2, render: (i) => { const r = mulberry(680 + i), o = buf(1.5); thump(o, 0, 190, 60, 0.03, 0.25, 0.9, SR, 2); hiss(o, 0, 0.5, ad(0.001, 0.12), 0.9, r, [['lp', (t) => 600 + 4500 * Math.exp(-t / 0.08), 0.7]]); grit(o, 0.16, 1.1, 90, 1800, 6500, 0.4, r, (u) => (1 - u) ** 1.2, SR, 0.006); return fadeOut(norm(o, 0.85), 0.3); } },
+  xheart: { v: 1, render: () => { const o = buf(1.1); thump(o, 0, 150, 58, 0.03, 0.2, 0.9); chord(o, [[0, 75, 0.5], [0.09, 69, 0.55]], 'box'); for (let k = 0; k < 7; k++) modes(o, 0.02 + k * 0.012, [[2400 + 420 * ((k * 5) % 7), 0.16, 0.14]]); return fadeOut(norm(o, 0.8), 0.3); } },
+  perkopen: { v: 1, render: () => { const o = buf(1.1); chord(o, [[0, 79, 0.4], [0.05, 82, 0.4], [0.1, 86, 0.5]], 'harp'); mix(o, PERC.shake.render(0), 0.02, 0.3); return fadeOut(norm(o, 0.65), 0.4); } },
+  xperk: { v: 1, render: () => { const o = buf(1.3); chord(o, [[0, 74, 0.45], [0.06, 79, 0.45], [0.12, 86, 0.6]]); modes(o, 0.12, [[2960, 0.12, 0.6]]); return fadeOut(norm(o, 0.72), 0.45); } },
   // 成就解锁；三种表情各一声：眨眼“叮”、星星眼一串上行、鬼脸噗噗声
   unlock: { v: 1, render: () => { const o = buf(2); chord(o, [[0, 74, 0.45], [0.09, 78, 0.45], [0.18, 81, 0.5], [0.27, 86, 0.7], [0.27, 90, 0.4]]); mix(o, PERC.shake.render(0), 0.27, 0.35); return fadeOut(norm(o, 0.75), 0.6); } },
   moodwink: { v: 1, render: () => { const o = buf(0.8); chord(o, [[0, 88, 0.4], [0.07, 93, 0.6]], 'box'); return fadeOut(norm(o, 0.6), 0.3); } },

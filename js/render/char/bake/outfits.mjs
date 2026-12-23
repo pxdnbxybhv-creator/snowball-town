@@ -96,9 +96,9 @@ function lights(m, hi) {
 }
 
 // ---------- 外套 ----------
-const plainBody = (m, hi, off, y0, y1, o) => m.surf((u, v) => { const th = u * TAU, y = mix(y0, y1, v); return torsoPlain(th, y, off + 0.004 * noise(Math.sin(th) * 3, y * 9, Math.cos(th) * 3)); }, { nu: hi ? 40 : 20, nv: hi ? 18 : 8, w: torsoW, out: [0, 0.7, 0], ...o });
+export const plainBody = (m, hi, off, y0, y1, o) => m.surf((u, v) => { const th = u * TAU, y = mix(y0, y1, v); return torsoPlain(th, y, off + 0.004 * noise(Math.sin(th) * 3, y * 9, Math.cos(th) * 3)); }, { nu: hi ? 40 : 20, nv: hi ? 18 : 8, w: torsoW, out: [0, 0.7, 0], ...o });
 const ribs = (m, hi, y0, y1, off, o, k = 34) => m.surf((u, v) => { const th = u * TAU, q = clamp(v), y = mix(y0, y1, q); return torsoPlain(th, y, off + 0.012 * Math.pow(Math.sin(Math.PI * clamp(q, 0.04, 0.96)), 0.5) + (hi ? 0.0035 * Math.cos(th * k) : 0) - (v < 0 || v > 1 ? 0.05 : 0)); }, { nu: hi ? k * 2 + 4 : 20, vs: hi ? [-0.01, 0, 0.12, 0.5, 0.88, 1, 1.01] : [-0.01, 0, 0.5, 1, 1.01], mat: MAT.KNIT, w: torsoW, uv: [12, 0.5], out: [0, (y0 + y1) / 2, 0], ...o });
-const plainSleeve = (hi, off, wrinkle, o) => { const m = new Mesh(); m.surf((u, v) => { const a = u * TAU, r = SR(v) + off + wrinkle * Math.sin(v * 62 + Math.sin(a) * 1.4) * ss(0.02, 0.1, v); return [Math.sin(a) * r, -v, -Math.cos(a) * r * 1.02]; }, { nu: hi ? 20 : 11, vs: (hi ? seq(17) : seq(8)).map((t) => mix(-0.095, 0.335, t)), w: armBones, out: [0, -0.1, 0], ...o }); return m; };
+export const plainSleeve = (hi, off, wrinkle, o) => { const m = new Mesh(); m.surf((u, v) => { const a = u * TAU, r = SR(v) + off + wrinkle * Math.sin(v * 62 + Math.sin(a) * 1.4) * ss(0.02, 0.1, v); return [Math.sin(a) * r, -v, -Math.cos(a) * r * 1.02]; }, { nu: hi ? 20 : 11, vs: (hi ? seq(17) : seq(8)).map((t) => mix(-0.095, 0.335, t)), w: armBones, out: [0, -0.1, 0], ...o }); return m; };
 function sweater(m, hi) {
   plainBody(m, hi, 0.004, 0.43, 0.965, { pal: PAL.JACKET, mat: MAT.KNIT, flag: F.KNIT, uv: (u, v, p) => [u * 8, (p[1] - 0.43) / 0.175] });
   ribs(m, hi, 0.385, 0.45, 0.004, { pal: PAL.JACKET2 }); ribs(m, hi, 0.94, 1.03, 0.006, { pal: PAL.JACKET2 }, 24);

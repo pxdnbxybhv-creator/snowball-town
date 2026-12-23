@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { clamp, lerp, damp, smooth, wrapAngle, TAU } from '../../core/util.js';
 import { BONES, B, ARM, SHOULDER, LEG, HAT_BONES, HAT_CHAIN } from './rig.js';
 import { EYE, MOUTH } from './textures.js';
-import { WEAPONS, PLAYER, SNOW } from '../../config.js';
+import { armOf, PLAYER, SNOW, XMAS } from '../../config.js';
 
 const V3 = THREE.Vector3, Q4 = THREE.Quaternion;
 const X = new V3(1, 0, 0), Y = new V3(0, 1, 0), Z = new V3(0, 0, 1), ONE = new V3(1, 1, 1);
@@ -24,12 +24,18 @@ export const HOLD = [
   { g: [0.185, 0.075, -0.37], left: [-0.035, -0.03, 0.0], lrot: [0.1, 0.5, 0.35], stance: -0.12, muz: [0, 0.088, -0.35], scale: 1.12, drop: 0.02 },
   { g: [0.2, -0.005, -0.15], left: [0, 0.03, -0.3], lrot: [-0.35, 0.1, 1.15], stance: -0.62, muz: [0, 0.085, -0.67], scale: 1.05, drop: 0.03 },
   { g: [0.355, 0.065, -0.09], left: [0, -0.01, -0.235], lrot: [0, 0.15, 0.1], stance: -0.42, muz: [0, 0.165, -0.6], scale: 1.0, drop: 0.045 },
+  { stance: -0.3, muz: [0, 0.95, -0.4], scale: 1.0, drop: 0.02 },      // 4 镰刀：姿势见 _scythe
+  { g: [0.355, 0.06, -0.09], left: [0, -0.01, -0.235], lrot: [0, 0.15, 0.1], stance: -0.42, muz: [0, 0.165, -0.56], scale: 1.0, drop: 0.045 },   // 5 圣诞星炮
 ];
+/** 由柄方向 S（+Y）与刀尖方向 D（-Z）求朝向 */
+const bX = new V3(), bY = new V3(), bZ = new V3(), bM = new THREE.Matrix4();
+const poleQ = (q, S, D) => { bY.copy(S).normalize(); bZ.copy(D).negate().addScaledVector(bY, bY.dot(D)).normalize(); bX.crossVectors(bY, bZ); return q.setFromRotationMatrix(bM.makeBasis(bX, bY, bZ)); };
+const SWING = 0.62, WIND = 0.2, CUT = 0.38;      // 挥砍总长、前摇结束、扫完
 /** 常态表情：r / l 为角色右眼、左眼 */
 const MOODS = { wink: { r: EYE.open, l: EYE.happy, m: MOUTH.smirk, b: 0.1 }, stars: { r: EYE.star, l: EYE.star, m: MOUTH.laugh, b: 0.16 }, tongue: { r: EYE.hurt, l: EYE.wide, m: MOUTH.tongue, b: 0.12 } };
 const CAN_BLINK = new Set([EYE.open, EYE.focus, EYE.sad, EYE.wide]), NO_SHINE = new Set([EYE.closed, EYE.happy, EYE.hurt, EYE.star]);
 const PIV = [0, 1.0, 0.02];
-const KICK = [0, 1, 0.5, 2.6];
+const KICK = [0, 1, 0.5, 2.6, 0, 0.85];
 const bindR = new Q4().setFromAxisAngle(Z, -ARM.ang), bindL = new Q4().setFromAxisAngle(Z, ARM.ang);
 const dirR = new V3(ARM.dx, ARM.dy, 0), dirL = new V3(-ARM.dx, ARM.dy, 0), DOWN = new V3(0, -1, 0);
 const HANDLEN = 0.066 * 1.12;
@@ -62,12 +68,12 @@ export class Kid {
     this.emo = null;
     this.hq = null; this.tw = [null, null, null, null]; this.eo = [null, null];
     this.t = Math.random() * 10; this.phase = 0; this.vr = 0; this.vf = 0; this.lvr = 0; this.lvf = 0; this.hipYaw = 0; this.back = false;
-    this.w = { move: 0, air: 0, col: 0, up: 0, rel: 0, chg: 0, ice: 0, gun: 0, act: 0 };
+    this.w = { move: 0, air: 0, col: 0, up: 0, rel: 0, chg: 0, ice: 0, gun: 0, act: 0, pnc: 0, glo: 0 };
     this.sq = new Spring(260, 15); this.kickZ = new Spring(230, 19); this.kickP = new Spring(190, 15); this.push = new Spring(120, 13);
     this.tx = new Spring(130, 11); this.tz = new Spring(130, 11); this.hx = new Spring(90, 8); this.hz = new Spring(90, 8);
     this.swx = new Spring(60, 6); this.swz = new Spring(60, 6); this.hatx = new Spring(110, 7); this.hatz = new Spring(110, 7); this.bagj = new Spring(170, 10); this.haty = new Spring(150, 8);
     this.accF = 0; this.accR = 0; this.throwT = 9; this.formT = 9; this.throwC = 0; this.swT = 9; this.upT = 9; this.hurtT = 9; this.joyT = 9; this.blinkT = 1 + Math.random() * 3; this.colT = 0; this.spinV = 0; this.spin = 0; this.flash = 0; this.landT = 9;
-    this.lastSlot = -1; this.crouch = 0; this.pitch = 0; this.fade = 1; this.snowed = 0; this.acc = 0; this.popT = 9; this.stepSide = 0; this.lvy = 0; this.look = 0; this.lookT = 2; this.lookDir = 1;
+    this.lastSlot = -1; this.crouch = 0; this.pitch = 0; this.swgT = 9; this.pncT = 9; this.fade = 1; this.snowed = 0; this.acc = 0; this.popT = 9; this.stepSide = 0; this.lvy = 0; this.look = 0; this.lookT = 2; this.lookDir = 1;
   }
 
   // ---------- 事件 ----------
@@ -79,6 +85,8 @@ export class Kid {
   onThrow(c) { this.throwT = 0; this.throwC = c; this.formT = -0.17; }
   onHit(dx, dz, dmg) { const s = Math.sin(this.yaw), k = Math.cos(this.yaw), r = dx * k - dz * s, f = -dx * s - dz * k, a = clamp(dmg / 38, 0.25, 1.25); this.tx.v -= f * 5.2 * a; this.tz.v -= r * 5.2 * a; this.hx.v -= f * 8 * a; this.hz.v -= r * 8 * a; this.sq.v -= 0.9 * a; this.flash = Math.min(1, 0.35 + a * 0.5); this.hurtT = 0; }
   onLand(v) { this.sq.v -= clamp(v, 0, 11) * 0.26; this.landT = 0; this.bagj.v += 1.5; this.haty.v += 2; }
+  onSwing() { this.swgT = 0; this.emo = null; }
+  onPounce() { this.pncT = 0; this.sq.v += 1.6; this.haty.v += 3; this.emo = null; }
   onJump() { this.sq.v += 1.7; }
   onUpgrade() { this.upT = 0; this.sq.v += 1.2; this.joyT = 0; }
   onSwitch() { this.swT = 0; }
@@ -91,16 +99,18 @@ export class Kid {
     const c = this.c || (this.c = {}); const s = Math.sin(this.yaw), k = Math.cos(this.yaw);
     c.vr = p.vx * k - p.vz * s; c.vf = -p.vx * s - p.vz * k; c.vy = p.vy; c.grounded = p.grounded; c.pitch = p.pitch; c.slot = p.slot;
     c.charging = p.charging; c.charge = p.charge; c.collecting = p.collecting; c.up = p.upgrading > 0 ? 1 - p.upgrading / SNOW.upgradeTime : -1;
-    c.reload = p.reloading > 0 ? 1 - p.reloading / (WEAPONS[p.slot].reload || 1) : -1; c.snow = p.snow / SNOW.max; c.ice = surf === 'ice';
-    c.ammo = p.slot > 0 ? p.mag[p.slot] / WEAPONS[p.slot].mag : 1; c.cool = p.cool; c.snowed = p.snowed; c.hp = p.hp / PLAYER.hp; c.speedy = p.speedUntil > time;
+    c.reload = p.reloading > 0 ? 1 - p.reloading / (armOf(p.slot).reload || 1) : -1; c.snow = p.snow / SNOW.max; c.ice = surf === 'ice';
+    c.ammo = p.slot > 0 ? (armOf(p.slot).mag === Infinity ? 1 : Math.min(1, p.mag[p.slot] / armOf(p.slot).mag)) : 1; c.cool = p.cool; c.snowed = p.snowed; c.hp = p.xs ? (p.hp / p.xs.hpMax) : p.hp / PLAYER.hp; c.speedy = p.speedUntil > time;
     const e = this.emo; if (e) { e.t += dt; if (p.charging || p.reloading > 0 || p.collecting || p.upgrading > 0) this.cutEmote(); else if (e.t >= e.len) this.emo = null; } c.act = this.emo;
+    const xs = p.xs; c.gloat = !!xs && xs.gloatUntil > time;
+    if (xs && xs.turnUntil > time) { const a = this._turn || (this._turn = { name: 'turn', t: 0, len: XMAS.turn }); a.t = Math.max(0, XMAS.turn - (xs.turnUntil - time)); this.emo = null; c.act = a; }
     this.step(c, dt);
   }
 
   /** 姿势求解。c 为输入状态；act 为大厅/领奖台动作 {name,t} */
   step(c, dt) {
     iv = iq = 0; const w = this.w, R = this.rest, bn = this.bones; this.t += dt; const t = this.t;
-    for (const k of ['throwT', 'formT', 'swT', 'upT', 'hurtT', 'joyT', 'landT', 'popT']) this[k] += dt;
+    for (const k of ['throwT', 'formT', 'swT', 'upT', 'hurtT', 'joyT', 'landT', 'popT', 'swgT', 'pncT']) this[k] += dt;
     // ---- 运动参数 ----
     this.vr = damp(this.vr, c.vr, 16, dt); this.vf = damp(this.vf, c.vf, 16, dt);
     if (dt > 0) { this.accF = damp(this.accF, clamp((c.vf - this.lvf) / dt, -60, 60), 9, dt); this.accR = damp(this.accR, clamp((c.vr - this.lvr) / dt, -60, 60), 9, dt); this.lvf = c.vf; this.lvr = c.vr; }
@@ -128,6 +138,12 @@ export class Kid {
     // 投掷
     const tt = this.throwT, thr = tt < 0.42 ? 1 : 0; cy += -wq * (0.35 + 0.5 * ch) ;
     if (thr) { const a = tt < 0.09 ? ease(tt / 0.09) : 1 - ease((tt - 0.09) / 0.33), g = 0.6 + 0.6 * this.throwC; cy += 0.75 * a * g; lx -= 0.42 * a * g; hy -= 0.05 * a * g; hzOff -= 0.07 * a * g; }
+    // 捣蛋鬼：驼背、挥砍时拧身、飞扑前倾、得手后抖肩偷笑
+    const wp = D('pnc', this.pncT < 0.33 ? 1 : 0, this.pncT < 0.33 ? 26 : 12), wl = D('glo', c.gloat ? 1 : 0, 10), sg = slot === 4 && !act ? this.swgT : 9;
+    if (this.ghoul) { lx -= (0.1 + 0.1 * wm) * (1 - wA); hpX += 0.16 * (1 - wA); hy -= 0.02; hl += 0.05 * Math.sin(t * 1.7) * (1 - wm); }
+    if (sg < SWING) { const a = sg < WIND ? -0.85 * ease(sg / WIND) : sg < CUT ? lerp(-0.85, 0.95, ease((sg - WIND) / (CUT - WIND))) : 0.95 * (1 - ease((sg - CUT) / (SWING - CUT))), b = Math.exp(-(((sg - 0.3) / 0.09) ** 2)); cy += a; lx += sg < WIND ? 0.12 * ease(sg / WIND) : -0.2 * b; hy -= 0.07 * b; hzOff -= 0.1 * b; hyaw -= a * 0.1; }
+    if (wp > 0.01) { lx -= 0.95 * wp; hpX += 0.75 * wp; hy += 0.04 * wp; }
+    if (wl > 0.01) { const s = Math.abs(Math.sin(t * 15)); hy += 0.022 * s * wl; lx += (0.13 + 0.05 * s) * wl; hpX += 0.12 * wl; hl += 0.1 * Math.sin(t * 7.5) * wl; }
     const pitch = (this.pitch = damp(this.pitch, c.pitch, 26, dt)), aimP = pitch * (1 - 0.7 * wc) * (1 - wu * 0.6) * (1 - wA);
     // ---- 动作（大厅、领奖台）----
     const A = act ? this._act(act, dt) : null; if (A) { hy += A.hy * wA; lx += A.lx * wA; lz += A.lz * wA; cy += A.cy * wA; hl += A.hl * wA; hpX += A.hp * wA; hyaw += A.hw * wA; hr += A.hr * wA; }
@@ -136,7 +152,7 @@ export class Kid {
     const Hp = v3(this.vr * 0.004 + A?.hxo * wA || 0, 0.5 + hy, hzOff + 0.02 * wg), Qh = qE(q4(), lx * 0.32, hipYaw + 0.12 * Math.sin(TAU * ph) * wm, lz * 0.4 + 0.05 * Math.sin(TAU * ph) * wm * run + hr);
     const Qc = q4().multiply(qE(q4(), lx + aimP * 0.42, 0, lz)).multiply(qE(q4(), 0, cy, 0)), Qs = q4().slerpQuaternions(Qh, Qc, 0.5);
     this.look = damp(this.look, this.lookT > 0 && this.lookT < 1.4 && wm < 0.3 && wg < 0.3 && !act ? this.lookDir * 0.5 : 0, 5, dt); this.lookT -= dt; if (this.lookT < 0) { this.lookT = 3 + Math.random() * 5; this.lookDir = Math.random() < 0.5 ? -1 : 1; }
-    const Qhd = qE(q4(), aimP * 0.8 + hx * 0.8 + lx * 0.25 - 0.25 * wc + 0.25 * wu + hpX, hyaw + this.look + cy * 0.18, hz * 0.8 + lz * 0.3 + (slot === 3 ? 0.13 : slot === 2 ? -0.05 : 0) * wg + hl, 'YXZ');
+    const Qhd = qE(q4(), aimP * 0.8 + hx * 0.8 + lx * 0.25 - 0.25 * wc + 0.25 * wu + hpX, hyaw + this.look + cy * 0.18, hz * 0.8 + lz * 0.3 + (slot === 3 || slot === 5 ? 0.13 : slot === 2 ? -0.05 : 0) * wg + hl, 'YXZ');
     const Qn = q4().slerpQuaternions(Qc, Qhd, 0.45);
     const Ps = v3().copy(R[B.spine]).applyQuaternion(Qh).add(Hp), Pc = v3().copy(R[B.chest]).applyQuaternion(Qs).add(Ps); Pc.y += 0.004 * br;
     this._set(B.hips, Hp, Qh, null); this._rot(B.spine, Qs, Qh); this._rot(B.chest, Qc, Qs); bn[B.chest].position.copy(R[B.chest]); bn[B.chest].position.y += 0.004 * br; this._rot(B.neck, Qn, Qc); this._rot(B.head, Qhd, Qn);
@@ -153,6 +169,7 @@ export class Kid {
       if (A) { fx += A.f[i][0] * wA; fy += A.f[i][1] * wA; fz += A.f[i][2] * wA; fp += A.f[i][3] * wA; }
       // 滞空
       if (wa > 0.01) { const rise = clamp(c.vy / 6, -1, 1), ay = i ? 0.16 + 0.05 * rise : 0.09 - 0.05 * rise, az = i ? -0.13 : 0.14; fx = lerp(fx, ox * hk * 1.05, wa); fy = lerp(fy, ay + 0.03, wa); fz = lerp(fz, az - ox * hs, wa); fp = lerp(fp, i ? -0.25 : -0.75, wa); }
+      if (wp > 0.01) { fx = lerp(fx, ox * 0.8, wp); fy = lerp(fy, 0.3 + 0.07 * i, wp); fz = lerp(fz, 0.4 + 0.07 * i, wp); fp = lerp(fp, -1.25, wp); }
       const F = this.feet[i]; F[0] = fx; F[1] = fy; F[2] = fz; this._leg(i, fx, fy, fz, fp, hipYaw + sd * -0.12 * (1 - wm), Hp, Qh);
     }
 
@@ -181,8 +198,20 @@ export class Kid {
         const g = 1 - smooth(0.62, 1, a); rP.lerp(P, g); rQ.slerp(qE(q4(), lerp(2.3, 0.7, smooth(0.05, 0.5, a)), 0, 0.1), g); lP.lerp(v3(-0.3, 0.74 + hy, 0.12), g); rPole.set(0.9, -0.5, 0.2);
       }
     }
-    // (b) 持枪
-    if (slot > 0) {
+    // (b) 镰刀：双手握柄；挥砍横扫、飞扑高举、做动作时斜背在身后
+    if (slot === 4) {
+      const S1 = v3(0.16 + 0.05 * Math.sin(TAU * ph) * wm, 1, 0.02 + 0.2 * run * wm), D1 = v3(-1, 0.06, 0.1), Q2 = q4(), S2 = v3(), D2 = v3(), P2 = v3();
+      Pg.set(0.255, 0.93 + hy + 0.008 * br + 0.016 * Math.cos(TAU * 2 * ph) * wm * run, -0.27); poleQ(Qg, S1, D1);
+      if (sg < SWING) {
+        const k = sg < WIND ? ease(sg / WIND) : sg < CUT ? 1 : 1 - ease((sg - CUT) / (SWING - CUT)), u = clamp((sg - WIND) / (CUT - WIND), 0, 1), f = lerp(-0.7, 3.25, 1 - (1 - u) ** 1.6), s = Math.sin(f), q = Math.cos(f), tl = lerp(0.62, -0.16, u);
+        S2.set(q, tl, -s); D2.set(-s, 0.06, -q); P2.set(0.03 + 0.29 * q, 0.98 + hy + 0.28 * Math.max(0, tl), -0.12 - 0.27 * Math.max(-0.4, s)); Qg.slerp(poleQ(Q2, S2, D2), k); Pg.lerp(P2, k);
+      }
+      if (wp > 0.01) { S2.set(-0.12, 0.6, -0.85); D2.set(0, -1, -0.5); Qg.slerp(poleQ(Q2, S2, D2), wp); Pg.lerp(P2.set(0.13, 1.08 + hy, -0.58), wp); }
+      const wh = clamp(1 - wg, 0, 1); if (wh > 0.01) { S2.set(0.5, 0.86, 0.02); D2.set(0.8, -0.3, 0.45); Qg.slerp(poleQ(Q2, S2, D2).premultiply(Qc), wh); Pg.lerp(P2.set(-0.03, -0.02, 0.3).applyQuaternion(Qc).add(Pc), wh); }
+      G.scale = H.scale * (0.35 + 0.65 * back(Math.max(0.05, clamp(this.swT / 0.24, 0, 1))));
+      if (wg > 0.01) { rP.lerp(Pg, wg); const gL = v3(0, -0.26, 0).applyQuaternion(Qg).add(Pg); lP.lerp(gL, wg); rQ.slerp(q4().copy(Qg).multiply(qE(q4(), Math.PI / 2 - 0.2, 0, 0)), wg); lQ.slerp(q4().copy(Qg).multiply(qE(q4(), 0, Math.PI, 0)).multiply(qE(q4(), Math.PI / 2 - 0.2, 0, 0)), wg); rPole.set(1, -0.5, 0.35); lPole.set(-0.8, -1, 0.1); }
+      if (wl > 0.01) { lP.lerp(v3(-0.05, 1.12 + hy, -0.46), wl); lQ.slerp(qE(q4(), 2.2, -0.9, 0), wl); }
+    } else if (slot > 0) { // (b') 持枪
       let px = H.g[0], py = H.g[1], pz = H.g[2], rx = 0, ry = 0, rz = 0; const bobx = 0.012 * Math.sin(TAU * ph) * wm * run, boby = 0.014 * Math.cos(TAU * 2 * ph) * wm * run;
       px += bobx; py += boby + 0.004 * br; pz += kz * 0.11 + 0.0; rx += kp * 0.16; ry += -bobx * 1.2; if (slot !== 1) rz += -0.05 * Math.sin(TAU * ph) * wm * run;
       const lOff = v3(...H.left), lE = v3(...H.lrot); let lw = 1; const lAlt = v3(), lAltQ = q4(); let clg = 0;
@@ -190,10 +219,10 @@ export class Kid {
       const swp = clamp(this.swT / 0.24, 0, 1), sin = 1 - ease(swp); py -= 0.26 * sin; pz += 0.12 * sin; rx -= 1.0 * sin; G.scale = H.scale * (0.35 + 0.65 * back(Math.max(0.05, swp)));
       Pg.set(px, py, pz).applyQuaternion(Qa).add(PC); Qg.copy(Qa).multiply(qE(q4(), rx, ry, rz, 'YXZ'));
       // 收集/动作时挎在身侧
-      const wh = clamp(1 - wg + 0, 0, 1) * (1 - wu); if (wh > 0.01) { const SP = v3(-0.29 - (slot === 3 ? 0.06 : 0), 0.66, 0.05).applyQuaternion(Qh).add(v3(Hp.x, hy, Hp.z)), SQ = q4().copy(Qh).multiply(qE(q4(), slot === 1 ? -1.9 : 1.05, 0.25, 0.2)); Pg.lerp(SP, wh); Qg.slerp(SQ, wh); G.scale *= lerp(1, 0.86, wh); }
+      const wh = clamp(1 - wg + 0, 0, 1) * (1 - wu); if (wh > 0.01) { const SP = v3(-0.29 - (slot === 3 || slot === 5 ? 0.06 : 0), 0.66, 0.05).applyQuaternion(Qh).add(v3(Hp.x, hy, Hp.z)), SQ = q4().copy(Qh).multiply(qE(q4(), slot === 1 ? -1.9 : 1.05, 0.25, 0.2)); Pg.lerp(SP, wh); Qg.slerp(SQ, wh); G.scale *= lerp(1, 0.86, wh); }
       // 升级：双手高举搓雪
       if (wu > 0.01) { const a = c.up >= 0 ? c.up : 1; Pg.lerp(v3(0.02, 1.74 + hy, -0.14), wu); const spn = c.up >= 0 ? a * a * 9 : 0; Qg.slerp(qE(q4(), 0.12, 0.6 + spn, 0.25), wu); G.scale *= c.up >= 0 ? lerp(1, 0.25, smooth(0.15, 0.7, a)) : this.upT < 0.34 ? 1.15 + 0.5 * Math.exp(-this.upT * 12) * Math.cos(this.upT * 30) : 1; }
-      const gw = Math.max(wg, 0) * (1 - wu); if (gw > 0.01) { const gR = v3(0, 0, 0.005).applyQuaternion(Qg).add(Pg), gL = lOff.multiplyScalar(G.scale).applyQuaternion(Qg).add(Pg); rP.lerp(gR, gw); lP.lerp(lw < 1 ? gL.lerp(lAlt, 1 - lw) : gL, gw); const qr = q4().copy(Qg).multiply(qE(q4(), Math.PI / 2 - 0.2, 0, 0)), ql = q4().copy(Qg).multiply(qE(q4(), Math.PI / 2 + lE.x, lE.y, lE.z, 'ZYX')); if (lw < 1) ql.slerp(lAltQ, 1 - lw); rQ.slerp(qr, gw); lQ.slerp(ql, gw); if (slot === 3) rPole.set(1, -0.7, 0.3); else if (slot === 2) rPole.set(1, -0.75, 0.3); lPole.set(-0.5, -1, 0); }
+      const gw = Math.max(wg, 0) * (1 - wu); if (gw > 0.01) { const gR = v3(0, 0, 0.005).applyQuaternion(Qg).add(Pg), gL = lOff.multiplyScalar(G.scale).applyQuaternion(Qg).add(Pg); rP.lerp(gR, gw); lP.lerp(lw < 1 ? gL.lerp(lAlt, 1 - lw) : gL, gw); const qr = q4().copy(Qg).multiply(qE(q4(), Math.PI / 2 - 0.2, 0, 0)), ql = q4().copy(Qg).multiply(qE(q4(), Math.PI / 2 + lE.x, lE.y, lE.z, 'ZYX')); if (lw < 1) ql.slerp(lAltQ, 1 - lw); rQ.slerp(qr, gw); lQ.slerp(ql, gw); if (slot === 3 || slot === 5) rPole.set(1, -0.7, 0.3); else if (slot === 2) rPole.set(1, -0.75, 0.3); lPole.set(-0.5, -1, 0); }
       if (clg > 0.02) { clR = clg; clP.set(0, -0.08, slot === 3 ? -0.09 : -0.03).applyQuaternion(lQ).add(lP); }
     } else G.scale = 0;
     // (c) 收集：双手拢雪 → 举过肩塞进背包
@@ -225,10 +254,12 @@ export class Kid {
     const wig = 0.03 * Math.sin(t * 3.1) + 0.05 * run * wm * Math.sin(TAU * 2 * ph);
     if (HAT_CHAIN[this.o.hat]) { qE(bn[B.hatA].quaternion, hvx * 0.7 - hvy, 0, hvz + wig * 0.6); qE(bn[B.hatB].quaternion, hvx * 0.7 - hvy * 1.2, 0, hvz + wig); qE(bn[B.hatC].quaternion, hvx * 0.9 - hvy * 1.6, 0, hvz * 1.4 + wig * 1.6); }
     else if (this.o.hat === 'earflap') { const o = clamp(hvy * 1.6 + 0.12 * run * wm * (0.5 + 0.5 * Math.cos(TAU * 2 * ph)), -0.02, 0.9); qE(bn[B.hatA].quaternion, hvx * 1.5, 0, -o); qE(bn[B.hatB].quaternion, hvx * 1.5, 0, o); }
-    else { const k = this.o.hat === 'antler' || this.o.hat === 'bear' ? 0.5 : this.o.hat === 'tree' ? 0.8 : 1.3; qE(bn[B.hatA].quaternion, (hvx - hvy) * k, 0, (hvz + wig) * k); qE(bn[B.hatB].quaternion, (hvx - hvy) * k, 0, (hvz - wig) * k); }
+    else { const k = this.o.hat === 'antler' || this.o.hat === 'bear' ? 0.5 : this.o.hat === 'tree' ? 0.8 : this.o.hat === 'pumpkin' ? 0.6 : 1.3; qE(bn[B.hatA].quaternion, (hvx - hvy) * k, 0, (hvz + wig) * k); qE(bn[B.hatB].quaternion, (hvx - hvy) * k, 0, (hvz - wig) * k); }
     qE(bn[B.hairL].quaternion, clamp(hvx * 1.6 + 0.25 * run * wm * Math.sin(TAU * 2 * ph), -0.5, 0.9), 0, -Math.max(0, hvy) + hvz); qE(bn[B.hairR].quaternion, clamp(hvx * 1.6 - 0.25 * run * wm * Math.sin(TAU * 2 * ph), -0.5, 0.9), 0, Math.max(0, hvy) + hvz);
-    // 翅膀：平时缓缓开合，跑动随步伐扇，腾空时快扇
-    const wf = 0.1 * Math.sin(t * 2.3) + 0.2 * run * wm * Math.sin(TAU * 2 * ph) + wa * (0.12 + 0.34 * Math.sin(t * 24)) - hvy * 0.4, wy = -0.12 - 0.05 * Math.sin(t * 2.3 + 0.8) - 0.22 * run * wm; qE(bn[B.wingR].quaternion, 0, wy, wf); qE(bn[B.wingL].quaternion, 0, -wy, -wf);
+    if (this.ghoul) { // 披风：两片各自随速度向后扬起
+      const a = Math.min(0.7, 0.04 + a1 * 0.55 + wa * 0.25 - lx * 0.6) * (1 - 0.3 * wp); qE(bn[B.wingR].quaternion, -a - stream(0.3) * 0.9, 0.05 * Math.sin(t * 2.1), sz * 0.6 + stream(1.2) * 0.4); qE(bn[B.wingL].quaternion, -a - stream(1.1) * 0.9, -0.05 * Math.sin(t * 2.1), sz * 0.6 + stream(2.1) * 0.4);
+    } else { // 翅膀：平时缓缓开合，跑动随步伐扇，腾空时快扇
+    const wf = 0.1 * Math.sin(t * 2.3) + 0.2 * run * wm * Math.sin(TAU * 2 * ph) + wa * (0.12 + 0.34 * Math.sin(t * 24)) - hvy * 0.4, wy = -0.12 - 0.05 * Math.sin(t * 2.3 + 0.8) - 0.22 * run * wm; qE(bn[B.wingR].quaternion, 0, wy, wf); qE(bn[B.wingL].quaternion, 0, -wy, -wf); }
     const bj = this.bagj.step(dt, 0) + 0.02 * run * wm * Math.sin(TAU * 2 * ph), sn = (this.snow = damp(this.snow ?? c.snow, c.snow, 8, dt)), bg = bn[B.bag];
     bg.scale.set((0.9 + 0.2 * sn) * (1 + bj * 0.25), (0.93 + 0.13 * sn) * (1 - bj * 0.35), (0.84 + 0.42 * sn) * (1 + bj * 0.3)); qE(bg.quaternion, -0.04 - 0.1 * bj, 0, 0.05 * Math.sin(TAU * ph) * wm);
     const bs = bn[B.bagSnow]; bs.scale.set(0.9 + 0.12 * sn, 0.05 + 1.35 * smooth(0.02, 1, sn), 0.92 + 0.1 * sn); bs.position.copy(R[B.bagSnow]); bs.position.y += -0.075 * (1 - smooth(0, 0.25, sn));
@@ -268,6 +299,11 @@ export class Kid {
     const jump = (h, T, off = 0) => { const u = ((t + off) / T) % 1, up = u < 0.62 ? S(Math.PI * (u / 0.62)) : 0, cr = u >= 0.62 ? S(Math.PI * ((u - 0.62) / 0.38)) : 0; o.hy = up * h - cr * 0.07; for (const f of o.f) { f[1] = up * h; f[3] = -0.6 * up; } this.haty.v += (up - (this._lu || 0)) * -6; this._lu = up; return up; };
     switch (a.name) {
       case 'wave': { const k = smooth(0, 0.3, t) * (1 - smooth(a.len - 0.35, a.len, t)), s = S(t * 9); set('r', lerp(0.3, 0.42 + 0.05 * s, k), lerp(0.63, 1.38, k), lerp(-0.05, -0.12, k)); set('rq', lerp(0.25, 3.0, k), 0, lerp(0.16, 0.25 + 0.4 * s, k)); o.rPole = [1, -0.6, 0.1]; o.hl = -0.12 * k; o.lz = 0.05 * k; o.hr = -0.03 * k; o.hy = 0.012 * S(t * 9) * k; break; }
+      case 'turn': { // 被感染：抱头发抖、越蹲越低，最后猛地弹起
+        const k = smooth(0, 0.2, t), u = smooth(0.2, 1.5, t), up = smooth(1.58, 1.8, t), j = (0.007 + 0.013 * u) * (1 - up), q = S(t * 57), q2 = S(t * 43 + 1); o.rPole = [1, -0.2, -0.2]; o.lPole = [-1, -0.2, -0.2];
+        o.hy = lerp(-0.2 * u * k, 0.16, up); o.lx = lerp(-0.3 * u, 0.12, up); o.hp = lerp(-0.25 * u, 0.3, up); o.hw = 0.13 * q2 * k * (1 - up); o.hl = 0.09 * q * k * (1 - up); o.hxo = j * q; for (const f of o.f) f[1] = Math.max(0, o.hy);
+        set('r', lerp(lerp(0.3, 0.27 + j * q2, k), 0.52, up), lerp(lerp(0.63, 1.3 - 0.1 * u, k), 1.42, up), lerp(lerp(-0.05, -0.1 - 0.14 * u, k), -0.05, up)); set('l', -o.r[0], o.r[1], o.r[2]); set('rq', lerp(0.25, 2.7, k), 0, lerp(0.16, lerp(-0.45, 0.6, up), k)); set('lq', o.rq[0], 0, -o.rq[2]); break;
+      }
       case 'emo': { // 表情动作：眨眼挥手、星星眼举手小跳、吐舌扇手
         const k = smooth(0, 0.16, t) * (1 - smooth(a.len - 0.25, a.len, t)), s = S(t * (a.mood === 'tongue' ? 21 : 13)), still = 1 - this.w.move; o.rPole = [1, -0.6, 0.1]; o.lPole = [-1, -0.6, 0.1];
         const pose = (x, y, z, rx, ry, rz, L) => { const g = L ? -1 : 1; set(L ? 'l' : 'r', g * lerp(0.3, x, k), lerp(0.63, y, k), lerp(-0.05, z, k)); set(L ? 'lq' : 'rq', lerp(0.25, rx, k), g * ry * k, g * lerp(0.16, rz, k)); };
@@ -292,7 +328,8 @@ export class Kid {
   _face(c, dt) {
     const f = this.face, md = MOODS[this.emo ? this.emo.mood : c.act?.mood || this.mood]; let e = EYE.open, m = MOUTH.smile, b = 0, l = -1;
     // 选中的表情是常态脸；受击、击倒、用力、虚弱这些强表情优先
-    if (md && ((c.act?.name === 'emo' && this.hurtT > 0.42) || !(c.act?.name === 'sad' || this.hurtT < 0.42 || c.up >= 0 || c.collecting || c.hp < 0.32 || (c.charging && c.charge > 0.6)))) { e = md.r; l = md.l; m = md.m; b = md.b; }
+    if (c.act?.name === 'turn') { e = c.act.t < 1.55 ? EYE.hurt : EYE.wide; m = MOUTH.wavy; b = 0.4; }
+    else if (md && ((c.act?.name === 'emo' && this.hurtT > 0.42) || !(c.act?.name === 'sad' || this.hurtT < 0.42 || c.up >= 0 || c.collecting || c.hp < 0.32 || (c.charging && c.charge > 0.6)))) { e = md.r; l = md.l; m = md.m; b = md.b; }
     else if (c.act) { const n = c.act.name; if (n === 'cheer') { e = Math.sin(this.t * 1.3) > -0.2 ? EYE.happy : EYE.open; m = MOUTH.laugh; b = 0.1; } else if (n === 'wave' || n === 'fist') { e = EYE.open; m = MOUTH.grin; b = 0.12; } else if (n === 'clap') { e = EYE.happy; m = MOUTH.grin; } else if (n === 'sad') { e = EYE.sad; m = MOUTH.sad; b = 0.38; } else if (n === 'stamp') { m = MOUTH.oh; b = 0.15; } else if (n === 'toss') { m = MOUTH.grin; } }
     else if (this.hurtT < 0.42) { e = EYE.hurt; m = MOUTH.wavy; b = 0.35; }
     else if (this.joyT < 1.5) { e = EYE.happy; m = MOUTH.laugh; }

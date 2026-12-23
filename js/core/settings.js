@@ -2,11 +2,11 @@ const KEY = 'snowtown.settings.v1';
 export const DEFAULTS = {
   name: '', skin: 0,
   lang: 'auto',               // auto | zh | en
-  mode: 'ffa', difficulty: 'easy',
+  mode: 'ffa', difficulty: 'easy', side: 0,   // side：圣诞特供的阵营，0 人类 1 捣蛋鬼
   quality: 'auto',            // auto | high | medium | low
   sens: 1, touchSens: 1, invertY: false, aimAssist: true, shake: 1,
   music: 0.6, sfx: 0.9,
-  seenHelp: false,
+  seenHelp: false, seenXmas: 0,   // seenXmas：圣诞特供新手引导，1 人类已学会，2 捣蛋鬼已学会
   look: { head: '', face: '', neck: '', body: '', back: '', feet: '', mood: 'wink' },   // 服装与表情，见 js/data/outfits.js
   pads: null,                 // 自定义触屏按键：{ land:{act:{x,y,s}}, port:{…} }，见 js/ui/padedit.js；null 为默认布局
   hardWins: 0,                // 困难难度累计胜场，达到 NIGHTMARE_WINS 解锁噩梦

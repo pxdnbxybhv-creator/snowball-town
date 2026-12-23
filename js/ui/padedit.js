@@ -27,7 +27,7 @@ export function buildPadEdit(ui) {
   let work = copy(S.pads), left = !!S.leftFire, sel = '', drag = null;
 
   // 用战斗界面的副本做底：按键可以拖，其余淡影
-  const hud = /** @type {HTMLElement} */ (ui.hud.el.cloneNode(true)); hud.hidden = false; hud.inert = false; hud.classList.remove('buffed'); hud.setAttribute('aria-label', L('按键布局', 'Button layout'));
+  const hud = /** @type {HTMLElement} */ (ui.hud.el.cloneNode(true)); hud.hidden = false; hud.inert = false; hud.classList.remove('buffed', 'xmas', 'is-human', 'is-ghoul', 'is-last', 'solo', 'perked'); hud.setAttribute('aria-label', L('按键布局', 'Button layout'));
   for (const e of hud.querySelectorAll('.hud-world,.tutor,.callout,.turn,.feed,.prompts,.count,.dead,.board,.buffs')) e.remove();
   hud.querySelectorAll('[id]').forEach((e) => e.removeAttribute('id')); hud.querySelectorAll('[data-act]').forEach((e) => e.removeAttribute('data-act'));
   hud.querySelectorAll('.top,.map,.vitals,.arms').forEach((e) => { e.setAttribute('inert', ''); });
