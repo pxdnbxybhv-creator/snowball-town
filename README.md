@@ -32,6 +32,7 @@ A free 3D snowball fight in a Christmas town. It runs in the browser on phones, 
 - **高位视角**：随时可以切换到从高处往下看，身后的情况也看得见
 - 火箭筒和榴弹炮默认**松开才发射**：按住时先瞄准、转视角，松手打出去；可以在设置里关掉
 - 完成成就解锁 17 件服装，在衣柜里按部位搭配；另有三个表情可选，对局里按表情键展示
+- **我的家**：每个人有自己的 UID 和一间 3D 小屋。打雪仗、签到赚金币，买 58 种家具和墙纸自由装修，养宠物，玩五种家具小游戏；还能按昵称或 UID 加好友、互送礼物、邀请对方来做客。只在联机网址上开放，账号绑定当前设备的浏览器，清除浏览数据后找不回来
 - 触屏按键的位置和大小可以在设置里的“自定义按键”中调整并保存
 - 大厅右上角可以切换中文和英文，也可以在网址后加 `?lang=zh` 或 `?lang=en`
 
@@ -82,6 +83,7 @@ python3 -m http.server 8000
 - `docs/CONTRACT.md`：模块之间的接口约定
 - `node --test tools/test.mjs tools/xmas.test.mjs tools/grab.test.mjs`：规则测试
 - `node --test tools/net.test.mjs tools/hub.test.mjs`：联机测试；好友联机的结构与部署见 `docs/ONLINE.md`
+- `node --test tools/home.test.mjs`：家园与好友的测试；规则、接口与上线步骤见 `docs/HOME.md`
 - `node tools/sim.mjs`：批量模拟，检验数值平衡
 - `node tools/shot.mjs`：自动截图
 - `node tools/stamp.mjs`：发布前更新版本号，避免浏览器缓存混用新旧文件

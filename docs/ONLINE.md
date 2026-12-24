@@ -76,7 +76,8 @@ curl -fsSL https://raw.githubusercontent.com/pxdnbxybhv-creator/snowball-town/ma
 - 证书有效期 6 天，每 6 小时检查一次，到时间自动续期，换证书不用重启。
 - 每 10 分钟检查一次 `main`，**没有人在房间里时**才更新并重启，所以网页和服务器的规则始终一致。
 - 看日志：`journalctl -u snowball -n 50`。
-- 这台服务器的网址和 GitHub Pages 是两个站点，浏览器里保存的成就、衣柜和设置互不相通。
+- 家园存档在 `/var/lib/snowball`，不在程序目录里，更新和重装都不会动它；备份就是把整个目录复制走。2026-12-24 之前装好的服务器要重新运行一次上面的命令，家园才会打开，见 `docs/HOME.md`。
+- 这台服务器的网址和 GitHub Pages 是两个站点，浏览器里保存的成就、衣柜和设置互不相通；家园只在这台服务器的网址上有。
 
 已在干净的 Ubuntu 24.04 容器里用 Let's Encrypt 的测试服务 Pebble 验证：安装、重复安装、端口不通时的提示、续期换证书、重启恢复、有人时不更新、两个浏览器经 https 进入同一局。
 
