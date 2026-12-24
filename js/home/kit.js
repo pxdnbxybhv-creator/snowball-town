@@ -50,6 +50,8 @@ export class Kit {
     }
     this.part[0].push([new Float32Array(pos), new Float32Array(nor), new Float32Array(col)]); return this;
   }
+  /** 直接给三角形顶点，整片同一个法线；c 是颜色，或线性的 [r, g, b] */
+  raw(a, n, c, m = 0) { if (Array.isArray(c)) C.setRGB(...c); else C.set(c); const q = a.length / 3, nor = new Float32Array(a.length), col = new Float32Array(a.length); for (let i = 0; i < q; i++) { nor.set(n, i * 3); C.toArray(col, i * 3); } this.part[m].push([new Float32Array(a), nor, col]); return this; }
   /** 合并：一份几何，按材质分组；mats 是用到的材质编号 */
   done() {
     const all = this.part.flat(), n = all.reduce((s, q) => s + q[0].length, 0), g = new THREE.BufferGeometry(), out = [0, 1, 2].map(() => new Float32Array(n)); let at = 0; g.userData.mats = [];
