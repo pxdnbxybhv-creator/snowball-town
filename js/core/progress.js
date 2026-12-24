@@ -17,6 +17,8 @@ export class Progress {
 
   /** 开始统计一局；track=false 时（AI 代打）整局不计 */
   begin(match, track = true) { this.cur = track ? { m: match, pickups: 0, breaks: 0 } : null; this.gained = []; this._acc = 0; }
+  /** 联机断线重连：接着统计同一局 */
+  follow(match) { if (this.cur) this.cur.m = match; else this.begin(match); }
   onEvent(e) { const c = this.cur; if (!c) return; if (e.type === 'pickup' && e.p === 0) c.pickups++; else if (e.type === 'propBreak' && e.by === 0) c.breaks++; }
 
   /** 当前数值 = 生涯累计 + 正在进行的这一局 */

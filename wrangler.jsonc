@@ -1,0 +1,9 @@
+{
+  // Cloudflare 联机服务器的部署配置，说明见 docs/ONLINE.md
+  "name": "snowball-town",
+  "main": "server/worker.js",
+  "compatibility_date": "2026-11-01",
+  "vars": { "ORIGINS": "https://pxdnbxybhv-creator.github.io" },
+  "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "RoomObject" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["RoomObject"] }]
+}

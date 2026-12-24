@@ -19,6 +19,7 @@ import { GameAudio } from './audio/audio.js';
 import { UI } from './ui/ui.js';
 import { Input } from './control/input.js';
 import { CameraRig } from './control/camera.js';
+import { Online } from './net/online.js';
 
 const Q = new URLSearchParams(location.search);
 const DBG = Q.has('dbg');
@@ -55,9 +56,9 @@ const WARD_Y = { head: 1.25, face: 1.2, neck: 1.05, mood: 1.2, body: 0.9, back: 
 const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r(0)));
 
 async function boot() {
-  const world = new World(LAYOUT);
+  const world = new World(LAYOUT), online = game.online = new Online(game, { enter: (m, b, o) => enter(m, b, o), lobby: () => toLobby(), results: () => toResults() });
   const ui = new UI(document.getElementById('ui'), settings, {
-    start: (o) => startMatch(o), resume: () => resume(), quit: () => toLobby(), rematch: () => startMatch(game.lastOpts),
+    start: (o) => startMatch(o), resume: () => resume(), quit: () => { online.leave(); toLobby(); }, rematch: () => { if (online.active) { toLobby(); ui.openRoom(); } else startMatch(game.lastOpts); }, online,
     skin: (id) => { settings.skin = id; saveSettings(settings); if (game.state === 'lobby') characters.showLobby(id, LAYOUT.lobby, settings.look, game.ghoul); },
     progress,
     // 衣柜：界面改好 settings.look 后调用 look()；wardrobe(部位|null) 拉近镜头并转到对应朝向；spin(弧度) 手动转身
@@ -95,7 +96,7 @@ async function boot() {
   input.onPause = () => pause();
 
   function startMatch(o) {
-    if (o.difficulty === 'nightmare' && !nightmareOpen(settings) && !DBG) o = { ...o, difficulty: 'hard' };
+    online.leave(); if (o.difficulty === 'nightmare' && !nightmareOpen(settings) && !DBG) o = { ...o, difficulty: 'hard' };
     game.lastOpts = { ...o }; progress.end();      // 中途重开：上一局已发生的数据照样累计
     if (game.match) game.match.dispose();
     const xmas = o.mode === 'xmas', side = xmas ? (o.side ? 1 : 0) : 0, mode = o.mode, n = MODES[mode].players, seed = num('seed', (Math.random() * 1e9) | 0);
@@ -105,13 +106,18 @@ async function boot() {
     for (let i = 1; i < n; i++) roster.push({ name: names[i % names.length], team: teams ? teams[i] : i % 2, bot: true, skin: skins[(i - 1) % skins.length], look: randomLook() });
     const match = new Match({ world, layout: LAYOUT, mode, roster, seed, rules: xmas ? { level: o.difficulty } : undefined });
     if (Q.has('auto')) match.players[0].bot = true;          // 调试：让 AI 代打
-    game.match = match; game.bots = new Bots(match, o.difficulty, seed + 1, { relative: xmas }); game.auto = Q.has('auto');
-    progress.begin(match, !game.auto); game.emoteAt = -9; game.ward = null; closePick(); game.side0 = side;
+    enter(match, new Bots(match, o.difficulty, seed + 1, { relative: xmas }), { auto: Q.has('auto'), side });
+    for (let s = num('skip', 0); s > 0; s -= TICK) { game.bots.update(TICK); match.step(TICK); if (s > 0.6) match.drain(); }
+  }
+
+  /** 对局对象备好之后的部分，单机和联机共用；resume 为断线后接着打同一局 */
+  function enter(match, bots, { auto = false, side = 0, resume = false } = {}) {
+    game.match = match; game.bots = bots; game.auto = auto;
+    if (resume) progress.follow(match); else { if (match.net) progress.end(); progress.begin(match, !auto); } game.emoteAt = -9; game.ward = null; closePick(); game.side0 = side;
     view.me = match.players[0]; view.meId = 0; game.acc = 0; game.overT = 0;
     for (const p of match.players) { p.rx = p.x; p.ry = p.y; p.rz = p.z; p.ryaw = p.yaw; }
     fx.reset(); characters.setMatch(match); ui.bindMatch(match, LAYOUT); rig.want = !!settings.highView; rig.reset(view.me); dropHold();
-    setState('match'); ui.show('hud'); input.enable(true); input.lock(); guard('audio.music', () => audio.music('match'));
-    for (let s = num('skip', 0); s > 0; s -= TICK) { game.bots.update(TICK); match.step(TICK); if (s > 0.6) match.drain(); }
+    setState('match'); ui.show('hud'); input.enable(true); input.lock(); guard('audio.music', () => audio.music('match')); audio.pause(false);
   }
 
   function toLobby() {
@@ -140,10 +146,11 @@ async function boot() {
   /** 做表情：角色动作 + 头顶气泡；纯表现，不进模拟 */
   function emote(p) {
     const e = { type: 'emote', p: p.id, mood: p.look?.mood || 'wink', t: game.match.time };
+    if (p.id === 0 && game.match.net) online.send({ t: 'emote' });
     guard('characters.ev', () => characters.onEvent(e, game.match, view)); guard('ui.ev', () => ui.onEvent(e, game.match, view)); guard('audio.ev', () => audio.onEvent(e, game.match, view));
   }
 
-  function pause() { if (game.state !== 'match' || game.paused || game.match.state === 'over') return; game.paused = true; dropHold(); input.enable(false); ui.show('pause'); audio.pause(true); }
+  function pause() { if (game.state !== 'match' || game.paused || game.match.state === 'over') return; game.paused = true; dropHold(); input.enable(false); ui.show('pause'); if (!game.match.net) audio.pause(true); }   // 联机停不下来，只是松开按键
   function resume() { if (!game.paused) return; game.paused = false; ui.show('hud'); if (!game.pick) { input.enable(true); input.lock(); } audio.pause(false); }
 
   /** 圣诞特供：真人击倒捣蛋鬼后选能力。开卡期间模拟停住，选完继续；排队的下一组隔一小会儿再弹 */
@@ -181,9 +188,9 @@ async function boot() {
   function tick(dt) {
     view.dt = dt; view.t += dt;
     const m = game.match;
-    if (game.state === 'match') matchFrame(game.paused ? 0 : dt, m); else staticCam(game.state === 'results' ? LAYOUT.podium.cam : LAYOUT.lobby.cam, dt);
+    if (game.state === 'match') matchFrame(game.paused && !m.net ? 0 : dt, m); else staticCam(game.state === 'results' ? LAYOUT.podium.cam : LAYOUT.lobby.cam, dt);
     if (Q.has('cam')) { const c = Q.get('cam').split(',').map(Number); stage.camera.position.set(c[0], c[1], c[2]); stage.camera.lookAt(c[3], c[4], c[5]); stage.camera.updateMatrixWorld(); view.camDist = 9; }
-    const live = game.state === 'match' ? m : null, vd = game.paused || game.pick ? 0 : dt;
+    const live = game.state === 'match' ? m : null, vd = (game.paused && !live?.net) || game.pick ? 0 : dt; online.update();
     guard('town', () => town.update(vd, view, live)); guard('characters', () => characters.update(vd, view, live));
     guard('fx', () => fx.update(vd, view, live)); guard('stage', () => stage.update(vd, view, live));
     guard('ui', () => ui.update(dt, view, live)); guard('audio', () => audio.update(dt, view, live));
@@ -243,15 +250,16 @@ async function boot() {
     } else if (me.alive) { rig.yaw = dampAngle(rig.yaw, me.yaw, 8, dt); rig.pitch = lerp(rig.pitch, me.pitch - 0.05, 0.1); }
     pickFlow(dt, m);
     if (!freeze && !game.pick) {
-      game.acc += dt * num('speed', 1); let n = 0;
+      game.acc += dt * num('speed', 1) * (m.rate || 1); let n = 0;
       while (game.acc >= TICK && n++ < 12) { game.bots.update(TICK); m.step(TICK); me.cmd.slot = -1; if (m.x) { me.cmd.aim = false; if (game.ultTap) { game.ultTap = false; me.cmd.collect = false; } } game.acc -= TICK; }
       if (n >= 12) game.acc = 0;
     }
-    const a = freeze ? 1 : clamp(game.acc / TICK, 0, 1); view.alpha = a;
+    const a = freeze ? 1 : clamp(game.acc / TICK, 0, 1); view.alpha = a; if (m.net) m.frame(dt, a);
     for (const p of m.players) {
       p.rx = lerp(p.px, p.x, a); p.ry = lerp(p.py, p.y, a); p.rz = lerp(p.pz, p.z, a);
       p.ryaw = p.id === 0 && !game.auto ? rig.yaw : p.ryaw + wrapAngle(p.yaw - p.ryaw) * (1 - Math.exp(-22 * dt));
     }
+    if (m.net) { me.rx += m.err.x; me.ry += m.err.y; me.rz += m.err.z; }   // 预测和服务器的偏差慢慢抹平
     const evs = m.drain();
     for (const e of evs) {
       if (e.type === 'spawn' && e.p === 0) { rig.reset(me); me.ryaw = me.yaw; }
@@ -271,7 +279,7 @@ async function boot() {
     view.camDist = rig.seen; view.ear = rig.hi > 0.5 && me.alive ? (game.ear || (game.ear = { x: 0, y: 0, z: 0 })) : null; if (view.ear) { view.ear.x = me.rx; view.ear.y = me.ry + 1.6; view.ear.z = me.rz; } view.ads = rig.ads; Object.assign(view.aim, rig.aim);
     game.hurt = Math.max(0, (game.hurt || 0) - dt * 0.9);
     stage.setHurt?.(me.alive ? Math.min(1, low(me, m) * 0.8 + game.hurt) : 1);
-    if (m.state === 'over' && !game.paused) { game.overT += dt; if (game.overT > 3.2 && !Q.has('stay')) toResults(); }
+    if (m.state === 'over' && (!game.paused || m.net)) { game.overT += dt; if (game.overT > 3.2 && !Q.has('stay')) toResults(); }
   }
 
   /** 画面边缘泛红的程度：0 健康，1 危急 */
@@ -283,7 +291,7 @@ async function boot() {
   // 预编译着色器，避免开局卡顿
   if (stage.warmup) await stage.warmup();
   ui.progress(1, L('准备好了', 'Ready'));
-  toLobby();
+  toLobby(); if (online.invite) ui.openRoom();
   if (Q.has('start')) startMatch({ mode: Q.get('start') || 'ffa', difficulty: Q.get('diff') || 'normal', side: num('side', settings.side) });
   if (Q.has('ui') && Q.get('ui') === '0') document.getElementById('ui').style.display = 'none';
   /** @type {any} */ (window).__ready = true;

@@ -187,3 +187,7 @@ export const nightmareOpen = (settings) => (settings.hardWins || 0) >= NIGHTMARE
 
 export const BOT_NAMES = ['铃铛', '姜饼', '松果', '拐杖糖', '小鹿', '雪绒', '槲寄生', '热可可', '棉花糖', '圣诞袜', '雪橇', '红手套', '冬青', '肉桂卷', '蜡烛', '胡桃夹子'];
 export const BOT_NAMES_EN = ['Jingle', 'Ginger', 'Pinecone', 'Candy Cane', 'Dasher', 'Flurry', 'Mistletoe', 'Cocoa', 'Marshmallow', 'Stocking', 'Sleigh', 'Mittens', 'Holly', 'Cinnamon', 'Candle', 'Nutcracker'];
+
+// ---------- 联机（见 docs/ONLINE.md） ----------
+/** 联机服务器地址，例如 'https://snowball-town.example.workers.dev'；留空则大厅不显示联机入口 */
+export const ONLINE_URL = '';

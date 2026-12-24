@@ -79,6 +79,9 @@ export class Match {
 
   isEnemy(a, b) { return a.id !== b.id && (a.team < 0 || a.team !== b.team); }
 
+  /** 玩家在 lag 秒之前的位置；只有联机服务器记录历史（server/host.js），单机永远是现在 */
+  past(v) { return v; }
+
   // ---------- 主循环 ----------
   step(dt = TICK) {
     this.time += dt;
@@ -339,7 +342,8 @@ export class Match {
       const o = this.players[q.owner];
       for (const v of this.players) {
         if (!v.alive || !this.isEnemy(o, v) || (q.hit && q.hit.includes(v.id))) continue;
-        const t = segCyl(q.x, q.y, q.z, dx, dy, dz, v.x, v.y, v.z, PLAYER.radius + q.r + 0.04, PLAYER.height + q.r);
+        const h = q.lag ? this.past(v, q.lag) : v;   // 联机：按出手的人当时看到的位置判定
+        const t = segCyl(q.x, q.y, q.z, dx, dy, dz, h.x, h.y, h.z, PLAYER.radius + q.r + 0.04, PLAYER.height + q.r);
         if (t >= 0 && t * l < best) { best = t * l; victim = v; }
       }
       let w = armOf(q.slot); const through = victim && w.pierce;   // 穿透：打中人不停下
@@ -352,7 +356,7 @@ export class Match {
       const col = !victim && wall ? wall.collider : null;
       this.emit('impact', { id: q.id, owner: q.owner, slot: q.slot, x: q.x, y: q.y, z: q.z, nx: victim ? -ux : wall ? wall.nx : 0, ny: victim ? -uy : wall ? wall.ny : 1, nz: victim ? -uz : wall ? wall.nz : 0, dx: ux, dy: uy, dz: uz, mat: victim ? 'player' : col ? col.mat || 'wood' : wall ? this.world.surfaceAt(q.x, q.z) : 'air', target: victim ? victim.id : -1, charge: q.charge });
       if (victim) {
-        const head = q.y - victim.y > PLAYER.headY;
+        const head = q.y - (q.lag ? this.past(victim, q.lag) : victim).y > PLAYER.headY;
         if (this._damage(victim, o, q.dmg * (head ? w.headMul : 1), q.slot, q.x, q.y, q.z, ux, uz, head && w.headMul > 1, q)) { hits++; victim.vx += ux * w.knock; victim.vz += uz * w.knock; }
       } else if (col && col.prop !== undefined) this._hitProp(col.prop, q.dmg, q.owner);
       if (w.splash) hits += this._explode(q, w, o, victim, victim ? null : wall, ux, uy, uz);
@@ -381,10 +385,10 @@ export class Match {
     const by = q.y + (wall ? wall.ny * 0.14 : 0) - uy * bk * 0.5; let hits = 0;
     for (const v of this.players) {
       if (!v.alive || (v.id !== o.id && !this.isEnemy(o, v)) || (w.noSelf && v === o)) continue;
-      const cy = v.y + PLAYER.height * 0.5, dx = v.x - q.x, dy = cy - q.y, dz = v.z - q.z;
+      const s = q.lag && v.id !== o.id ? this.past(v, q.lag) : v, cy = s.y + PLAYER.height * 0.5, dx = s.x - q.x, dy = cy - q.y, dz = s.z - q.z;
       const d = Math.max(0, Math.hypot(dx, dy, dz) - PLAYER.radius);
       if (d > R) continue;
-      if (v !== direct && !this.world.clear(bx, by, bz, v.x, cy, v.z) && !this.world.clear(bx, by, bz, v.x, v.y + 1.4, v.z)) continue;
+      if (v !== direct && !this.world.clear(bx, by, bz, s.x, cy, s.z) && !this.world.clear(bx, by, bz, s.x, s.y + 1.4, s.z)) continue;
       const f = 1 - d / R, dmg = (w.splashMin + (w.splash - w.splashMin) * f) * (v === o ? w.selfMul : 1), h = Math.hypot(dx, dz) || 1, kf = w.knockMin ? w.knockMin + (1 - w.knockMin) * f : f;
       if (v.id !== o.id || this.time >= v.protectUntil) { if (!this._damage(v, o, dmg, q.slot, v.x, cy, v.z, dx / h, dz / h, false, q)) continue; if (v !== o) hits++; }
       v.vx += (dx / h) * w.knock * kf; v.vz += (dz / h) * w.knock * kf; v.vy += w.knock * 0.55 * kf; if (kf > 0.15) v.grounded = false;
@@ -584,7 +588,7 @@ export class Match {
 }
 
 /** 线段与直立圆柱求交，返回 0..1 或 -1 */
-function segCyl(ox, oy, oz, dx, dy, dz, cx, cy, cz, r, h) {
+export function segCyl(ox, oy, oz, dx, dy, dz, cx, cy, cz, r, h) {
   const px = ox - cx, pz = oz - cz, a = dx * dx + dz * dz, b = px * dx + pz * dz, c = px * px + pz * pz - r * r;
   let t = 0;
   if (c > 0) { const d = b * b - a * c; if (d < 0 || a < 1e-9) return -1; t = (-b - Math.sqrt(d)) / a; if (t < 0 || t > 1) return -1; }

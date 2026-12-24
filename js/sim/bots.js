@@ -40,9 +40,17 @@ export class Bots {
     }
     this.budget = 0; this.first = 0; this.watch = new Int16Array(match.players.length);
     this.team = match.mode !== 'ffa';      // 有队友（团队战、圣诞特供）
+    this.sk = DIFFICULTY[difficulty] || DIFFICULTY.normal; this.seed = seed; this.order = order;
     this.rel = opt.relative ? { foe: DIFFICULTY[difficulty] || DIFFICULTY.normal, mate: DIFFICULTY.normal } : null;
     this.opt = opt;
     this.crew = match.grab ? new Crew(match) : null; // 抢礼物的分工
+  }
+
+  /** 联机：真人离开时 on=true 由电脑接手，回来时 on=false 交还 */
+  seat(id, on) {
+    const p = this.match.players[id], old = this.byId.get(id); if (on === !!old) return; p.bot = on; if (this.crew) this.crew.ai[id] = on;
+    if (on) { const b = new Brain(this, p, this.sk, this.order[id % this.order.length], mulberry((this.seed * 131 + id * 7717) >>> 0)); this.brains.push(b); this.byId.set(id, b); }
+    else { old.release(); this.brains.splice(this.brains.indexOf(old), 1); this.byId.delete(id); }
   }
 
   /** 每个模拟步在 match.step() 之前调用，写 player.cmd */

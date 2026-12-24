@@ -64,6 +64,8 @@ export class Characters {
   /** 圣诞特供里人类穿自己的衣服，捣蛋鬼统一造型；其余模式按队伍染色 */
   _cast(p, match) { return match.x ? this._make(p.skin, -1, p.look, p.team === 1) : this._make(p.skin, p.team, p.look); }
   /** 被感染：原地换成捣蛋鬼实例，位置、朝向、死活不变 */
+  /** 联机：座位换了人，换上新的衣服 */
+  recast(id, match) { if (this.mode === 'match' && this.list[id]) this._swap(id, match); }
   _swap(id, match) {
     const o = this.list[id], p = match.players[id], c = this._cast(p, match), k = c.kid; c.id = id; c.alive = o.alive; k.pos.copy(o.kid.pos); k.yaw = o.kid.yaw; k.root.visible = o.kid.root.visible; c.lod = o.lod; c.d = o.d; this._dress(c, o.lod);
     this.list[id] = c; this.group.remove(o.kid.root); if (this.pool.length < KID_KEEP) this.pool.push(o); k.popT = 0; k.sq.v = 2.6; k.drive(p, 1e-3, match.time, ''); k.place(); const q = k.pos;

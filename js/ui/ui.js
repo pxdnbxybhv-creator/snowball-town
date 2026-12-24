@@ -6,6 +6,7 @@ import { Hud } from './hud.js';
 import { buildPadEdit, placePads } from './padedit.js';
 import { buildCloset } from './wardrobe.js';
 import { buildPick } from './xmas.js';
+import { buildRoom } from './room.js';
 import { LAYOUT } from '../map/layout.js';
 import { BOT_NAMES, BOT_NAMES_EN } from '../config.js';
 import { L, lang, setLang } from '../core/i18n.js';
@@ -50,7 +51,7 @@ export class UI {
     swap(this.menu.el, menu.el); this.menu = menu; hud.adopt(this.hud); swap(this.hud.el, hud.el); this.hud = hud; this.pauseBox = buildPause(this);
     if (this.pick) this.pickPerk(this.pick.data, this.pick.done);
     this.setInputMode(this.mode); this.applyPads(); this.hud.resize(); this.view0 = '';
-    for (const o of open) { this._push(o.name, o.name === 'pause' ? this.pauseBox.el : this._dialog(o.name).el); const e = this.stack[this.stack.length - 1].el; e.classList.add('still'); const b = e.querySelector('.dlg-body'); if (b) b.scrollTop = o.y; }
+    for (const o of open) { const d = o.name === 'pause' ? { el: this.pauseBox.el } : this._dialog(o.name); this._push(o.name, d.el, d); const e = this.stack[this.stack.length - 1].el; e.classList.add('still'); const b = e.querySelector('.dlg-body'); if (b) b.scrollTop = o.y; }
     if (open.length) this._focus(this.stack[this.stack.length - 1].el.querySelector('input[name=set-lang]:checked')); else if (was) this._focus(this.menu.tongue);
     this._inert();
   }
@@ -72,9 +73,12 @@ export class UI {
   }
 
   // ---------- 对话框 ----------
-  _dialog(name, a) { return name === 'pads' ? buildPadEdit(this) : name === 'closet' ? buildCloset(this, ...a) : { el: name === 'help' ? buildHelp(this) : buildSettings(this) }; }
+  _dialog(name, a) { return name === 'pads' ? buildPadEdit(this) : name === 'room' ? buildRoom(this) : name === 'closet' ? buildCloset(this, ...a) : { el: name === 'help' ? buildHelp(this) : buildSettings(this) }; }
   /** 'help' | 'settings' | 'pads'（自定义按键）| 'closet'（衣柜；参数为页签 wear/ach 与部位） */
   open(name, ...a) { if (this.stack.some((s) => s.name === name)) return; this.sound('open'); const d = this._dialog(name, a); this._push(name, d.el, d); d.draw?.(); d.open?.(); }
+  /** 好友房间；房间状态变化时由 js/net/online.js 调用 roomChanged */
+  openRoom() { this.open('room'); }
+  roomChanged() { this.stack.find((s) => s.name === 'room')?.ctl?.changed(); }
   toCloset(slot) { this.hooks.quit(); this.open('closet', 'wear', slot); }
   // ---------- 圣诞特供：选卡（不进对话框栈，暂停菜单能盖在上面） ----------
   pickPerk(data, done) {
@@ -101,7 +105,7 @@ export class UI {
     // 对话框内循环 Tab
     if (e.code === 'Tab' && this.stack.length) { const l = this._focusables(), i = l.indexOf(document.activeElement); if (l.length && ((e.shiftKey && i <= 0) || (!e.shiftKey && i === l.length - 1))) { e.preventDefault(); l[e.shiftKey ? l.length - 1 : 0].focus(); } }
   }
-  back(e) { const top = this.stack[this.stack.length - 1]; if (!top) return; e?.preventDefault?.(); if (top.name === 'pause') { this.sound('close'); this.hooks.resume(); } else this.close(top.name); }
+  back(e) { const top = this.stack[this.stack.length - 1]; if (!top) return; e?.preventDefault?.(); if (top.name === 'pause') { this.sound('close'); this.hooks.resume(); } else if (top.name === 'room') top.ctl.quit(); else this.close(top.name); }
   _focusables() { if (this.pick && !this.stack.length) return this.pick.cards; const r = this.stack.length ? this.stack[this.stack.length - 1].el : this.results?.el || this.menu.el; return [...r.querySelectorAll(FOCUS)].filter((x) => x.offsetParent !== null && !(x.type === 'radio' && !x.checked)); }
 
   /** 手柄操作菜单：方向键/左摇杆移动焦点，A 确定，B 返回 */

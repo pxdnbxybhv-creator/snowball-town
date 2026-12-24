@@ -94,7 +94,7 @@ export function buildMenu(ui) {
     h('fieldset', { class: 'tickets' }, h('legend', { class: 'sr' }, L('选择模式', 'Choose a mode')), ticket('ffa', 'ball', L(`${n('ffa').players} 人混战`, `${n('ffa').players}-player brawl`), L(`先击倒 ${n('ffa').target} 人`, `First to ${n('ffa').target} KOs`)), ticket('team', 'deer', L(`${n('team').players / 2} 对 ${n('team').players / 2}`, `${n('team').players / 2} v ${n('team').players / 2}`), L(`先得 ${n('team').target} 分`, `First team to ${n('team').target}`)), ticket('grab', 'gift', L(`${n('grab').players / 2} 对 ${n('grab').players / 2}`, `${n('grab').players / 2} v ${n('grab').players / 2}`), L(`先送到 ${n('grab').target} 件`, `First to ${n('grab').target} gifts`)), ticket('xmas', 'pumpkin', L(`${X.humans} 对 ${X.players - X.humans}`, `${X.humans} v ${X.players - X.humans}`), L('捣蛋鬼来了', 'Tricksters!'), XNAME(), L('限定', 'Limited'))),
     camps, note,
     h('div', { class: 'field' }, h('div', { class: 'lab-line' }, h('span', { class: 'lab' }, L('对手', 'Bots')), about), diff),
-    h('div', { class: 'menu-foot' }, h('div', { class: 'field name' }, h('label', { class: 'lab', for: 'nick' }, L('昵称', 'Nickname')), name), start));
+    h('div', { class: 'menu-foot' }, h('div', { class: 'field name' }, h('label', { class: 'lab', for: 'nick' }, L('昵称', 'Nickname')), name), h('div', { class: 'start-row' }, start, ui.hooks.online?.ready && btn('pine mates', L('联机', 'Friends'), 'mates', () => ui.openRoom(), { 'aria-label': L('和朋友联机', 'Play with friends') }))));
   const skinName = h('b', { class: 'skin-name', 'aria-live': 'polite' }), dots = h('div', { class: 'skin-dots' });
   const setSkin = (i, quiet) => { i = (i + SKINS.length) % SKINS.length; S.skin = i; if (!quiet) { ui.sound('click'); ui.hooks.skin(i); } sync(); };
   SKINS.forEach((s, i) => dots.append(h('button', { type: 'button', class: 'dot', 'aria-label': nameOf(s), title: nameOf(s), style: `--a:${s.jacket};--b:${s.scarf};--c:${s.accent}`, onclick: () => setSkin(i) }, h('i'))));
@@ -237,7 +237,7 @@ export function buildResults(ui, { match, won, progress, gained = [] }) {
   const title = team ? (!w ? L('握手言和', 'It’s a draw!') : L(won ? `${w.name}获胜` : `${w.name}赢了`, won ? `${w.en} win!` : `${w.en} win`)) : won ? L('你是雪仗冠军', 'Snowball champion!') : L(`你拿了第 ${place} 名`, `You finished ${ordinal(place)}`);
   const sub = team ? L(`${TEAMS[0].name} ${A} 比 ${B} ${TEAMS[1].name}`, `${TEAMS[0].en} ${A}, ${TEAMS[1].en} ${B}`) : won ? L(`击倒 ${me.stats.ko} 人，全镇第一`, `${plural(me.stats.ko, 'KO')}, best in town`) : L(`冠军是${r[0].name}，击倒 ${r[0].stats.ko} 人`, `${r[0].name} won with ${plural(r[0].stats.ko, 'KO')}`);
   const x = match.x ? xResults(match, ui.hud.x) : null;   // 圣诞特供有自己的标题、称号与能力条
-  const again = btn('red big', L('再来一局', 'Play again'), 'again', () => { ui.sound('start'); ui.hooks.rematch(); }), home = btn('pine', L('返回大厅', 'Lobby'), 'home', () => { ui.sound('close'); ui.hooks.quit(); });
+  const net = !!match.net, again = btn('red big', net ? L('回到房间', 'Back to room') : L('再来一局', 'Play again'), net ? 'home' : 'again', () => { ui.sound('start'); ui.hooks.rematch(); }), home = btn('pine', net ? L('离开', 'Leave') : L('返回大厅', 'Lobby'), net ? null : 'home', () => { ui.sound('close'); ui.hooks.quit(); });
   // 噩梦难度：困难获胜后显示进度；刚解锁时盖一枚大印章，并留一个直接开打的入口
   const nm = DIFFICULTY.nightmare, bits = [];
   if (progress?.unlocked) {

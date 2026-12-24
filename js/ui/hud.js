@@ -71,8 +71,8 @@ export class Hud {
     E.pause = h('button', { type: 'button', class: 'tb pause', 'data-act': 'pause', 'data-pad': 'pause', 'aria-label': L('暂停', 'Pause'), tabindex: -1 }, ico('pause'));
     E.turn = h('div', { class: 'turn' }, ico('rotate'), L('横过来更好玩', 'Turn sideways to play'));
 
-    this.el = h('section', { class: 'hud', 'aria-label': L('对战界面', 'Match') }, this.world, E.touch, E.map, h('div', { class: 'top' }, E.score, E.steps, E.call, E.turn), E.feed, E.pause, E.vitals, E.arms, E.prompts, E.count, E.dead, E.board);
-    for (const k of ['blocked', 'up', 'upping', 'hint', 'count', 'dead', 'board', 'steps', 'call', 'turn']) show(E[k], false);
+    this.el = h('section', { class: 'hud', 'aria-label': L('对战界面', 'Match') }, this.world, E.touch, E.map, h('div', { class: 'top' }, E.score, E.steps, E.call, E.turn, E.link = h('div', { class: 'turn link', role: 'status' }, ico('globe'), L('网络断了，正在重连…', 'Connection lost. Reconnecting…'))), E.feed, E.pause, E.vitals, E.arms, E.prompts, E.count, E.dead, E.board);
+    for (const k of ['blocked', 'up', 'upping', 'hint', 'count', 'dead', 'board', 'steps', 'call', 'turn', 'link']) show(E[k], false);
     this.x.build();
   }
   _buff(i, t) { const n = h('b', { class: 'num' }), l = h('span', null, t), e = h('div', { class: 'buff' }, ico(i), l, n); show(e, false); return { e, n, t: l }; }
@@ -100,6 +100,10 @@ export class Hud {
     for (const k of ['seen', 'dealt']) for (const [a, b] of old.plates[k]) this.plates[k].set(a, b);
     if (old.deadOn) { if (this.x.on) this.x.dead(...old.deadOn, old.match); else this._dead(...old.deadOn); }
   }
+
+  /** 联机：断线提示；有人进出 */
+  link(off) { show(this.E.link, off); }
+  seat(p, human) { this.feed([this._name(p), h('span', null, human ? L('加入了', 'joined') : L('离开了，电脑接手', 'left. A bot takes over'))]); }
 
   // ---------- 播报 ----------
   call(text, iconName, tone = '', secs = 1.9) { if (this.calls.length > 3) { const i = this.calls.findIndex((c) => !c.item); if (i >= 0) this.calls.splice(i, 1); } this.calls.push({ text, iconName, tone, secs }); }

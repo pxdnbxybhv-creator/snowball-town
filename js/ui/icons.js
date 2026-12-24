@@ -30,6 +30,7 @@ export const ICONS = {
   cup: sq(`<path ${c} d="M9 3h14v3h6v5c0 4-3 6-7 6-1 2-2 3-4 3v4h5v5H9v-5h5v-4c-2 0-3-1-4-3-4 0-7-2-7-6V6h6zM9 9H6v2c0 2 1 3 3 3zM23 9v5c2 0 3-1 3-3V9z" fill-rule="evenodd"/><path ${k} d="m16 5 1.500 3 3.500.500-2.500 2.300.600 3.400L16 12.500l-3.100 1.700.600-3.400L11 8.500l3.500-.500z"/>`),
   move: sq(`<path ${c} d="m16 1 6 7h-4v6h6v-4l7 6-7 6v-4h-6v6h4l-6 7-6-7h4v-6H8v4l-7-6 7-6v4h6V8h-4z"/>`),
   smile: sq(`<circle ${c} cx="16" cy="16" r="13"/><path ${k} d="M10 10h3.500v5H10zM18.500 10H22v5h-3.500zM8.500 18.500h15c0 9-15 9-15 0z"/>`),
+  mates: sq(`<circle ${c} cx="10" cy="9" r="6"/><path ${c} d="M0 28c0-9 4-12 10-12s10 3 10 12z"/><circle ${c} cx="23" cy="11" r="5"/><path ${c} d="M22 28c0-5-1-8-3-10 6-3 13 0 13 10z"/>`),
   book: sq(`<path ${c} d="M2 5c5-2 10-1 13 2v21c-3-3-8-4-13-2zM30 5c-5-2-10-1-13 2v21c3-3 8-4 13-2z"/>${ln2('M5 11c3-1 5 0 7 1M5 16c3-1 5 0 7 1M27 11c-3-1-5 0-7 1M27 16c-3-1-5 0-7 1')}`),
   full: sq(`<path ${c} d="M3 3h10v4H7v6H3zM29 3H19v4h6v6h4zM3 29h10v-4H7v-6H3zM29 29H19v-4h6v-6h4z"/>`),
   home: sq(`<path ${c} d="M16 3 31 16h-4v13h-8v-9h-6v9H5V16H1z"/><path ${c} d="M22 4h4v7h-4z"/>`),
