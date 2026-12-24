@@ -162,7 +162,7 @@ export class GameAudio {
   on_start() { this._play('go', { g: 0.75, cat: 'me', rate: 1, wet: 0.2 }); if (this.waitGo) { this.waitGo = false; this.mus.play(this.xm ? 'xmas' : 'match', 0.4, 0.55); } }
   on_timeWarn(e) { const n = e.left >= 60 ? 3 : e.left >= 30 ? 2 : 1; for (let i = 0; i < n; i++) this._play('toll', { g: 0.62, cat: 'me', rate: 1, wet: 0.4, delay: i * 1.15, force: true }); this._duck(0.6, 1.6); }
   on_overtime() { this._play('toll', { g: 0.7, cat: 'me', rate: 0.84, wet: 0.4 }); }
-  on_lead(e, m, view) { const me = m.players[view.meId]; if (!me || m.time < 6) return; const mine = m.teams ? e.who === me.team : e.who === me.id; if (mine) { this._led = true; this._play('leadUp', { g: 0.42, cat: 'me', rate: 1, delay: 0.3, wet: 0.15 }); } else if (this._led || m.mode === 'team') { this._led = false; this._play('leadDown', { g: 0.38, cat: 'me', rate: 1, delay: 0.3, wet: 0.15 }); } }
+  on_lead(e, m, view) { const me = m.players[view.meId]; if (!me || m.time < 6) return; const mine = m.teams ? e.who === me.team : e.who === me.id; if (mine) { this._led = true; this._play('leadUp', { g: 0.42, cat: 'me', rate: 1, delay: 0.3, wet: 0.15 }); } else if (this._led || m.teams) { this._led = false; this._play('leadDown', { g: 0.38, cat: 'me', rate: 1, delay: 0.3, wet: 0.15 }); } }
   on_end() { this._stopLoops(); this.mus.stop(0.7); this._play(this.won ? 'win' : 'lose', { g: 0.85, cat: 'me', rate: 1, wet: 0.2, delay: 0.1, force: true }); if (this.track === 'match' || this.track === 'overtime') this.track = 'ended'; }
 
   // ---------- 圣诞特供 ----------

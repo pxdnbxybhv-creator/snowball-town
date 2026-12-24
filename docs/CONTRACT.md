@@ -80,3 +80,6 @@
 `node tools/shot.mjs 输出.png "start=ffa&auto&skip=20&seed=3" 960x600`，全部参数见文件头，也支持 `--batch`。
 它自带排队锁（同时最多 2 个浏览器），机器只有 4 核且多人共用；软件渲染很慢，这里的帧率不代表真机。截图放各自的 scratch 目录，不入库。
 用 Read 工具**亲眼看**截图并反复改，直到好看为止。检查 1366×1024（iPad 横屏）、844×390（手机横屏，`touch:true`）、1920×1080。
+
+## 各模式的细则
+`ffa` 和 `team` 见本文；圣诞特供（`xmas`）见 `docs/XMAS.md`；抢礼物（`grab`）见 `docs/GRAB.md`。按队伍计分用 `match.teams` 判断（团队战和抢礼物都是真），礼包规则只在 `match.grab` 存在时生效。

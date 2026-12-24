@@ -365,7 +365,7 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 30px;
   .menu-logo { left: calc(var(--sl) + 14px); top: calc(var(--st) - 2px); } .menu-logo img { width: 236px; } :lang(en) .load-body .logo { width: 62vh; } :lang(en) .scarf { --w: min(400px, 74vw); } :lang(en) .menu-logo { left: calc(var(--sl) + 6px); top: var(--st); } :lang(en) .menu-logo img { width: 340px; }
   .menu-card { width: 424px; left: var(--sl); bottom: var(--sb); gap: 8px; --b: 24px; }
   .menu-card::before { left: -28px; right: -28px; top: -36px; }
-  .tickets { gap: 6px; grid-template-columns: repeat(4, minmax(0, 1fr)); } .ticket-paper { -webkit-mask: none; mask: none; } :lang(en) .ticket-main b { font-size: 15px; } :lang(en) .ticket-main em { font-size: 12px; } .ticket-main { white-space: nowrap; min-width: 0; } .stub { display: none; } .ticket-main { padding: 5px 4px 7px 7px; } .ticket-main b { font-size: 18.5px; } .ticket-main em { font-size: 13px; line-height: 1.3; } .ticket-main small, .punch { display: none; } .limited { left: auto; right: 0; top: auto; bottom: 0; padding: 2px 6px 2px 10px; font-size: 12px; clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 6px 50%); }
+  .tickets { gap: 6px; grid-template-columns: repeat(4, minmax(0, 1fr)); } .ticket-paper { -webkit-mask: none; mask: none; } :lang(en) .ticket-main b { font-size: 15px; } :lang(en) .ticket-main em { font-size: 11.5px; letter-spacing: -.02em; } .ticket-main { white-space: nowrap; min-width: 0; } .stub { display: none; } .ticket-main { padding: 5px 4px 7px 7px; } .ticket-main b { font-size: 18.5px; } .ticket-main em { font-size: 13px; line-height: 1.3; } .ticket-main small, .punch { display: none; } .limited { left: auto; right: 0; top: auto; bottom: 0; padding: 2px 6px 2px 10px; font-size: 12px; clip-path: polygon(0 0, 100% 0, 100% 100%, 0 100%, 6px 50%); }
   .camp > span { min-height: 46px; padding: 2px 9px 3px; } .camp .ico { width: 30px; height: 30px; } .camp b { font-size: 19px; } .camp small { font-size: 12.5px; } .is-xmas .mode-note, .is-xmas .level-note:not(.tell) { display: none; }
   .mode-note { font-size: 13px; line-height: 1.3; } .lab { display: none; } .field { gap: 3px; } .level-note { font-size: 13px; } .menu-foot { grid-template-columns: 122px 1fr; gap: 8px; align-items: end; } .seg label > span { min-width: 50px; padding: 0 9px; font-size: 15px; } .levels label > span { min-width: 0; } .level-lock { font-size: 15px; padding-inline: 7px; } .field.name input[type=text] { height: 48px; font-size: 16px; }
   .start.big { min-height: 54px; font-size: 24px; } .wardrobe { bottom: calc(var(--sb) + 2px); gap: 2px; } .skin-dots { display: none; } .skin-name { font-size: 22px; } .side-tag { min-width: 62px; font-size: 15px; }
@@ -382,6 +382,12 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 30px;
   .map { --d: 92px; } .side { min-width: 5.6em; } .side .num { font-size: 1.7em; } .clock .num { font-size: 1.5em; } .clock { padding: 1px 9px 2px; } .score { border-width: 3px 7px 7px; } .feed li:nth-last-child(n+3) { display: none; }
   .tutor { width: 330px; padding: 4px 10px 6px; gap: 2px; } .tutor p { line-height: 1.45; } .callout { font-size: 1.4em; padding: 2px 12px 6px; } .count { font-size: 10px; } .board { font-size: 13px; }
   [data-input=touch] .arms { left: auto; right: var(--sr); top: calc(var(--st) + 56px); bottom: auto; transform: none; } [data-input=touch] .slots { gap: 4px; } [data-input=touch] .slot { width: 48px; height: 48px; font-size: 12px; } [data-input=touch] .prompts { bottom: calc(var(--sb) + 50px); } .dead { bottom: 20%; }
+}
+
+/* 很窄的横屏手机：角色栏收窄靠右，不压住开始按钮 */
+@media (max-height: 560px) and (orientation: landscape) and (max-width: 800px) {
+  .menu-card { width: 392px; } .wardrobe { left: auto; right: calc(var(--sr) + 2px); transform: none; } .ward-row { gap: 4px; } .side-tag { min-width: 50px; padding-inline: 3px; font-size: 13px; } .skin-tag { min-width: 0; } .skin-name { min-width: 0; width: 66px; font-size: 15px; line-height: 1.15; white-space: normal; text-align: center; } .arrow { width: 32px; padding: 6px; }
+  .levels label > span { padding-inline: 5px; } :lang(en) .menu-logo img { width: 290px; } :lang(en) .ticket-main em { font-size: 11px; }
 }
 
 /* 手机（横竖都算）的触屏体温条与雪槽：并排一行 */

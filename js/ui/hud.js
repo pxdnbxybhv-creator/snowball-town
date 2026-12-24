@@ -143,7 +143,7 @@ export class Hud {
       case 'deliver': {
         const left = match.rules.target - ev.score, own = ev.team === me.team, who = TEAMS[ev.team];
         this.feed([this._name(P[ev.p]), ico('gift'), h('span', null, L('送达', 'delivered'))], ev.p === 0);
-        if (ev.p === 0) this.call(L('礼物到家！', 'Delivered!'), 'gift', 'gold', 1.6);
+        if (ev.p === 0) { this.note = null; this.call(L('礼物到家！', 'Delivered!'), 'gift', 'gold', 1.6); }
         if (left > 0 && left <= 2) this.call(L(`${who.name}还差 ${left} 件`, `${who.en}: ${left} to go`), TEAM_ICON[ev.team], own ? 'gold' : 'hot');
         break;
       }
