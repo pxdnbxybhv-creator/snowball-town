@@ -28,12 +28,14 @@ export class Xmas {
       slowUntil: 0, slow: 0, auraUntil: 0, frost: 0, frostT: 0, frozenUntil: 0,
       swingAt: 0, pounceUntil: 0, pounceCool: 0, pdx: 0, pdz: 0, pounceHit: -1, aimHeld: false,
       gloatUntil: 0, stagUntil: 0, angelAt: 0, zeroAt: 0, orbitA: 0, orbitHit: new Map(), hpMax: PLAYER.hp, deaths: 0, infected: 0,
-      // 大招（只有真人捣蛋鬼有）：ult 已选的 id，ultOffer 待选，ultLv 等级，ultAt 何时可用；haste/ghost 是全队都会得到的增益
+      // 大招（只有第一个变成捣蛋鬼的真人有，见 _grantUlt）：ult 已选的 id，ultOffer 待选，ultLv 等级，ultAt 何时可用；haste/ghost 是全队都会得到的增益
       ult: null, ultOffer: null, ultLv: 0, ultAt: 0, ultHeld: false, hasteUntil: 0, haste: 0, hasteRate: 1, ghostUntil: 0, ghostCut: 0,
       lock: -1, lungeUntil: 0,
     };
-    if (p.team === HUMAN) this.humansStart++; else if (!p.bot) p.xs.ultOffer = ULTS.map((u) => u.id);
+    if (p.team === HUMAN) this.humansStart++; else this._grantUlt(p);
   }
+  /** 全场只有一个大招：给第一个变成捣蛋鬼的真人（开局就选捣蛋鬼的算第一个）；这个人掉线由电脑接手后，才轮到下一个变的真人 */
+  _grantUlt(p) { if (p.bot || (this.ultist && this.ultist !== p && !this.ultist.bot)) return; this.ultist = p; p.xs.ultOffer = ULTS.map((u) => u.id); }
 
   // ---------- 查询 ----------
   isHuman(p) { return p.team === HUMAN && p.xs.turnUntil <= 0; }
@@ -46,7 +48,7 @@ export class Xmas {
   /** 真人待选的卡（没有返回 null）；main.js 据此暂停模拟 */
   offerFor(id) { const p = this.m.players[id]; return p && !p.bot && p.xs.offer ? p.xs.offer : null; }
   /** 真人捣蛋鬼待选的大招；main.js 据此暂停模拟 */
-  ultOfferFor(id) { const p = this.m.players[id]; return p && !p.bot && p.xs.ultOffer ? p.xs.ultOffer : null; }
+  ultOfferFor(id) { const p = this.m.players[id]; return p && !p.bot && p === this.ultist && p.xs.ultOffer ? p.xs.ultOffer : null; }
   hasted(p) { return p.xs.hasteUntil > this.m.time; }
   ghosted(p) { return p.xs.ghostUntil > this.m.time; }
   /** 幽灵迷雾：离得远的人类 AI 与炮台看不见 */
@@ -161,13 +163,13 @@ export class Xmas {
   // ---------- 大招 ----------
   /** 选大招（界面调用）；变身或开局时三选一，整局不变 */
   chooseUlt(id, i) {
-    const p = this.m.players[id], X = p.xs; if (!X.ultOffer || !X.ultOffer[i]) return false;
+    const p = this.m.players[id], X = p.xs; if (p !== this.ultist || !X.ultOffer || !X.ultOffer[i]) return false;
     X.ult = X.ultOffer[i]; X.ultOffer = null; X.ultLv = 1; X.ultAt = 0; X.ultHeld = true;
     if (this.m.state === 'playing') p.protectUntil = Math.max(p.protectUntil, this.m.time + 1.5);
     this.m.emit('ultPick', { p: id, id: X.ult }); return true;
   }
 
-  ultReady(p) { return !!p.xs.ult && this.m.time >= p.xs.ultAt; }
+  ultReady(p) { return p === this.ultist && !!p.xs.ult && this.m.time >= p.xs.ultAt; }
 
   castUlt(p) {
     const m = this.m, t = m.time, X = p.xs; if (!p.alive || p.team !== GHOUL || !this.ultReady(p) || this.locked(p)) return false;
@@ -299,7 +301,7 @@ export class Xmas {
     X.perks = {}; X.blv = BRANCHES.map(() => 0); X.picked = []; X.deaths = 0; X.angelAt = 0;
     v.tier = 0; v.slot = SLOT_SCYTHE; v.snow = 0; v.shield = 0; X.hpMax = this.maxHp(v); v.hp = X.hpMax; v.cool = 0.5; v.dryFrom = 0;
     v.protectUntil = m.time + 0.6; v.dmgFrom.clear(); v.streak = 0;
-    if (!v.bot) X.ultOffer = ULTS.map((u) => u.id);
+    this._grantUlt(v);
     m.emit('infected', { p: v.id, by: X.turnBy });
   }
 

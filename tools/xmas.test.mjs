@@ -143,6 +143,14 @@ test('大招：真人被感染后可以选', () => {
   assert.equal(me.team, 1); assert.equal(m.x.ultOfferFor(0).length, 3);
 });
 
+test('大招：多名真人时只有第一个变成捣蛋鬼的有；持有者掉线后轮到下一个变的', () => {
+  const make = (side, real) => { const m = new Match({ world: new World(LAYOUT), layout: LAYOUT, mode: 'xmas', roster: xmasTeams(side).map((team, i) => ({ name: 'p' + i, team, bot: !real(team, i) })), seed: 3 }); while (m.state === 'countdown') m.step(1 / 60); return m; };
+  const m = make(0, (team) => team === 0), [a, b, c, d] = m.players.filter((p) => p.team === 0), has = (p) => !!m.x.ultOfferFor(p.id) || !!p.xs.ult;
+  m.x._infect(a); m.x._infect(b); assert.ok(has(a)); assert.ok(!has(b)); assert.equal(m.x.chooseUlt(b.id, 0), false); assert.equal(m.x.chooseUlt(a.id, 0), true); assert.ok(m.x.ultReady(a)); assert.equal(m.x.castUlt(b), false);
+  a.bot = true; assert.ok(!has(b), '早就变了的人不补发'); m.x._infect(c); assert.ok(has(c)); a.bot = false; assert.equal(m.x.ultReady(a), false, '回来后不会变成两份'); m.x._infect(d); assert.ok(!has(d));
+  const n = make(1, () => true), first = n.players.filter((p) => n.x.ultOfferFor(p.id)); assert.equal(first.length, 1, '开局几名真人捣蛋鬼也只有一份'); n.x._infect(n.players.find((p) => p.team === 0)); assert.equal(n.players.filter((p) => n.x.ultOfferFor(p.id)).length, 1);
+});
+
 // ---------- 榴弹炮（人类副武器） ----------
 const NADE = armOf(SLOT_NADE);
 /** 0 号拿榴弹炮瞄着地面 (0, z)，打出一发 */
