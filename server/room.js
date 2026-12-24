@@ -20,12 +20,13 @@ const ALONE = 20000, MORE = 8000, FULL = 3000, AGAIN = 20000, DUE = 8000, IDLE =
 const clean = (s, n) => [...String(s ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, '').trim()].slice(0, n).join('');
 const r3 = (v) => Math.round(v * 1000) / 1000;
 const okLook = (l) => { const o = {}; for (const s of SLOTS) { const v = l?.[s.id]; o[s.id] = ITEMS.some((i) => i.id === v && i.slot === s.id) ? v : ''; } o.mood = MOODS.some((m) => m.id === l?.mood) ? l.mood : MOODS[0].id; return o; };
-const face = (m) => ({ name: clean(m.name, 12), skin: SKINS.some((s) => s.id === m.skin) ? m.skin : 0, look: okLook(m.look) });
+/** 整理昵称、角色和服饰；家园也用它 */
+export const face = (m) => ({ name: clean(m.name, 12), skin: SKINS.some((s) => s.id === m.skin) ? m.skin : 0, look: okLook(m.look) });
 
 export class Room {
-  /** @param {{code:string, rand?:()=>number, changed?:(r:Room)=>void, open?:string}} o changed：需要持久化的内容变了；open：公开匹配的房间，值为模式 */
-  constructor({ code, rand = Math.random, changed = () => {}, open = '' }) {
-    this.code = code; this.rand = rand; this.changed = changed; this.members = []; this.opts = { mode: 'team', level: 'normal' }; this.made = false;
+  /** @param {{code:string, rand?:()=>number, changed?:(r:Room)=>void, open?:string, done?:(list:any[])=>void}} o changed：需要持久化的内容变了；open：公开匹配的房间，值为模式；done：打完一局后收到每名真人的结果（家园发金币用） */
+  constructor({ code, rand = Math.random, changed = () => {}, open = '', done = () => {} }) {
+    this.code = code; this.rand = rand; this.changed = changed; this.done = done; this.members = []; this.opts = { mode: 'team', level: 'normal' }; this.made = false;
     this.match = null; this.bots = null; this.world = null; this.acc = 0; this.last = 0; this.n = 0;
     this.id = 0; this.open = !!open; this.until = 0; this.now = 0; this.dues = []; if (open) { this.opts.mode = open; this.made = true; }
   }
@@ -111,7 +112,7 @@ export class Room {
     this.acc = 0; this.last = now; this.n = 0; this.overT = 0; this.sig = ''; this.psig = ''; this.xsig = ''; for (const m of this.members) { Object.assign(m, fresh()); this._begin(m); } this.match.drain(); this.tell(); this.changed(this);
   }
   _begin(m) {
-    const M = this.match; m.sent = -1; m.osig = ''; if (M.x) this.roster.forEach((r, i) => { r.team = M.players[i].team; });   // 有人已经变成捣蛋鬼了
+    const M = this.match; if (m.game !== this.id) { m.game = this.id; m.t0 = M.time; m.k0 = M.players[m.pid].stats?.ko || 0; } m.sent = -1; m.osig = ''; if (M.x) this.roster.forEach((r, i) => { r.team = M.players[i].team; });   // 有人已经变成捣蛋鬼了
     m.conn.send(JSON.stringify({ t: 'begin', id: this.id, pid: m.pid, time: r3(M.time), mode: M.mode, level: this.opts.level, roster: this.roster, at: M.players.map((p) => [p.x, p.y, p.z, p.yaw].map(r3)), props: M.props.filter((q) => q.broken || q.hp < q.max).map((q) => [q.id, q.broken ? 0 : q.hp / q.max]) })); m.conn.send(this._slow(true));
   }
   /** 对局进行中加入或重连：回到原来的座位，或顶替人少那队的一名电脑 */
@@ -152,9 +153,13 @@ export class Room {
       this.acc -= TICK; const M = this.match; for (const m of this.members) if (m.conn && m.pid >= 0) this._feed(m);
       this.bots.update(TICK); M.step(TICK); this.n++; for (const m of this.members) if (m.conn && m.pid >= 0) M.players[m.pid].cmd.slot = -1;
       this._events(M.drain()); if (M.x) this._own(); if (this.n % SNAP_EVERY === 0) this._snap(); if (this.n % 6 === 0) this._slowTick();
-      if (M.state === 'over' && (this.overT += TICK) > AFTER) { this.stop(); this.members = this.members.filter((m) => m.conn); this.until = now + AGAIN; this.tell(); this.changed(this); }
+      if (M.state === 'over' && (this.overT += TICK) > AFTER) { this.done(this._scores()); this.stop(); this.members = this.members.filter((m) => m.conn); this.until = now + AGAIN; this.tell(); this.changed(this); }
       if (this.open && this.live && this.n % 60 === 0) this._idle(now);
     }
+  }
+  /** 这一局每名在场真人的结果：是否获胜、击倒数、在场秒数 */
+  _scores() {
+    const M = this.match, solo = M.mode === 'ffa'; return this.members.filter((m) => m.conn && m.pid >= 0).map((m) => { const p = M.players[m.pid]; return { conn: m.conn, key: m.key, won: solo ? M.winner === p.id : M.winner === p.team, kos: Math.max(0, (p.stats?.ko || 0) - (m.k0 || 0)), secs: M.time - (m.t0 || 0) }; });
   }
   _events(list) {
     const out = []; let end = false;

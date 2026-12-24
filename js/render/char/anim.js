@@ -322,6 +322,8 @@ export class Kid {
       case 'look': { const k = S(Math.PI * clamp(t / a.len, 0, 1)); o.hw = (a.dir || 1) * 0.6 * k; o.cy = (a.dir || 1) * 0.18 * k; o.hp = 0.08 * k; set('l', -0.26, 0.66, -0.12); break; }
       default: { o.lz = 0.014 * S(this.t * 0.9); o.hr = 0.02 * S(this.t * 0.9); o.hl = 0.03 * S(this.t * 0.6); break; }
     }
+    // 坐在椅子上（家园）：两脚往前伸，臀部不动；lap 为手放在腿上
+    if (a.sit) { o.hy *= 0.25; o.f.forEach((f, i) => { f[0] = 0; f[1] = 0.05 + 0.02 * S(this.t * 1.7 + i * 2.2); f[2] = -0.34; f[3] = 0.15; }); if (a.name === 'idle') { set('r', 0.19, 0.6, -0.2); set('l', -0.19, 0.6, -0.2); set('rq', 0.9, 0.3, 0); set('lq', 0.9, -0.3, 0); } }
     void dt; return o;
   }
 

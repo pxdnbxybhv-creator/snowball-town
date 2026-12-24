@@ -4,7 +4,7 @@
 # 重复运行是安全的。装好后：证书自动续期；没人在玩时自动更新到最新版游戏。
 set -euo pipefail
 
-REPO="${REPO:-https://github.com/pxdnbxybhv-creator/snowball-town.git}" BRANCH="${BRANCH:-main}" DIR=/opt/snowball NODE_MAJOR=22
+REPO="${REPO:-https://github.com/pxdnbxybhv-creator/snowball-town.git}" BRANCH="${BRANCH:-main}" DIR=/opt/snowball DATA=/var/lib/snowball NODE_MAJOR=22   # DATA：家园存档，放在程序目录外，更新和重装都不会动它
 say() { printf '\n\033[1;32m%s\033[0m\n' "$*"; }
 die() { printf '\n\033[1;31m没有装好：%s\033[0m\n' "$*" >&2; exit 1; }
 
@@ -57,7 +57,9 @@ Wants=network-online.target
 [Service]
 User=snowball
 WorkingDirectory=$DIR/app
-ExecStart=$DIR/node/bin/node server/node.mjs --port 443 --cert $DIR/tls/cert.pem --key $DIR/tls/key.pem --http 80 --acme $DIR/acme
+ExecStart=$DIR/node/bin/node server/node.mjs --port 443 --cert $DIR/tls/cert.pem --key $DIR/tls/key.pem --http 80 --acme $DIR/acme --data $DATA
+StateDirectory=snowball
+StateDirectoryMode=0700
 Restart=always
 RestartSec=2
 AmbientCapabilities=CAP_NET_BIND_SERVICE

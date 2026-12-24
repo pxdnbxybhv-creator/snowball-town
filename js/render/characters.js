@@ -18,7 +18,7 @@ const GEO_KEEP = 24, KID_KEEP = 12;
 const RANK_POSE = ['cheer', 'clap', 'fist', 'clap', 'fist'];
 
 export class Characters {
-  constructor(stage, world) { this.stage = stage; this.world = world; this.group = new THREE.Group(); this.group.name = 'characters'; stage.scene.add(this.group); this.list = []; this.mode = 'none'; this.time = 0; this.geo = new Map(); this.pool = []; this.turn = 0; this.off = 0; this.stats = { near: 0 }; }
+  constructor(stage, world) { this.stage = stage; this.world = world; this.group = new THREE.Group(); this.group.name = 'characters'; stage.scene.add(this.group); this.list = []; this.mode = 'none'; this.time = 0; this.geo = new Map(); this.pool = []; this.guests = new Set(); this.turn = 0; this.off = 0; this.stats = { near: 0 }; }
 
   async load(progress) {
     progress?.(0.05); this.chunks = await loadModel(new URL('../../assets/char/kids.bin?v=4', import.meta.url)); progress?.(0.6);
@@ -37,7 +37,7 @@ export class Characters {
   }
   _dress(c, lod) { if (c.shown === lod) return; c.shown = lod; c.mesh.geometry = this._geo(c, lod); const k = c.geoKey + lod, g = this.geo.get(k); this.geo.delete(k); this.geo.set(k, g); }
   _trim() {
-    if (this.geo.size <= GEO_KEEP) return; const used = new Set(); for (const c of this.list) { used.add(c.geoKey + 0); used.add(c.geoKey + 1); } if (this.making) used.add(this.making + 0).add(this.making + 1);
+    if (this.geo.size <= GEO_KEEP) return; const used = new Set(); for (const c of [...this.list, ...this.guests]) { used.add(c.geoKey + 0); used.add(c.geoKey + 1); } if (this.making) used.add(this.making + 0).add(this.making + 1);
     for (const [k, g] of this.geo) { if (this.geo.size <= GEO_KEEP) break; if (!used.has(k)) { this.geo.delete(k); g.dispose(); } }
   }
 
@@ -56,6 +56,15 @@ export class Characters {
   _clear() {
     for (const c of this.list) { this.group.remove(c.kid.root); if (this.pool.length < KID_KEEP) this.pool.push(c); else { c.mesh.material.dispose(); c.kid.skeleton.dispose(); } }
     this.list = []; this.fx.clear();
+  }
+
+  // ---------- 家园里的人（js/home/scene.js 自己管位置和动作） ----------
+  guest(skin, look) { const c = this._make(skin, -1, look); this._dress(c, this.stage.quality === 'low' ? 1 : 0); this.guests.add(c); return c; }
+  dropGuest(c) { if (!this.guests.delete(c)) return; c.kid.root.removeFromParent(); c.kid.root.visible = true; if (this.pool.length < KID_KEEP) this.pool.push(c); else { c.mesh.material.dispose(); c.kid.skeleton.dispose(); } }
+  /** 走一帧：v 为身体坐标里的速度 { r, f }，act 为动作（可为空）；lie 为躺下时整个人的矩阵 */
+  poseGuest(c, dt, v, act, lie = null) {
+    const b = this._gb || (this._gb = { vr: 0, vf: 0, vy: 0, grounded: true, pitch: 0, slot: 0, charging: false, charge: 0, collecting: false, up: -1, reload: -1, snow: 0.7, ice: false, ammo: 1, cool: 0, snowed: 0, hp: 1, speedy: false, act: null }), k = c.kid;
+    b.vr = v.r; b.vf = v.f; b.act = act; k.step(b, dt); k.place(); if (lie) { k.root.matrix.copy(lie); k.root.matrixWorldNeedsUpdate = true; } c.mesh.visible = true; this._apply(c, 1, 0);
   }
 
   /** 新对局：按 match.players 建立角色 */

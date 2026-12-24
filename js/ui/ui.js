@@ -7,6 +7,7 @@ import { buildPadEdit, placePads } from './padedit.js';
 import { buildCloset } from './wardrobe.js';
 import { buildPick } from './xmas.js';
 import { buildRoom } from './room.js';
+import { HomeScreen } from './home.js';
 import { LAYOUT } from '../map/layout.js';
 import { BOT_NAMES, BOT_NAMES_EN } from '../config.js';
 import { L, lang, setLang } from '../core/i18n.js';
@@ -18,12 +19,12 @@ export class UI {
   constructor(root, settings, hooks) {
     this.root = root; this.settings = settings; this.hooks = hooks; this.screen = ''; this.stack = []; settings.leftFire ??= true;
     installPaper(); document.getElementById('boot')?.remove(); root.classList.add('ui');
-    this.loading = buildLoading(); this.hud = new Hud(this); this.menu = buildMenu(this); this.pauseBox = buildPause(this);
+    this.loading = buildLoading(); this.hud = new Hud(this); this.menu = buildMenu(this); this.pauseBox = buildPause(this); this.home = new HomeScreen(this);
     this.layers = h('div', { class: 'overlays' });
-    root.append(this.loading.el, this.menu.el, this.hud.el, this.layers); show(this.menu.el, false); show(this.hud.el, false);
+    root.append(this.loading.el, this.menu.el, this.hud.el, this.home.el, this.layers, this.home.notes); show(this.menu.el, false); show(this.hud.el, false);
     this.setInputMode('kbm'); this.applyPads();
     addEventListener('resize', () => this._resize()); addEventListener('orientationchange', () => setTimeout(() => this._resize(), 260));
-    addEventListener('keydown', (e) => this._key(e)); addEventListener('pointerdown', () => root.classList.remove('padnav', 'keynav'), true);
+    addEventListener('keydown', (e) => this._key(e)); addEventListener('keyup', (e) => this.stack[this.stack.length - 1]?.ctl?.up?.(e)); addEventListener('pointerdown', () => root.classList.remove('padnav', 'keynav'), true);
     document.addEventListener('pointerlockerror', () => { this.lockFails = (this.lockFails || 0) + 1; if (this.lockFails > 2) this.noLockHint = true; });
     this.view0 = ''; this.shift = { x: 0, y: 0, z: 1 };
     document.fonts?.addEventListener?.('loadingdone', () => { this.view0 = ''; });   // 字体到位后面板高度会变，重算画面平移
@@ -43,39 +44,40 @@ export class UI {
     setLang(v); this.settings.lang = v; this.apply();
     const q = new URLSearchParams(location.search);   // 网址里指定过语言的话去掉，不然刷新又变回去
     if (q.has('lang')) { q.delete('lang'); try { history.replaceState(null, '', location.pathname + (q.size ? `?${q}` : '') + location.hash); } catch { /* 忽略 */ } }
-    const open = this.stack.map((s) => ({ name: s.name, y: s.el.querySelector('.dlg-body')?.scrollTop || 0 })), was = document.activeElement?.closest?.('.tongue') ? 'tongue' : '';
+    const open = this.stack.map((s) => ({ name: s.name, a: s.a, y: s.el.querySelector('.dlg-body')?.scrollTop || 0 })), was = document.activeElement?.closest?.('.tongue') ? 'tongue' : '';
     for (const s of this.stack) s.el.remove(); this.stack = [];
     const swap = (old, el) => { el.hidden = old.hidden; el._v = old._v; old.replaceWith(el); };
     const menu = buildMenu(this), hud = new Hud(this), m = this.hud.match;
     if (m) { const from = L(BOT_NAMES_EN, BOT_NAMES), to = L(BOT_NAMES, BOT_NAMES_EN); for (const p of m.players) { const i = from.indexOf(p.name); if (p.id === 0) { if (!this.settings.name) p.name = L('你', 'You'); } else if (i >= 0) p.name = to[i]; } }
-    swap(this.menu.el, menu.el); this.menu = menu; hud.adopt(this.hud); swap(this.hud.el, hud.el); this.hud = hud; this.pauseBox = buildPause(this);
+    swap(this.menu.el, menu.el); this.menu = menu; hud.adopt(this.hud); swap(this.hud.el, hud.el); this.hud = hud; this.pauseBox = buildPause(this); this.home.rebuild();
     if (this.pick) this.pickPerk(this.pick.data, this.pick.done);
     this.setInputMode(this.mode); this.applyPads(); this.hud.resize(); this.view0 = '';
-    for (const o of open) { const d = o.name === 'pause' ? { el: this.pauseBox.el } : this._dialog(o.name); this._push(o.name, d.el, d); const e = this.stack[this.stack.length - 1].el; e.classList.add('still'); const b = e.querySelector('.dlg-body'); if (b) b.scrollTop = o.y; }
+    for (const o of open) { const d = o.name === 'pause' ? { el: this.pauseBox.el } : this._dialog(o.name, o.a); this._push(o.name, d.el, d, o.a); const e = this.stack[this.stack.length - 1].el; e.classList.add('still'); const b = e.querySelector('.dlg-body'); if (b) b.scrollTop = o.y; }
     if (open.length) this._focus(this.stack[this.stack.length - 1].el.querySelector('input[name=set-lang]:checked')); else if (was) this._focus(this.menu.tongue);
     this._inert();
   }
 
   progress(v, text) { this.loading.set(v, text); }
 
-  /** 'loading' | 'menu' | 'hud' | 'pause' | 'results' */
+  /** 'loading' | 'menu' | 'hud' | 'pause' | 'results' | 'home' */
   show(screen, data) {
     const was = this.screen; this.screen = screen; this.root.dataset.screen = screen; this.closeAll();
     if (screen !== 'loading' && was === 'loading') { const e = this.loading.el; e.classList.add('gone'); setTimeout(() => e.remove(), 700); }
     if (screen !== 'hud' && screen !== 'pause') this.closePerk();
-    show(this.menu.el, screen === 'menu'); show(this.hud.el, screen === 'hud' || screen === 'pause');
+    show(this.menu.el, screen === 'menu'); show(this.hud.el, screen === 'hud' || screen === 'pause'); show(this.home.el, screen === 'home');
     if (this.results) { this.results.el.remove(); this.results = null; }
     if (screen === 'results') { this.results = buildResults(this, data); this.root.insertBefore(this.results.el, this.layers); this._focus(this.results.focus); }
     if (screen === 'pause') { this.pauseBox.reset(); this._push('pause', this.pauseBox.el); this.sound('open'); }
     if (screen === 'menu') { this.menu.sync(); this.menu.hub?.changed(); this._focus(this.menu.start); }
     if (screen === 'hud') { document.activeElement?.blur?.(); this.hud.resize(); }
+    if (screen === 'home') { document.activeElement?.blur?.(); this.home.opened(); }
     this.view0 = ''; this.settle = 2;   // 等相机真正换到大厅/领奖台机位再算平移
   }
 
   // ---------- 对话框 ----------
-  _dialog(name, a) { return name === 'pads' ? buildPadEdit(this) : name === 'room' ? buildRoom(this) : name === 'closet' ? buildCloset(this, ...a) : { el: name === 'help' ? buildHelp(this) : buildSettings(this) }; }
-  /** 'help' | 'settings' | 'pads'（自定义按键）| 'closet'（衣柜；参数为页签 wear/ach 与部位） */
-  open(name, ...a) { if (this.stack.some((s) => s.name === name)) return; this.sound('open'); const d = this._dialog(name, a); this._push(name, d.el, d); d.draw?.(); d.open?.(); }
+  _dialog(name, a) { return name.startsWith('hm-') ? this.home.panel(name, ...(a || [])) : name === 'pads' ? buildPadEdit(this) : name === 'room' ? buildRoom(this) : name === 'closet' ? buildCloset(this, ...a) : { el: name === 'help' ? buildHelp(this) : buildSettings(this) }; }
+  /** 'help' | 'settings' | 'pads'（自定义按键）| 'closet'（衣柜；参数为页签 wear/ach 与部位）| 'hm-…'（家园的面板，见 js/ui/home-panels.js） */
+  open(name, ...a) { if (this.stack.some((s) => s.name === name)) return; this.sound('open'); const d = this._dialog(name, a); this._push(name, d.el, d, a); d.draw?.(); d.open?.(); }
   /** 好友房间；房间状态变化时由 js/net/online.js 调用 roomChanged */
   openRoom() { this.open('room'); }
   hubChanged() { this.menu.hub?.changed(); }
@@ -89,8 +91,8 @@ export class UI {
   closePerk() { if (this.pick) { this.pick.el.remove(); this.pick = null; this._inert(); } }
   close(name) { const i = this.stack.findIndex((s) => s.name === name); if (i < 0) return; const s = this.stack.splice(i, 1)[0]; s.el.remove(); s.ctl?.closed?.(); this.sound('close'); this._inert(); this._focus(s.back); }
   closeAll() { for (const s of this.stack) { s.el.remove(); s.ctl?.closed?.(); } this.stack = []; this._inert(); }
-  _push(name, el, ctl) { if (this.stack.some((s) => s.name === name)) return; this.stack.push({ name, el, ctl, back: document.activeElement }); this.layers.append(el); this._inert(); this._focus(el.querySelector('.btn') || el.querySelector('.x')); }
-  _inert() { const top = this.stack.length; for (const e of [this.menu.el, this.hud.el, this.results?.el, this.pick?.el]) if (e) e.inert = top > 0; if (this.pick) this.hud.el.inert = true; this.root.classList.toggle('picking', !!this.pick); this.stack.forEach((s, i) => { s.el.inert = i < top - 1; }); const n = this.stack[top - 1]?.name; this.root.classList.toggle('editing', n === 'pads'); this.dressing = n === 'closet'; this.root.classList.toggle('dressing', this.dressing); }
+  _push(name, el, ctl, a) { if (this.stack.some((s) => s.name === name)) return; this.stack.push({ name, el, ctl, a, back: document.activeElement }); this.layers.append(el); this._inert(); this._focus((!/^hm-(?!gate|check|game)/.test(name) && el.querySelector('.btn')) || el.querySelector('.x')); }   // 家园里会花金币的面板先把焦点放在关闭上
+  _inert() { const top = this.stack.length; for (const e of [this.menu.el, this.hud.el, this.home.el, this.results?.el, this.pick?.el]) if (e) e.inert = top > 0; if (this.pick) this.hud.el.inert = true; this.root.classList.toggle('picking', !!this.pick); this.stack.forEach((s, i) => { s.el.inert = i < top - 1; }); const n = this.stack[top - 1]?.name; this.root.classList.toggle('editing', n === 'pads'); this.dressing = n === 'closet'; this.root.classList.toggle('dressing', this.dressing); }
   _focus(e) { if (e && e.isConnected && this.mode !== 'touch') e.focus({ preventScroll: true }); }
 
   _key(e) {
@@ -102,17 +104,19 @@ export class UI {
     }
     if (this.screen === 'hud' || this.screen === 'loading') return;
     this.root.classList.remove('padnav');
+    if (this.stack[this.stack.length - 1]?.ctl?.key?.(e)) return; if (this.screen === 'home' && !this.stack.length) { this.home.key(e); return; }
     if (e.code === 'Escape' && !e.repeat) this.back(e);
     // 对话框内循环 Tab
     if (e.code === 'Tab' && this.stack.length) { const l = this._focusables(), i = l.indexOf(document.activeElement); if (l.length && ((e.shiftKey && i <= 0) || (!e.shiftKey && i === l.length - 1))) { e.preventDefault(); l[e.shiftKey ? l.length - 1 : 0].focus(); } }
   }
   back(e) { const top = this.stack[this.stack.length - 1]; if (!top) return; e?.preventDefault?.(); if (top.name === 'pause') { this.sound('close'); this.hooks.resume(); } else if (top.name === 'room') top.ctl.quit(); else this.close(top.name); }
-  _focusables() { if (this.pick && !this.stack.length) return this.pick.cards; const r = this.stack.length ? this.stack[this.stack.length - 1].el : this.results?.el || this.menu.el; return [...r.querySelectorAll(FOCUS)].filter((x) => x.offsetParent !== null && !(x.type === 'radio' && !x.checked)); }
+  _focusables() { if (this.pick && !this.stack.length) return this.pick.cards; const r = this.stack.length ? this.stack[this.stack.length - 1].el : this.results?.el || (this.screen === 'home' ? this.home.el : this.menu.el); return [...r.querySelectorAll(FOCUS)].filter((x) => x.offsetParent !== null && !(x.type === 'radio' && !x.checked)); }
 
   /** 手柄操作菜单：方向键/左摇杆移动焦点，A 确定，B 返回 */
-  _pad() {
-    const g = navigator.getGamepads ? [...navigator.getGamepads()].find((p) => p && p.connected) : null; if (!g) { this.pb = null; return; }
-    const b = (i) => !!g.buttons[i]?.pressed, ax = g.axes[0] || 0, ay = g.axes[1] || 0;
+  _pad(dt = 0) {
+    const g = navigator.getGamepads ? [...navigator.getGamepads()].find((p) => p && p.connected) : null; if (!g) { this.pb = null; this.home.stick(null); return; }
+    const walk = this.screen === 'home' && !this.stack.length; this.home.stick(walk ? g : null, dt);   // 在小屋里左摇杆是走路，换焦点只用十字键
+    const b = (i) => !!g.buttons[i]?.pressed, ax = walk ? 0 : g.axes[0] || 0, ay = walk ? 0 : g.axes[1] || 0;
     const now = { u: b(12) || ay < -0.6, d: b(13) || ay > 0.6, l: b(14) || ax < -0.6, r: b(15) || ax > 0.6, a: b(0), b: b(1), s: b(9) }, p = this.pb || now; this.pb = now;
     const hit = (k) => now[k] && !p[k]; if (!Object.keys(now).some(hit)) return;
     this.root.classList.add('padnav', 'keynav');
@@ -175,7 +179,8 @@ export class UI {
 
   update(dt, view, match) {
     if (this.screen === 'hud' && match) { if (this.pick) this._pad(); this.hud.update(dt, view, match); }
+    else if (this.screen === 'home') { this._pad(dt); this.home.update(); }
     else if (this.screen !== 'loading') { if (!match) this._frame(view); this._pad(); }
   }
-  _resize() { this.view0 = ''; this.applyPads(); this.hud.resize(); this.stack[this.stack.length - 1]?.ctl?.draw?.(); }
+  _resize() { this.view0 = ''; this.applyPads(); this.hud.resize(); this.home.drawerH = 0; this.stack[this.stack.length - 1]?.ctl?.draw?.(); }
 }
