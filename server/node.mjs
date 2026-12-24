@@ -1,10 +1,12 @@
 // 普通服务器版本：同一个进程既提供游戏网页，也跑联机房间。没有任何依赖，Node 22 以上：
 //   node server/node.mjs --port 8080                                   本机试玩
 //   node server/node.mjs --port 443 --cert 证书.pem --key 私钥.pem       对外提供（https 与 wss 同一个端口）
+// 加上 --http 80 --acme 目录：80 端口负责证书验证，并把网页访问转到 https；证书还没有时先等着。安装脚本见 server/install.sh
 import http from 'node:http';
 import https from 'node:https';
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { Room } from './room.js';
@@ -12,17 +14,20 @@ import { validCode } from '../js/net/proto.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), PUBLIC = ['index.html', 'manifest.webmanifest', 'manifest.en.webmanifest', 'css', 'js', 'assets', 'icons', 'vendor'];
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.bin': 'application/octet-stream', '.ktx2': 'image/ktx2', '.wasm': 'application/wasm' };
-const MAX_ROOMS = 40, MAX_FRAME = 4096;
+const MAX_ROOMS = 40, MAX_FRAME = 4096, TEXT = /^(text\/|application\/(json|manifest)|image\/svg)/;
 
 export function serve({ port = 8080, cert = '', key = '', files = true } = {}) {
-  const rooms = new Map(), now = () => performance.now();
+  const rooms = new Map(), now = () => performance.now(), zipped = new Map();
+  /** 文字类文件压缩后再发，首次打开更快；同一版本只压一次 */
+  const zip = (k, b) => { let z = zipped.get(k); if (!z) { if (zipped.size > 400) zipped.clear(); zipped.set(k, z = zlib.gzipSync(b)); } return z; };
   const page = (req, res) => {
     let p; try { p = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { res.writeHead(400).end(); return; } if (p === '/') p = '/index.html'; const f = path.normalize(path.join(ROOT, p)), top = path.relative(ROOT, f).split(path.sep)[0];
     if (!files || !PUBLIC.includes(top) || !f.startsWith(ROOT + path.sep) || !/^(GET|HEAD)$/.test(req.method)) { res.writeHead(404).end(); return; }
     fs.stat(f, (e, s) => {
       if (e || !s.isFile()) { res.writeHead(404).end(); return; } const type = MIME[path.extname(f)] || 'application/octet-stream', tag = `"${s.size}-${Math.floor(s.mtimeMs)}"`; const head = { 'content-type': type, etag: tag, 'cache-control': req.url.includes('?v=') ? 'public, max-age=31536000, immutable' : 'no-cache' };
       if (req.headers['if-none-match'] === tag) { res.writeHead(304, head).end(); return; }
-      if (top === 'index.html') { const b = Buffer.from(fs.readFileSync(f, 'utf8').replace('<meta name="viewport"', '<meta name="online" content="self">\n<meta name="viewport"')); res.writeHead(200, { ...head, 'content-length': b.length }); res.end(req.method === 'HEAD' ? undefined : b); return; }   // 告诉网页：联机服务器就是这里
+      const gz = TEXT.test(type) && /\bgzip\b/.test(String(req.headers['accept-encoding'])); if (TEXT.test(type)) head.vary = 'accept-encoding';
+      if (top === 'index.html' || gz) { let b; try { b = fs.readFileSync(f); } catch { res.writeHead(404).end(); return; } if (top === 'index.html') b = Buffer.from(b.toString('utf8').replace('<meta name="viewport"', '<meta name="online" content="self">\n<meta name="viewport"')); if (gz) { b = zip(f + tag, b); head['content-encoding'] = 'gzip'; } res.writeHead(200, { ...head, 'content-length': b.length }); res.end(req.method === 'HEAD' ? undefined : b); return; }   // 告诉网页：联机服务器就是这里
       res.writeHead(200, { ...head, 'content-length': s.size }); if (req.method === 'HEAD') res.end(); else fs.createReadStream(f).on('error', () => res.destroy()).pipe(res);
     });
   };
@@ -55,4 +60,18 @@ export function serve({ port = 8080, cert = '', key = '', files = true } = {}) {
   return new Promise((ok) => server.listen(port, () => ok({ server, rooms, port: /** @type {any} */ (server.address()).port, close: () => { clearInterval(timer); clearInterval(sweep); server.close(); server.closeAllConnections?.(); if (cert) fs.unwatchFile(cert); } })));
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) { const A = process.argv, a = (k, d) => (A.includes('--' + k) ? A[A.indexOf('--' + k) + 1] : d); const s = await serve({ port: +a('port', process.env.PORT || 8080), cert: a('cert', ''), key: a('key', '') }); console.log(`联机服务器已启动，端口 ${s.port}`); }
+/** 80 端口：证书验证文件、转到 https；本机可以问一句现在有没有人在玩（自动更新时用） */
+export function helper({ port = 80, acme = '', busy = () => 0 }) {
+  const h = http.createServer((req, res) => {
+    const t = /^\/\.well-known\/acme-challenge\/([\w-]+)$/.exec(req.url || '')?.[1]; if (t && acme) { fs.readFile(path.join(acme, '.well-known/acme-challenge', t), (e, b) => { if (e) res.writeHead(404).end(); else res.writeHead(200, { 'content-type': 'text/plain' }).end(b); }); return; }
+    if (req.url === '/busy' && /^(::ffff:)?127\.|^::1$/.test(req.socket.remoteAddress || '')) { res.writeHead(200, { 'content-type': 'text/plain' }).end(String(busy())); return; }
+    const host = String(req.headers.host || '').replace(/:\d+$/, ''); if (!/^[\w.-]+$/.test(host) || !/^\/[^\s\\]*$/.test(req.url || '')) { res.writeHead(400).end(); return; } res.writeHead(302, { location: `https://${host}${req.url}`, 'cache-control': 'no-store' }).end();
+  });
+  return new Promise((ok, no) => { h.on('error', no); h.listen(port, () => ok(h)); });
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const A = process.argv, a = (k, d) => (A.includes('--' + k) ? A[A.indexOf('--' + k) + 1] : d), cert = a('cert', ''); let s = null;
+  if (a('http', '')) { await helper({ port: +a('http'), acme: a('acme', ''), busy: () => (s ? [...s.rooms.values()].filter((r) => r.online.length).length : 0) }); if (cert && !fs.existsSync(cert)) console.log('等待证书…'); while (cert && !fs.existsSync(cert)) await new Promise((r) => setTimeout(r, 1000)); }
+  s = await serve({ port: +a('port', process.env.PORT || 8080), cert, key: a('key', '') }); console.log(`联机服务器已启动，端口 ${s.port}`);
+}

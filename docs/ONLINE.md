@@ -35,5 +35,23 @@
 
 实测（模拟网络，往返 180 毫秒，瞄准屏幕上看到的位置）：有延迟补偿命中率 0.90，去掉只有 0.07。每名玩家下行约 16 KB/秒，一局约 6 MB。服务器一局每秒占用 4–6 毫秒算力。
 
+## 部署到香港服务器（不需要域名）
+1. 买一台香港服务器，系统选 Ubuntu 24.04，防火墙放行 TCP 80 和 443。
+2. 在服务器的网页终端里运行（重复运行是安全的）：
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/pxdnbxybhv-creator/snowball-town/main/server/install.sh | sudo bash
+```
+
+3. 出现“装好了”之后，把显示的 `https://公网IP/` 发给朋友。
+
+`server/install.sh` 做的事：安装 Node 22（校验官方哈希）、下载游戏、用没有登录权限的 `snowball` 账号启动服务、向 Let's Encrypt 申请 IP 地址证书。文件都在 `/opt/snowball`。
+- 证书有效期 6 天，每 6 小时检查一次，到时间自动续期，换证书不用重启。
+- 每 10 分钟检查一次 `main`，**没有人在房间里时**才更新并重启，所以网页和服务器的规则始终一致。
+- 看日志：`journalctl -u snowball -n 50`。
+- 这台服务器的网址和 GitHub Pages 是两个站点，浏览器里保存的成就、衣柜和设置互不相通。
+
+已在干净的 Ubuntu 24.04 容器里用 Let's Encrypt 的测试服务 Pebble 验证：安装、重复安装、端口不通时的提示、续期换证书、重启恢复、有人时不更新、两个浏览器经 https 进入同一局。
+
 ## 没有验证的
 真实网络、真机（iPad、手机）、真正部署后的服务器。
