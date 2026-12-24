@@ -87,6 +87,9 @@ export class Stage {
     r.setRenderTarget(null); this.render(0, null); this._settle(2000);
   }
 
+  /** 进小屋之前先把那边的着色器编好 */
+  async prepare(scene, camera) { const r = this.renderer; if (!this.post) return; r.setRenderTarget(this.post.scene); let p = null; try { p = r.compileAsync(scene, camera); } catch (e) { console.warn('预编译失败', e); } r.setRenderTarget(null); if (p) await p.catch(() => {}); this._settle(2000); }
+
   setQuality(q) {
     const auto = q === 'auto', next = auto ? this._guess() : q; this.auto = auto; this._relax(); this._perf.lock30 = false;
     if (next === this.quality) { this.scale = 1; return; }

@@ -190,6 +190,8 @@ export class HomeView {
   // ---------- 装修 ----------
   /** 打开装修：在副本上改，save 时由界面交给服务器 */
   startEdit() { if (this.edit) return; if (this.me?.s >= 0) this._stand(this.me); if (this.me) { this.me.path = []; this.me.goal = null; } this.edit = { list: copy(this.lay), sel: -1, dirty: false }; this.off.clear(); this.cam.wd = Math.max(this.cam.wd, 11.5); this.cam.wp = Math.max(this.cam.wp, 0.82); this._build(); }
+  /** 断线重连后接着改刚才那份清单 */
+  reuse(list, dirty) { this.edit.list = copy(list); this.edit.dirty = !!dirty; this._build(); }
   /** 关上装修；keep 为 false 时恢复原样 */
   endEdit(keep) { const E = this.edit; if (!E) return; this.select(-1); this.edit = null; this.drag = null; if (keep) this.lay = E.list; this.cam.wd = 9; this.cam.wp = 0.66; this._build(); }
   select(k) { const E = this.edit; if (!E || k === E.sel) return; E.sel = k; this._paint(); this.ev('select', k < 0 ? null : { k, id: E.list[k].i }); }
