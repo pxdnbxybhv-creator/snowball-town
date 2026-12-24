@@ -85,14 +85,14 @@ test('小镇：基地与刷新点可达、不在碰撞体里，两队到中线�
 
 test('整局模拟：无 NaN、不越界、有人送达、每次都从自己那边重生、可复现', () => {
   const play = () => {
-    const w = new World(LAYOUT), n = MODES.grab.players, m = new Match({ world: w, layout: LAYOUT, mode: 'grab', seed: 77, roster: Array.from({ length: n }, (_, i) => ({ name: 'P' + i, team: i % 2, bot: true })) }), b = new Bots(m, 'normal', 78), log = [];
+    const w = new World(LAYOUT), n = MODES.grab.players, m = new Match({ world: w, layout: LAYOUT, mode: 'grab', seed: 77, roster: Array.from({ length: n }, (_, i) => ({ name: 'P' + i, team: i % 2, bot: true })) }), b = new Bots(m, 'normal', 78), log = [], held = new Set();
     for (let k = 0; k < (MODES.grab.time + 70) / TICK && m.state !== 'over'; k++) {
       b.update(TICK); m.step(TICK);
-      for (const e of m.drain()) { if (e.type === 'deliver') log.push(e.t.toFixed(3) + ':' + e.p); if (e.type === 'spawn') assert.ok((m.players[e.p].x < 0) === (m.players[e.p].team === 0)); if (e.type === 'shoot' || e.type === 'throw') assert.equal(m.players[e.p].parcel, -1); }
+      for (const e of m.drain()) { if (e.type === 'deliver') log.push(e.t.toFixed(3) + ':' + e.p); if (e.type === 'spawn') assert.ok((m.players[e.p].x < 0) === (m.players[e.p].team === 0)); if (e.type === 'parcelTake') held.add(e.p); if (e.type === 'parcelDrop' || e.type === 'deliver') held.delete(e.p); if (e.type === 'shoot' || e.type === 'throw') assert.ok(!held.has(e.p), '扛着礼包开了火'); }
       if (k % 30 === 0) for (const p of m.players) { assert.ok(Number.isFinite(p.x + p.y + p.z + p.hp + p.snow)); assert.ok(p.x >= LAYOUT.bounds.minX && p.x <= LAYOUT.bounds.maxX); }
       assert.ok(m.grab.parcels.length <= GRAB.max); for (const q of m.grab.parcels) if (q.by >= 0) assert.equal(m.players[q.by].parcel, q.id);
     }
     assert.equal(m.state, 'over'); return { log, score: [...m.teamScore] };
   };
-  const a = play(), b = play(); assert.deepEqual(a, b); // 送达件数的下限等电脑玩家学会搬运后再加
+  const a = play(), b = play(); assert.deepEqual(a, b); assert.ok(a.log.length >= 6, `只送到 ${a.log.length} 件`);
 });

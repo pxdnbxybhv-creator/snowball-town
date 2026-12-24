@@ -77,7 +77,7 @@ export const PICKUPS = {
 export const MODES = {
   ffa: { name: '个人战', en: 'Free-for-all', players: 8, target: 12, time: 300 },
   team: { name: '团队战', en: 'Team Battle', players: 10, target: 45, time: 360 },
-  grab: { name: '抢礼物', en: 'Gift Grab', players: 10, target: 8, time: 300 },   // target 为件数；规则见 docs/GRAB.md
+  grab: { name: '抢礼物', en: 'Gift Grab', players: 10, target: 12, time: 300 },   // target 为件数；规则见 docs/GRAB.md
   xmas: { name: '圣诞特供', en: 'Christmas Special', players: 10, humans: 6, target: 0, time: 300 },
 };
 export const OVERTIME = 60;

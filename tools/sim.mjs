@@ -27,6 +27,8 @@ export function runMatch({ mode, diff, seed, human = null, world = null, onStep 
     mode, diff, seed, ko: W(), koHead: 0, shots: W(), hits: W(), ttk: W(), ttkN: W(), reach: n, first: Array.from({ length: n }, () => [0, null, null, null]), hold: W(),
     pick: {}, props: 0, self: 0, stuck: 0, idle: 0, alive: 0, noFight: 0, goals: {}, crowd: 0, crowdN: 0, maxCrowd: 0, nan: 0, oob: 0, cpu: 0, steps: 0, flips: 0, upCancel: 0, upStart: 0, upgrades: 0,
   };
+  if (m.grab) out.grab = { spawn: 0, take: 0, put: 0, hit: 0, ko: 0, gone: 0, deliver: [0, 0], carry: 0, wait: 0, waitN: 0, field: 0, dead: 0, lead: 0, runs: [], tiers: 0 }; // 抢礼物
+  const grabAt = new Map(); let lead = 0;
   const eng = new Map(), hitOf = new Set(), st = m.players.map(() => ({ x: 0, z: 0, t: 0, idle: 0, stuck: 0, lastAct: 0, mx: 0, mz: 0 }));
   const max = (m.rules.time + 70) / TICK; let t0 = 0;
   for (let k = 0; k < max && m.state !== 'over'; k++) {
@@ -40,10 +42,14 @@ export function runMatch({ mode, diff, seed, human = null, world = null, onStep 
         if (e.victim === e.attacker) { out.self++; continue; }
         out.ko[e.slot]++; if (e.head) out.koHead++; const key = e.attacker * 100 + e.victim, g = eng.get(key); if (g) { out.ttk[e.slot] += m.time - g.s; out.ttkN[e.slot]++; eng.delete(key); }
       } else if (e.type === 'upgrade') { out.upgrades++; if (out.first[e.p][e.tier] === null) out.first[e.p][e.tier] = m.time - t0; } else if (e.type === 'upgradeStart') out.upStart++; else if (e.type === 'upgradeCancel') out.upCancel++;
-      else if (e.type === 'pickup') out.pick[e.effect] = (out.pick[e.effect] || 0) + 1; else if (e.type === 'propBreak') out.props++;
+      else if (out.grab && (e.type.startsWith('parcel') || e.type === 'deliver')) {
+        const g = out.grab, k = e.id; if (e.type === 'parcelSpawn') { g.spawn++; grabAt.set(k, { s: m.time, c: 0 }); } else if (e.type === 'parcelTake') { g.take++; const q = grabAt.get(k); if (q.s) { g.wait += m.time - q.s; g.waitN++; q.s = 0; q.f = m.time; } } else if (e.type === 'parcelDrop') g[e.why]++; else if (e.type === 'parcelGone') g.gone++;
+        else { g.deliver[e.team]++; g.runs.push(m.time - grabAt.get(k).f); const d = Math.sign(m.teamScore[0] - m.teamScore[1]); if (d && d !== lead) { if (lead) g.lead++; lead = d; } }
+      } else if (e.type === 'pickup') out.pick[e.effect] = (out.pick[e.effect] || 0) + 1; else if (e.type === 'propBreak') out.props++;
     }
     if (m.state !== 'playing') continue;
     if (k % 6 === 0) {
+      if (out.grab) { out.grab.field += m.grab.parcels.length; out.grab.carry += m.grab.parcels.filter((q) => q.by >= 0).length; }
       let fighting = 0;
       for (const b of bots.brains) {
         const p = b.p, s = st[p.id]; if (!p.alive) { s.t = m.time; s.x = p.x; s.z = p.z; s.idle = s.stuck = 0; continue; }
@@ -126,6 +132,11 @@ function print(mode, diff, R, human) {
   const reach = [1, 2, 3].map((t) => { const a = R.flatMap((r) => r.first.map((f) => f[t]).filter((v) => v !== null)); return `${WEAPONS[t].name} ${pc(a.length / (N * n))}（平均 ${(a.reduce((x, y) => x + y, 0) / Math.max(1, a.length)).toFixed(0)}s）`; });
   console.log('用上过：' + reach.join('  '));
   if (mode === 'ffa') console.log(`击倒数 第一 ${avg((r) => r.scores[0]).toFixed(1)}  第二 ${avg((r) => r.scores[1]).toFixed(1)}  中位 ${avg((r) => r.scores[n >> 1]).toFixed(1)}  末位 ${avg((r) => r.scores[n - 1]).toFixed(1)}`); else console.log(`比分 胜方 ${avg((r) => Math.max(...r.team)).toFixed(1)}  负方 ${avg((r) => Math.min(...r.team)).toFixed(1)}  个人第一 ${avg((r) => r.scores[0]).toFixed(1)}  末位 ${avg((r) => r.scores[n - 1]).toFixed(1)}`);
+  if (R[0].grab) {
+    const G = (f) => avg((r) => f(r.grab)), dl = R.map((r) => r.grab.deliver[0] + r.grab.deliver[1]), runs = R.flatMap((r) => r.grab.runs), win = (k) => R.filter((r) => r.winner === k).length;
+    console.log(`礼包/局 出现 ${G((g) => g.spawn).toFixed(1)}  捡起 ${G((g) => g.take).toFixed(1)}  送达 ${avg((r) => r.grab.deliver[0] + r.grab.deliver[1]).toFixed(1)}（最少 ${Math.min(...dl)}）  被打掉 ${G((g) => g.hit).toFixed(1)}  倒下掉 ${G((g) => g.ko).toFixed(1)}  放下 ${G((g) => g.put).toFixed(1)}  没人捡 ${G((g) => g.gone).toFixed(1)}`);
+    console.log(`第一次捡起前等 ${(sum((r) => r.grab.wait) / Math.max(1, sum((r) => r.grab.waitN))).toFixed(1)}s  从捡起到送达 中位 ${runs.length ? q(runs, 0.5).toFixed(0) : '-'}s  P90 ${runs.length ? q(runs, 0.9).toFixed(0) : '-'}s  场上平均 ${(sum((r) => r.grab.field) * 0.1 / sum((r) => r.dur)).toFixed(1)} 个，其中扛着 ${(sum((r) => r.grab.carry) * 0.1 / sum((r) => r.dur)).toFixed(1)} 个  领先易手 ${G((g) => g.lead).toFixed(1)} 次  西队胜 ${win(0)} 东队胜 ${win(1)} 平 ${win(-1)}`);
+  }
   const pk = {}; R.forEach((r) => { for (const k in r.pick) pk[k] = (pk[k] || 0) + r.pick[k] / N; }); console.log('道具/局 ' + Object.entries(pk).map(([k, v]) => `${k} ${v.toFixed(1)}`).join('  ') + `  打碎雪墙 ${avg((r) => r.props).toFixed(1)}  升级 ${avg((r) => r.upgrades).toFixed(1)}  升级被打断 ${pc(sum((r) => r.upCancel) / Math.max(1, sum((r) => r.upStart)))}`);
   const al = sum((r) => r.alive), gs = {}; R.forEach((r) => { for (const k in r.goals) gs[k] = (gs[k] || 0) + r.goals[k]; }); console.log(`行为 卡住 ${pc(sum((r) => r.stuck) / al)}(${(100 * sum((r) => r.stuck) / al).toFixed(2)})  发呆 ${(100 * sum((r) => r.idle) / al).toFixed(2)}%  非战斗掉头/分 ${(sum((r) => r.flips) / (al * 0.1 / 60)).toFixed(1)}  全场无交火 ${pc(sum((r) => r.noFight) / (sum((r) => r.steps) / 6))}  目标 ${Object.entries(gs).sort((a, b) => b[1] - a[1]).map(([k, v]) => k + ' ' + pc(v / al)).join(' ')}`);
   const ps = {}; R.forEach((r) => { for (const k in r.persona) (ps[k] = ps[k] || []).push(...r.persona[k]); }); console.log('性格平均击倒 ' + Object.entries(ps).map(([k, v]) => `${k} ${(v.reduce((a, b) => a + b, 0) / v.length).toFixed(1)}`).join('  ') + `  NaN ${sum((r) => r.nan)}  越界 ${sum((r) => r.oob)}  每步耗时 ${(sum((r) => r.cpu) / sum((r) => r.steps)).toFixed(3)}ms`);

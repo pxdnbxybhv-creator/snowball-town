@@ -6,6 +6,7 @@ import { PLAYER, WEAPONS, SNOW, PICKUPS, DIFFICULTY, armOf } from '../config.js'
 import { mulberry, wrapAngle, clamp } from '../core/util.js';
 import { Nav } from './nav.js';
 import { ghoulBrain } from './xmasbot.js';
+import { Crew, grabOffer, grabGoal } from './grabbot.js';
 
 // aggr 好斗；range 交战距离倍率；want 对“升到手枪/步枪/火箭筒”的渴望；caution 惜命；hand 近战爱用徒手的概率；aim 误差倍率
 const PERSONAS = {
@@ -41,12 +42,14 @@ export class Bots {
     this.team = match.mode !== 'ffa';      // 有队友（团队战、圣诞特供）
     this.rel = opt.relative ? { foe: DIFFICULTY[difficulty] || DIFFICULTY.normal, mate: DIFFICULTY.normal } : null;
     this.opt = opt;
+    this.crew = match.grab ? new Crew(match) : null; // 抢礼物的分工
   }
 
   /** 每个模拟步在 match.step() 之前调用，写 player.cmd */
   update(dt) {
     const n = this.brains.length; if (!n) return;
     this.budget = 1;                       // 每步最多一次 A*
+    if (this.crew) this.crew.update(this.match.time);
     this.watch.fill(0);
     for (const b of this.brains) if (b.p.alive && b.target >= 0) this.watch[b.target]++;
     if (this.rel) { const me = this.match.players[0]; for (const b of this.brains) if (this.opt.skill?.[b.p.id] === undefined) b.sk = this.match.isEnemy(me, b.p) ? this.rel.foe : this.rel.mate; }
@@ -85,6 +88,7 @@ class Brain {
     if (m.x && p.team === 1) { if (!this.g) { this.release(); this.target = -1; } return ghoulBrain(this, dt, t); } // 圣诞特供的捣蛋鬼
     this.sense(t);
     if (this.target >= 0 && !m.players[this.target].alive) { this.target = -1; this.area = null; this.thinkT = Math.min(this.thinkT, 0.1 + this.rng() * 0.25); }
+    if (m.grab && (p.parcel >= 0) !== (this.goal.type === 'carry')) { this.thinkT = 0; if (p.parcel < 0) this.goal.done = true; } // 刚扛起或刚脱手：马上重新决定
     this.thinkT -= dt;
     if (this.thinkT <= 0 && t > this.wait) { this.thinkT = this.sk.think * (0.7 + this.rng() * 0.6); this.think(t); }
     this.act(dt, t);
@@ -148,6 +152,7 @@ class Brain {
       let v = 60 - d * (0.9 - 0.25 * (this.per.range - 1)) - age * 7 + (s.known ? 22 : 0) + (mine ? 9 : 0) + (revenge ? 16 : 0);
       const h = o.dmgFrom.get(p.id); if (h && t - h.t < 5) v += Math.min(18, h.d * 0.25);
       if (s.vis && t < o.protectUntil) v -= 45;
+      if (m.grab && o.parcel >= 0) v += 26;  // 抢礼物：先打扛着礼包的人
       const crowd = this.ai.watch[o.id] - (mine ? 1 : 0);
       v -= crowd * 8;
       if (!o.bot && crowd >= this.sk.crowd && !(revenge && d < 22) && d > 7) v -= this.ai.team ? 42 : 60;
@@ -162,6 +167,10 @@ class Brain {
     if (this.ai.team) for (const b of this.ai.brains) if (b !== this && b.p.alive && b.p.team === p.team && b.target >= 0) { // 队友报点
       const e = b.seen[b.target], s = this.seen[b.target]; if (e.known && t - s.t > 1.5 && Math.hypot(b.p.x - p.x, b.p.z - p.z) < 45) { s.x = e.x; s.y = e.y; s.z = e.z; s.vx = s.vz = 0; s.t = t - 0.9; }
       if (t - b.underT < 1.5) this.help = { x: b.p.x, z: b.p.z, t };
+    }
+    if (m.grab) {
+      if (p.parcel >= 0) { this.target = -1; this.area = null; if (G.type !== 'carry' || G.done || t > G.until) this.begin({ type: 'carry' }, t, null); return; } // 扛着礼包：只管回家
+      for (const o of m.players) if (o.alive && o.parcel >= 0 && m.isEnemy(p, o)) { const s = this.seen[o.id]; if (t - s.t > 1.2 && Math.hypot(o.x - p.x, o.z - p.z) < 40) { s.x = o.x; s.y = o.y; s.z = o.z; s.vx = s.vz = 0; s.t = t - 0.9; } } // 扛礼包的人位置是公开的
     }
     const prev = this.target; this.target = this.pickTarget(t);
     if (this.target !== prev) { this.head = rng() < this.sk.head; this.line = false; this.lineT = 0; if (this.target >= 0 && prev >= 0) this.fireT = Math.max(this.fireT, t + this.sk.react[0] * 0.5); }
@@ -187,8 +196,9 @@ class Brain {
     if (it) offer('take', iv, it);
     if (this.ai.team && !vis && this.help && t - this.help.t < 4 && Math.hypot(this.help.x - p.x, this.help.z - p.z) > 9) offer('help', 36 + 16 * aggr - Math.hypot(this.help.x - p.x, this.help.z - p.z) * 0.5);
     if (m.x && !fin && !vis) { const g = this.mate(); if (g && g.d > 11) offer('regroup', 30 + Math.min(26, g.d * 0.7), g); }   // 圣诞特供：人类抱团
+    if (m.grab) grabOffer(this, offer, vis, hp, under);
     offer('roam', 22 + 14 * aggr);
-    if (best.type === G.type && !G.done && t < G.until && !(best.type === 'hunt' && Math.hypot(G.x - s.x, G.z - s.z) > 5) && !(best.type === 'take' && G.id !== best.extra.id)) return;
+    if (best.type === G.type && !G.done && t < G.until && !(best.type === 'hunt' && Math.hypot(G.x - s.x, G.z - s.z) > 5) && !((best.type === 'take' || best.type === 'fetch') && G.id !== best.extra.id)) return;
     this.begin(best, t, s);
   }
 
@@ -203,6 +213,7 @@ class Brain {
     else if (type === 'take') { const q = choice.extra; g = { x: q.x, y: q.y, z: q.z, id: q.id, reach: 0.4, until: t + 9 }; this.take('i' + q.id); }
     else if (type === 'help') g = { x: this.help.x, y: p.y, z: this.help.z, reach: 7, until: t + 6 };
     else if (type === 'regroup') { const q = choice.extra.p; g = { x: q.x, y: q.y, z: q.z, reach: 6, until: t + 3 }; }
+    else if (type === 'carry' || type === 'fetch' || type === 'cut' || type === 'escort') g = grabGoal(this, type, choice.extra, t);
     if (!g) g = this.roamSpot(t);
     g.type = g.type || type; g.done = false; g.arrived = false; g.reach = g.reach || 0.7; this.goal = g;
     if (type !== 'fight' && type !== 'upgrade') this.go(g.x, g.y, g.z); else this.path = null;
@@ -352,6 +363,7 @@ class Brain {
           G.done = true; this.thinkT = Math.min(this.thinkT, 0.05);
         }
       } else if (G.type === 'take') { let on = false; for (const q of m.pickups) if (q.id === G.id && q.active) on = true; if (!on) { G.done = true; this.thinkT = Math.min(this.thinkT, 0.05); } }
+      else if (G.type === 'fetch') { const q = m.grab.get(G.id); if (!q || q.by >= 0) { G.done = true; this.thinkT = Math.min(this.thinkT, 0.05); } }
       if (G.type === 'heal' && G.id !== undefined && p.hp > 94) G.done = true;
       // 赶路时被打：轻微左右晃
       if (under && !there && (mx || mz) && sk.strafe > 0.5) { const q = Math.sin(t * 5 + p.id) * 0.55 * sk.strafe; const ox = mx; mx += -mz * q; mz += ox * q; }
@@ -367,6 +379,7 @@ class Brain {
     if (vis) this.area = null;
     if (shoot) this.trigger(t, o, s, d); else if (this.area && !collect && !busy) this.areaFire(t); else { this.burst = 0; if (p.charging && G.type === 'hunt' && sk.think < 0.6 && p.charge < 1) { /* 转角前先蓄着 */ } else c.fire = false; }
     if (p.slot > 0 && !vis && !p.reloading && !collect && p.mag[p.slot] < m.magOf(p, p.slot) * 0.55 && p.snow >= armOf(p.slot).snowPerRound && t - (s ? s.t : -9) > 0.8) c.reload = true;
+    if (p.parcel >= 0) c.fire = c.reload = false; // 扛着礼包：开火键是放下，别误按
     if (collect && !p.charging) { c.fire = false; c.collect = true; mx = mz = 0; }
 
     // 世界方向 → 相对视角
