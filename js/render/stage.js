@@ -30,6 +30,8 @@ export class Stage {
     this.auto = settings.quality === 'auto'; this.quality = this.auto ? this._guess() : settings.quality;
     this.time = 0; this.exposure = 1.12; this.scale = 1; this.hurt = 0; this.focus = 0; this._hurtT = 0; this._focusT = 0;
     this.flashes = Array.from({ length: MAX_FLASH }, () => ({ life: 0, max: 1, c: new THREE.Vector3(), p: new THREE.Vector4() }));
+    /** 家园的场景与相机（js/home/scene.js）；为空时画小镇 */
+    this.room = /** @type {{scene:any,camera:any}|null} */ (null);
     this.feet = new Map(); this.loaded = false; this._v = new THREE.Vector3(); this.hz = 60; this._perf = { last: 0, ema: 0, dev: 0, good: 0, bad: 0, hold: 0, cap: 1, tick: 0, no120: 0, back: 15, skip: 0, fails: 0, from: '', lock30: false, screen: '' };
     canvas.addEventListener('webglcontextlost', (e) => { e.preventDefault(); this.lost = true; });
     canvas.addEventListener('webglcontextrestored', () => { this.lost = false; this._restore(); });
@@ -183,10 +185,12 @@ export class Stage {
     r.shadowMap.autoUpdate = false; if (this._n % (this.quality === 'low' ? 3 : 2) === 0 || this._n < 4 || dt === 0) r.shadowMap.needsUpdate = true;
     const S = this.post.scene, w = Math.max(2, Math.round((this.pw * this.scale) / 2) * 2), h = Math.max(2, Math.round((this.ph * this.scale) / 2) * 2), vw = Math.min(w, S.width), vh = Math.min(h, S.height);
     S.viewport.set(0, 0, vw, vh); S.scissor.set(0, 0, vw, vh); S.scissorTest = vw < S.width || vh < S.height;
-    this.sky.update(Math.max(1, vh / 720)); this.snow.update(this.camera, vh, view);
-    r.setRenderTarget(S); r.render(this.scene, this.camera);
+    // 在家园里时画小屋的场景，小镇的天空、雪花不用算
+    const H = this.room, cam = H ? H.camera : this.camera;
+    if (H) { const a = css[0] / css[1]; if (Math.abs(cam.aspect - a) > 1e-3) { cam.aspect = a; cam.updateProjectionMatrix(); } } else { this.sky.update(Math.max(1, vh / 720)); this.snow.update(this.camera, vh, view); }
+    r.setRenderTarget(S); r.render(H ? H.scene : this.scene, cam);
     const U = this.post.comp.uniforms; U.uHurt.value = this.hurt; U.uFocus.value = Math.max(this.focus, view?.ads || 0); U.uExposure.value = this.exposure;
-    this.post.render(vw / S.width, vh / S.height, this.time, this.camera.aspect); r.setRenderTarget(null);
+    this.post.render(vw / S.width, vh / S.height, this.time, cam.aspect); r.setRenderTarget(null);
   }
 
   /** 切屏、换画面、改尺寸之后先稳定一会儿再评估帧率，长帧不算数 */
