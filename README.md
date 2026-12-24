@@ -87,6 +87,16 @@ python3 -m http.server 8000
 - `node tools/stamp.mjs`：发布前更新版本号，避免浏览器缓存混用新旧文件
 - 界面文案用 `L('中文', 'English')`，见 `js/core/i18n.js`；改中文文案后要重跑 `assets/ui/build/subset_font.py`
 
+## 版权 · Copyright
+
+© 2026 落鸿。**保留所有权利**，完整说明见 [LICENSE](LICENSE)。
+
+- 欢迎免费游玩、分享游戏链接，也欢迎浏览代码。
+- 未经作者书面同意，不得复制、修改、重新发布或用于任何商业用途。想改编或使用，请先在本仓库提 Issue 联系作者。
+- 本游戏完全免费。如果有人向你收费，那与作者无关。
+
+All rights reserved. You are welcome to play, share the link and read the code. Copying, modifying, redistributing or any commercial use needs the author's written permission first.
+
 ## 素材与许可
 
 外部素材均为 CC0 或 SIL OFL 许可，来源见 `docs/SOURCES.*.md`。圣诞曲目的作曲均在公有领域，由程序重新编配与合成。渲染引擎为 three.js（MIT，见 `vendor/THREE_LICENSE.txt`）。

@@ -97,6 +97,7 @@ button { background: none; border: 0; padding: 0; cursor: pointer; touch-action:
 .ticket:hover .ticket-paper { transform: translateY(-3px); }
 .keynav .ticket input:focus-visible + .ticket-paper, .padnav .ticket input:focus + .ticket-paper { box-shadow: inset 0 0 0 4px var(--gold); }
 .mode-note { font-size: 15px; line-height: 1.45; color: var(--ink-2); min-height: 1.45em; }
+.credit { margin-block: -5px -8px; text-align: center; font-size: 12.5px; line-height: 1.3; color: var(--ink-2); white-space: nowrap; }
 .menu-foot { display: grid; gap: 14px; } .field { display: flex; flex-direction: column; gap: 5px; } .field.name { flex-direction: row; align-items: center; gap: 12px; min-width: 0; } .lab { font-size: 14px; font-weight: 600; color: var(--ink-2); white-space: nowrap; }
 .field input[type=text] { width: 100%; height: 48px; padding: 0 12px; font-size: 17px; font-weight: 600; background: var(--paper); border: 0; border-bottom: 3px solid var(--pine); border-radius: 0; color: var(--ink); pointer-events: auto; -webkit-user-select: text; user-select: text; } .field input::placeholder { color: #7b7460; font-weight: 400; }
 .field input[type=text]:focus { outline: 3px solid var(--gold); outline-offset: 0; }
@@ -458,6 +459,8 @@ input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 30px;
   .menu-foot:has(.mates) { grid-template-columns: 98px 1fr; } .start-row { gap: 6px; } .btn.mates { min-width: 52px; font-size: 13.5px; padding-inline: 3px; } :lang(en) .menu-foot:has(.mates) .start.big { font-size: 17.5px; letter-spacing: .01em; } :lang(en) .room .btn.big { font-size: 20px; padding-inline: 8px; } .room-team .btn.slim { font-size: 15.5px; padding-inline: 4px; } :lang(en) .room-team .btn.slim { letter-spacing: 0; font-size: 14.5px; }
   .room-top { gap: 8px; } .room .room-top .btn { width: 100%; }
 }
+@media (max-height: 700px) and (orientation: portrait), (max-height: 560px) and (orientation: landscape) { .credit { margin-block: -5px -10px; font-size: 11.5px; line-height: 1.2; } }
+@media (max-height: 700px) and (orientation: portrait) { .menu-card { gap: 8px; } }
 @media (max-width: 374px) { .menu-foot:has(.mates) .start.big { font-size: 20px; } .room { gap: 9px; } .room-code { font-size: 32px; } .room-top > div { display: flex; align-items: baseline; gap: 10px; } .room-team li { min-height: 24px; } .room .btn { min-height: 46px; } .room .btn.big { min-height: 52px; } }
 
 /* ---------- 大厅联机条：在线人数、快速匹配、有人匹配时的通知 ---------- */

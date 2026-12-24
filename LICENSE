@@ -1,0 +1,69 @@
+圣诞雪仗 Snowball Town
+版权所有 © 2026 落鸿（GitHub: pxdnbxybhv-creator）。保留所有权利。
+Copyright © 2026 落鸿 (GitHub: pxdnbxybhv-creator). All rights reserved.
+
+
+中文
+
+1. 你可以做的事
+   - 通过作者提供的网址免费游玩本游戏；
+   - 分享这些网址，以及自己游玩时的截图和录像；
+   - 在 GitHub 上浏览本仓库的代码，以及按 GitHub 服务条款在站内 fork。
+
+2. 未经作者事先书面同意，不得做的事
+   - 复制、修改、改编本项目的代码、美术、文案或音乐编配，或制作衍生作品；
+   - 在作者提供的网址之外重新发布、部署、镜像、打包或分发本项目的全部或部分；
+   - 将本项目的全部或部分用于任何商业用途，包括但不限于售卖、收费游玩、
+     植入广告、引流变现，或作为付费产品、课程、服务的一部分；
+   - 删除或改动作者署名与版权说明，或声称本项目是自己的作品。
+
+3. 第三方内容
+   本项目使用的第三方内容仍按各自的许可证授权，不受上述限制，包括：
+   - three.js（MIT，见 vendor/THREE_LICENSE.txt）；
+   - 站酷快乐体、Londrina Solid 等字体及其修改版（SIL OFL 1.1，见 assets/ui/OFL.txt）；
+   - Poly Haven、ambientCG 的贴图素材（CC0 1.0，见 docs/SOURCES.*.md）；
+   - 已进入公有领域的圣诞曲目旋律。
+
+4. 申请授权
+   想使用、改编或合作，请先在本仓库提交 Issue 联系作者：
+   https://github.com/pxdnbxybhv-creator/snowball-town/issues
+
+5. 免责
+   本项目按现状提供，不附带任何明示或默示的担保。在法律允许的范围内，
+   作者不对因使用本项目而产生的损失承担责任。
+
+
+English
+
+1. You may
+   - play the game for free at the addresses provided by the author;
+   - share those addresses, and screenshots or recordings of your own play;
+   - read the code in this repository on GitHub, and fork it within GitHub as
+     GitHub's Terms of Service allow.
+
+2. Without the author's prior written permission, you may not
+   - copy, modify or adapt the code, artwork, text or musical arrangements, or
+     make derivative works from them;
+   - republish, deploy, mirror, package or distribute all or part of this
+     project anywhere other than the addresses provided by the author;
+   - use all or part of this project for any commercial purpose, including
+     selling it, charging for play, adding advertising, or including it in a
+     paid product, course or service;
+   - remove or alter the author credit or copyright notices, or present this
+     project as your own work.
+
+3. Third-party content
+   Third-party content remains under its own licence and is not restricted by
+   section 2: three.js (MIT, vendor/THREE_LICENSE.txt); the ZCOOL KuaiLe and
+   Londrina Solid fonts and their modified versions (SIL OFL 1.1,
+   assets/ui/OFL.txt); textures from Poly Haven and ambientCG (CC0 1.0,
+   docs/SOURCES.*.md); and melodies in the public domain.
+
+4. Permission
+   To use, adapt or collaborate on this project, please open an issue first:
+   https://github.com/pxdnbxybhv-creator/snowball-town/issues
+
+5. No warranty
+   This project is provided "as is", without warranty of any kind, express or
+   implied. To the extent permitted by law, the author is not liable for any
+   loss arising from its use.
