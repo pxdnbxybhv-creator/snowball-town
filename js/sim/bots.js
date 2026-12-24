@@ -6,6 +6,7 @@ import { PLAYER, WEAPONS, SNOW, PICKUPS, DIFFICULTY, armOf } from '../config.js'
 import { mulberry, wrapAngle, clamp } from '../core/util.js';
 import { Nav } from './nav.js';
 import { ghoulBrain } from './xmasbot.js';
+import { siegeBrain } from './siegebot.js';
 import { Crew, grabOffer, grabGoal } from './grabbot.js';
 
 // aggr 好斗；range 交战距离倍率；want 对“升到手枪/步枪/火箭筒”的渴望；caution 惜命；hand 近战爱用徒手的概率；aim 误差倍率
@@ -93,6 +94,7 @@ class Brain {
     if (this.dead) this.reset();
     c.slot = -1; c.jump = c.reload = c.collect = c.upgrade = false;
     if (m.state !== 'playing') { c.mx = c.mz = 0; c.fire = false; if (this.scanT < t) { this.scanT = t + 0.8 + this.rng() * 1.5; this.scan = p.yaw + (this.rng() - 0.5) * 0.9; } this.view(dt, this.scan, 0, 3); c.yaw = this.yaw; c.pitch = this.pitch; return; } // 倒数时四下张望
+    if (m.siege) return siegeBrain(this, dt, t);   // 无尽抵御：守塔
     if (m.x && p.team === 1) { if (!this.g) { this.release(); this.target = -1; } return ghoulBrain(this, dt, t); } // 圣诞特供的捣蛋鬼
     this.sense(t);
     if (this.target >= 0 && !m.players[this.target].alive) { this.target = -1; this.area = null; this.thinkT = Math.min(this.thinkT, 0.1 + this.rng() * 0.25); }

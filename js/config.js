@@ -79,6 +79,7 @@ export const MODES = {
   team: { name: '团队战', en: 'Team Battle', players: 10, target: 45, time: 360 },
   grab: { name: '抢礼物', en: 'Gift Grab', players: 10, target: 12, time: 300 },   // target 为件数；规则见 docs/GRAB.md
   xmas: { name: '圣诞特供', en: 'Christmas Special', players: 10, humans: 6, target: 0, time: 300 },
+  siege: { name: '无尽抵御', en: 'Endless Defense', players: 5, target: 0, time: 0 },   // 合作守塔，没有时限；规则见 docs/ENDLESS.md，数值在 js/data/siege.js
 };
 export const OVERTIME = 60;
 export const COUNTDOWN = 3;
