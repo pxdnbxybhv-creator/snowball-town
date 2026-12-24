@@ -59,6 +59,10 @@
 | `js/sim/game.js` | `this.siege` 与各处钩子：`init / pre / mend / act / fly / tick / dispose`，出生点、武器伤害倍率、弹匣、拥有的武器、爆炸波及 |
 | `js/sim/bots.js` | `Brain.update` 开头一行：这个模式交给 `siegeBrain` |
 | `js/config.js` | `MODES.siege` |
+| `js/render/siege-models.js`（新） | 塔（6 级、4 种边长）、炮塔、设施、陷阱、飞艇和捣蛋鬼随身物件的几何体，全部用 `town.mat` |
+| `js/render/siege.js`（新） | `SiegeView`：对局里的塔、炮塔、陷阱、捣蛋鬼姿势、血条、预警圈、光束、飞艇、南瓜雪人残骸；`poseMobs(match, a, dt)` 算显示位置 |
+| `js/render/characters.js`、`char/anim.js`、`char/extras.js` | 捣蛋鬼用的角色池 `mob / dropMob`、大小 `kid.size`、动作 `man helm climb hang carry shield`、每帧回调 `characters.extra` |
+| `js/map/town.js`、`js/map/dynamic.js` | 中央的树和礼物单独成一块，这个模式里隐藏；几个造型函数改为导出 |
 | `tools/siege-sim.mjs`（新） | 批量模拟与炮塔对比 |
 | `tools/siege.test.mjs`（新） | 规则测试 |
 | `tools/stamp.mjs` | 联机版本号把 `js/data/siege.js` 也算进去 |
@@ -134,11 +138,37 @@ node tools/siege-sim.mjs duel 8                   # 托管与真人操作的炮�
 
 ## 9. 验证情况与已知问题
 - 规则测试 21 项通过；原有测试 99 项通过；原有模式同种子一致。
-- **画面、触屏手感、手机布局没有人看过**：开发环境里没有可用的浏览器。
+- `tools/home.test.mjs` 里“写满会换快照”一项，在几套测试同时跑、机器很忙时失败过一次（旧流水文件还没删完就检查了）；单独连跑三次都通过。这个模式没有改家园的代码。
+- 显示层在 Node 里用假的画布跑过三局（1、2、4 人，守到第 12 至 16 波）：没有报错，没有无效坐标，`SiegeView` 和捣蛋鬼合计最多 63 个网格。姿势和造型用软件光栅出图看过。
+- **真实画面、触屏手感、手机布局没有人看过**：开发环境里没有可用的浏览器。
+- **显示层还没有接进 `js/main.js`**：游戏里目前看不到这个模式，菜单里也没有入口，其他模式照旧。
 
 ## 10. 进度
 - [x] 规则、数值、电脑守塔、批量模拟、规则测试
 - [ ] 画面、界面和操作（单人从头玩到尾）
-- [ ] 联机
+  - [x] 模型、捣蛋鬼姿势、`SiegeView`
+  - [ ] 特效、界面、操作、镜头、声音、接进主循环（见第 11 节）
+- [ ] 联机（见第 12 节）
 - [ ] README 与 CONTRACT 的模式列表
 - [ ] 真机试玩，由用户决定是否合并
+
+## 11. 接下来怎么做：单人能从头玩到尾
+按这个顺序做，每做完一步都能运行。
+
+1. **特效 `js/render/fx.js`**：雪球的 `slot` 在这个模式里会出现 7（冰雹炮）、8（雪弹炮）、9（极光）、10 和 11（捣蛋鬼扔的，`owner` 为 −1、`foe` 是捣蛋鬼编号）。凡是用 `slot` 查武器表或外观的地方（`_track`、`on_shoot`、`on_impact`、`on_hit`、`_ghost`、`_instant`、`_shots`、`_shed`）先过一遍 `const LOOK = [0,1,2,3,4,5,6,2,3,2,0,3]`，凡是 `match.players[e.owner]` 都要防 `owner` 为 −1。`_color` 加一支：自己冰蓝，队友浅色，捣蛋鬼橙紫。`on_explode` 见到 `e.kind` 会转给 `_xboom`，要把 `mortar big salvo works snowman` 分出去。新文件 `js/render/fx/siege.js` 照 `fx/xmas.js` 的写法混入，`update` 里加 `if (match.siege) this._siege(dt, view, match)`。事件清单见第 5 节。
+2. **主循环 `js/main.js`**：`boot()` 里在 `characters` 之后建 `siegeView = new SiegeView(stage, world, town, characters)`；`enter()` 里 `characters.setMatch` 之后调 `siegeView.setMatch(match)`，`toLobby()` 里传 `null`；事件循环加 `siegeView.onEvent(e, match)`；每帧先 `poseMobs(match, view.alpha, dt)`（联机时由联机层算），再 `characters.update`，最后 `siegeView.update(dt, view, match)`，顺序不能反。`startMatch` 单人时名单只有 1 人、不补电脑，`rules: { level: 难度 }`；`toResults` 单独一支：守住几波、击退数、金币，`won` 为守满 10 波。
+3. **镜头 `js/control/camera.js`**：`look()` 的辅助瞄准和 `_aim()` 只遍历 `match.players`，要加上 `match.siege.mobs.list`（半径 `q.r`、身高 `q.hh`、头 `q.headY`，显示位置 `q.rx/ry/rz`）；坐上炮塔或在指挥位时镜头抬高拉远，并跳过“枪口被挡住”的检查。
+4. **操作 `js/control/input.js`**：E 上下炮塔和指挥位（已有 `cmd.collect`）；B 打开商店；6 至 9 用道具；放陷阱时开火为放下、右键或 Esc 取消（`siegeView.place = {id,x,z,yaw,ok}` 会画出虚影，能不能放问 `siege.canTrap(id,x,z)`）。触屏按钮用 `data-act`。
+5. **界面，新文件 `js/ui/siege.js`**：塔的血条、第几波与倒计时、下一波来向和主题（`siege.next`）、金币、道具；备战时的商店（共建、我的装备、陷阱、道具四页，价格和能不能买一律问 `siege.quote(key)`，下单用 `siege.order(pid, o)`，返回空字符串即成功）；准备好了按钮；结算页。`js/ui/menu.js` 加模式卡片与玩法说明，文字都用 `L(中文, 英文)`。
+6. **小地图、名牌、声音**：小地图画塔、陷阱和捣蛋鬼；声音可先复用现有音色，至少要有开炮、爆炸、来袭、塔受伤、金币。
+7. 跑 `node tools/stamp.mjs`、第 7 节的全部测试和 `tools/same.mjs`，更新本文件与 README、CONTRACT，提交推送。
+
+已知的小事：标题字体只收了用到的字，“塔、御、陷阱”等字可能换成系统字体显示；重建字体子集要装 fonttools 等工具并下载字体，需先得到用户同意。
+
+## 12. 接下来怎么做：联机
+- 服务器权威、60 步每秒，照 `js/net/xmas.js` 的打包和读取写一份 `js/net/siege.js`；`NET_MODES` 加 `siege`。
+- 每个快照带塔血、波次、炮塔角度（约 20 字节）和每只捣蛋鬼 11 至 12 字节；陷阱、共建进度、设施、各人金币和装备变动时才另发。捣蛋鬼按编号插值，自己算 `rx ry rz ryaw`，每只活着的捣蛋鬼始终是同一个对象。
+- 新消息“下单”：内容就是 `order(pid, o)` 的 `o`，服务器按座位填 `pid`，长度和频率要限制，客户端不预测金币。
+- 空位不补电脑；有人掉线由电脑接手他的座位，`siegebot.js` 已经写好。人数只算真人（`crew`）。
+- 命中回溯：捣蛋鬼自己留了 `hist`，开火时按 `p.cmd.lag` 取。
+- 测试要有：三人以上一起守、各自金币不串、一起共建、中途掉线与重连、恶意下单被拒。

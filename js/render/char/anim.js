@@ -5,9 +5,10 @@ import { clamp, lerp, damp, smooth, wrapAngle, TAU } from '../../core/util.js';
 import { BONES, B, ARM, SHOULDER, LEG, HAT_BONES, HAT_CHAIN } from './rig.js';
 import { EYE, MOUTH } from './textures.js';
 import { armOf, PLAYER, SNOW, XMAS } from '../../config.js';
+import { COAT } from '../../data/siege.js';
 
 const V3 = THREE.Vector3, Q4 = THREE.Quaternion;
-const X = new V3(1, 0, 0), Y = new V3(0, 1, 0), Z = new V3(0, 0, 1), ONE = new V3(1, 1, 1);
+const X = new V3(1, 0, 0), Y = new V3(0, 1, 0), Z = new V3(0, 0, 1), ONE = new V3(1, 1, 1), SZ = new V3();
 const eul = new THREE.Euler();
 const qE = (q, x, y, z, o = 'XYZ') => q.setFromEuler(eul.set(x, y, z, o));
 /** 临时对象池：每次 pose() 开始时归零，不产生垃圾 */
@@ -55,7 +56,7 @@ export class Kid {
     // 输出：武器/手中雪球（根空间矩阵 + 缩放）
     this.gun = { slot: 0, m: new THREE.Matrix4(), scale: 0, ammo: 1, spin: 0 }; this.ball = { p: new V3(), r: 0 }; this.clump = { p: new V3(), r: 0 };
     this.face = { eye: EYE.open, mouth: MOUTH.smile, brow: 0, lit: 3 };
-    this.feet = [[0, 0, 0], [0, 0, 0]]; this.pos = new V3(); this.yaw = 0; this.scale = new V3(1, 1, 1);
+    this.feet = [[0, 0, 0], [0, 0, 0]]; this.pos = new V3(); this.yaw = 0; this.scale = new V3(1, 1, 1); this.size = 1;
     this.reset();
   }
 
@@ -101,10 +102,11 @@ export class Kid {
     c.vr = p.vx * k - p.vz * s; c.vf = -p.vx * s - p.vz * k; c.vy = p.vy; c.grounded = p.grounded; c.pitch = p.pitch; c.slot = p.slot;
     c.charging = p.charging; c.charge = p.charge; c.collecting = p.collecting; c.up = p.upgrading > 0 ? 1 - p.upgrading / SNOW.upgradeTime : -1;
     c.reload = p.reloading > 0 ? 1 - p.reloading / (armOf(p.slot).reload || 1) : -1; c.snow = p.snow / SNOW.max; c.ice = surf === 'ice';
-    c.ammo = p.slot > 0 ? (armOf(p.slot).mag === Infinity ? 1 : Math.min(1, p.mag[p.slot] / armOf(p.slot).mag)) : 1; c.cool = p.cool; c.snowed = p.snowed; c.hp = p.xs ? (p.hp / p.xs.hpMax) : p.hp / PLAYER.hp; c.speedy = p.speedUntil > time;
+    c.ammo = p.slot > 0 ? (armOf(p.slot).mag === Infinity ? 1 : Math.min(1, p.mag[p.slot] / armOf(p.slot).mag)) : 1; c.cool = p.cool; c.snowed = p.snowed; c.hp = p.xs ? (p.hp / p.xs.hpMax) : p.hp / (PLAYER.hp + (p.sg ? p.sg.coat * COAT.hp : 0)); c.speedy = p.speedUntil > time;
     const e = this.emo; if (e) { e.t += dt; if (p.charging || p.reloading > 0 || p.collecting || p.upgrading > 0) this.cutEmote(); else if (e.t >= e.len) this.emo = null; } c.act = this.emo;
     const xs = p.xs; c.gloat = !!xs && xs.gloatUntil > time;
     if (xs && xs.turnUntil > time) { const a = this._turn || (this._turn = { name: 'turn', t: 0, len: XMAS.turn }); a.t = Math.max(0, XMAS.turn - (xs.turnUntil - time)); this.emo = null; c.act = a; }
+    const sg = p.sg; if (sg && (sg.gun >= 0 || sg.helm)) { const a = this._crew || (this._crew = { name: 'man', t: 0, len: 99, turn: 0 }), d = sg.helm ? wrapAngle(this.yaw - (a.yaw ?? this.yaw)) / Math.max(dt, 0.008) : 0; a.yaw = this.yaw; a.turn = damp(a.turn, clamp(d, -3, 3), 6, dt); a.name = sg.helm ? 'helm' : 'man'; a.pitch = p.pitch; a.t += dt; c.act = a; c.slot = 0; c.reload = -1; c.charging = false; }   // 守在炮塔或指挥位上
     this.step(c, dt);
   }
 
@@ -313,6 +315,12 @@ export class Kid {
         else { pose(0.42 + 0.05 * s, 1.36, -0.16, 3.0, 0, 0.2 + 0.4 * s, 0); pose(0.27, 0.66, 0.03, 0.5, 0.9, 0.7, 1); o.lPole = [-1, 0, 0.4]; o.hl = -0.17 * k; o.lz = 0.06 * k; o.hr = -0.05 * k; o.cy = -0.12 * k; }
         break;
       }
+      case 'man': { const y = 0.98 + 0.12 * (a.pitch || 0), k = this.kickZ.x; set('r', 0.2, y, -0.4 + k); set('l', -0.2, y, -0.4 + k); set('rq', 1.5, 0, 0.1); set('lq', 1.5, 0, -0.1); o.rPole = [1, -0.7, 0.2]; o.lPole = [-1, -0.7, 0.2]; o.lx = -0.08 + 0.1 * (a.pitch || 0); o.hy = -0.04; o.f[0][2] = 0.1; o.f[1][2] = -0.06; break; }
+      case 'helm': { const u = clamp(a.turn * 0.35, -1, 1), s = 0.24 * Math.cos(u), q = 0.24 * S(u); set('r', s, 1.0 + q, -0.44); set('l', -s, 1.0 - q, -0.44); set('rq', 1.6, 0, 0.15); set('lq', 1.6, 0, -0.15); o.rPole = [1, -0.8, 0.2]; o.lPole = [-1, -0.8, 0.2]; o.lz = 0.06 * u; o.hl = 0.05 * u; o.lx = -0.05; break; }
+      case 'climb': { const u = S(this.t * 9), q = S(this.t * 9 + Math.PI); set('r', 0.2, 1.24 + 0.16 * u, -0.3); set('l', -0.2, 1.24 + 0.16 * q, -0.3); set('rq', 2.7, 0, 0.1); set('lq', 2.7, 0, -0.1); o.rPole = [1, -0.5, 0.1]; o.lPole = [-1, -0.5, 0.1]; o.lx = -0.1; o.hp = 0.3; o.f[0][1] = 0.16 + 0.12 * u; o.f[1][1] = 0.16 + 0.12 * q; o.f[0][2] = o.f[1][2] = -0.12; break; }
+      case 'hang': { set('r', 0.13, 1.56, -0.03); set('l', -0.13, 1.56, -0.03); set('rq', 3.05, 0, 0.05); set('lq', 3.05, 0, -0.05); o.rPole = [1, -0.2, 0.1]; o.lPole = [-1, -0.2, 0.1]; o.lz = 0.1 * S(this.t * 1.7); o.f.forEach((f, i) => { f[1] = 0.02; f[2] = 0.13 * S(this.t * 5 + i * 3); f[3] = -0.3; }); break; }
+      case 'carry': { const j = 0.02 * S(this.t * 17); set('r', 0.25, 1.52 + j, -0.02); set('l', -0.25, 1.52 + j, -0.02); set('rq', 2.9, 0, 0.35); set('lq', 2.9, 0, -0.35); o.rPole = [1, -0.4, 0.1]; o.lPole = [-1, -0.4, 0.1]; break; }
+      case 'shield': { set('r', 0.2, 0.86, -0.34); set('l', -0.2, 0.86, -0.34); set('rq', 1.5, 0, 0.1); set('lq', 1.5, 0, -0.1); o.rPole = [1, -0.6, 0.2]; o.lPole = [-1, -0.6, 0.2]; o.lx = -0.14; break; }
       case 'stamp': { const k = smooth(0, 0.25, t) * (1 - smooth(a.len - 0.3, a.len, t)), u = t * 5.2, l = Math.max(0, S(u)) * k, r = Math.max(0, -S(u)) * k, rb = S(t * 22) * 0.02 * k; o.f[0][1] = l * 0.1; o.f[1][1] = r * 0.1; o.f[0][3] = -l * 0.35; o.f[1][3] = -r * 0.35; o.hr = 0.05 * S(u) * k; o.hy = -0.02 * k + 0.012 * Math.abs(S(u)); set('r', lerp(0.3, 0.075, k), lerp(0.63, 1.03, k) + rb, lerp(-0.05, -0.32, k)); set('l', lerp(-0.3, -0.075, k), lerp(0.63, 1.03, k) - rb, lerp(-0.05, -0.32, k)); set('rq', lerp(0.25, 2.3, k), 0.4 * k, lerp(0.16, -0.2, k)); set('lq', lerp(0.25, 2.3, k), -0.4 * k, lerp(-0.16, 0.2, k)); o.hp = -0.16 * k; o.lx = -0.06 * k; break; }
       case 'toss': { const u = (t % 0.95) / 0.95, k = smooth(0, 0.25, t) * (1 - smooth(a.len - 0.3, a.len, t)), air = u > 0.15 && u < 0.85, h = air ? S(Math.PI * ((u - 0.15) / 0.7)) : 0, dip = u <= 0.15 ? S(Math.PI * (u / 0.15)) : u >= 0.85 ? S(Math.PI * ((u - 0.85) / 0.15)) : 0; const y = 0.84 - 0.05 * dip; set('r', lerp(0.3, 0.2, k), lerp(0.63, y, k), lerp(-0.05, -0.32, k)); set('rq', lerp(0.25, 1.45, k), 0, lerp(0.16, -1.35, k)); o.ball = k > 0.5 ? 1.05 : 0; o.ballP = [0.17, y + 0.085 + h * 0.46, -0.4]; o.hp = (0.05 + 0.3 * h) * k; o.hw = -0.18 * k; o.hy = -0.014 * dip * k; break; }
       case 'cheer': { const u = jump(0.2, 0.86, a.off), s = S(t * 14); set('r', 0.36 + 0.03 * s, 1.5 + 0.12 * u, -0.06); set('l', -0.36 - 0.03 * s, 1.5 + 0.12 * u, -0.06); set('rq', 3.0, 0, 0.2); set('lq', 3.0, 0, -0.2); o.rPole = [1, -0.4, 0.1]; o.lPole = [-1, -0.4, 0.1]; o.hp = 0.12; o.lz = 0.05 * S(t * 3.6); break; }
@@ -397,6 +405,6 @@ export class Kid {
   }
 
   /** 把 pos/yaw/scale 写进根矩阵 */
-  place() { this.root.quaternion.setFromAxisAngle(Y, this.yaw); this.root.matrix.compose(this.pos, this.root.quaternion, this.scale); this.root.matrixWorldNeedsUpdate = true; }
+  place() { this.root.quaternion.setFromAxisAngle(Y, this.yaw); this.root.matrix.compose(this.pos, this.root.quaternion, this.size === 1 ? this.scale : SZ.copy(this.scale).multiplyScalar(this.size)); this.root.matrixWorldNeedsUpdate = true; }
 }
 void wrapAngle; void ONE; void SHOULDER;

@@ -5,7 +5,7 @@ import { toGeometry, subset } from './model.js';
 import { kidMaterial, makePalette } from './material.js';
 import { B, PAL, HEAD } from './rig.js';
 
-const CAP = 12, M4 = new THREE.Matrix4(), P = new THREE.Vector3(), Q = new THREE.Quaternion(), S = new THREE.Vector3(), E = new THREE.Euler();
+const CAP = 24, M4 = new THREE.Matrix4(), P = new THREE.Vector3(), Q = new THREE.Quaternion(), S = new THREE.Vector3(), E = new THREE.Euler();
 export const NAMES = [null, 'pistol', 'rifle', 'rocket', 'scythe', 'super', 'nade'];
 
 /** 一种实例化网格 */
@@ -89,7 +89,7 @@ void main() { float r = length(vU), a = smoothstep(1.0, vA.y, r); a *= a * vA.x;
 }`;
 /** 脚底与身下的接触阴影，贴地软圆片 */
 class Blobs {
-  constructor(parent, cap = 72) {
+  constructor(parent, cap = 110) {
     const g = new THREE.PlaneGeometry(2, 2).rotateX(-Math.PI / 2); this.a = new THREE.InstancedBufferAttribute(new Float32Array(cap * 2), 2); this.a.setUsage(THREE.DynamicDrawUsage); g.setAttribute('aA', this.a);
     const m = (this.mesh = new THREE.InstancedMesh(g, new THREE.ShaderMaterial({ vertexShader: BLOB_V, fragmentShader: BLOB_F, transparent: true, depthWrite: false, fog: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 }), cap)); m.instanceMatrix.setUsage(THREE.DynamicDrawUsage); m.frustumCulled = false; m.renderOrder = 1; m.count = 0; m.visible = false; parent.add(m); this.n = 0; this.cap = cap;
   }

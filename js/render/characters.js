@@ -14,11 +14,11 @@ const V = new THREE.Vector3(), V2 = new THREE.Vector3(), M = new THREE.Matrix4()
 /** 近处用高模的距离与数量上限（按画质） */
 const LOD = { high: { d: 10, n: 5 }, medium: { d: 6.5, n: 3 }, low: { d: 4.2, n: 1 } };
 /** 拼好的网格最多留这么多份（正在用的不算），多了从最久没用的开始释放；闲置角色实例上限 */
-const GEO_KEEP = 24, KID_KEEP = 12;
+const GEO_KEEP = 24, KID_KEEP = 12, KID_SIEGE = 26;
 const RANK_POSE = ['cheer', 'clap', 'fist', 'clap', 'fist'];
 
 export class Characters {
-  constructor(stage, world) { this.stage = stage; this.world = world; this.group = new THREE.Group(); this.group.name = 'characters'; stage.scene.add(this.group); this.list = []; this.mode = 'none'; this.time = 0; this.geo = new Map(); this.pool = []; this.guests = new Set(); this.turn = 0; this.off = 0; this.stats = { near: 0 }; }
+  constructor(stage, world) { this.stage = stage; this.world = world; this.group = new THREE.Group(); this.group.name = 'characters'; stage.scene.add(this.group); this.list = []; this.mode = 'none'; this.time = 0; this.geo = new Map(); this.pool = []; this.guests = new Set(); this.keep = KID_KEEP; this.turn = 0; this.off = 0; this.stats = { near: 0 }; }
 
   async load(progress) {
     progress?.(0.05); this.chunks = await loadModel(new URL('../../assets/char/kids.bin?v=4', import.meta.url)); progress?.(0.6);
@@ -41,26 +41,28 @@ export class Characters {
     for (const [k, g] of this.geo) { if (this.geo.size <= GEO_KEEP) break; if (!used.has(k)) { this.geo.delete(k); g.dispose(); } }
   }
 
-  /** 建立（或复用）一个角色实例；look 见 js/data/outfits.js，可为空；ghoul 为圣诞特供的捣蛋鬼（不看 skin / look） */
-  _make(skin, team, look = null, ghoul = false) {
-    if (ghoul) { look = null; team = -1; } let c = this.pool.pop(); const palette = ghoul ? (this.gpal || (this.gpal = ghoulPalette())) : skinPalette(skin, team, look), hat = ghoul ? 'pumpkin' : hatType(skin, look);
+  /** 建立（或复用）一个角色实例；look 见 js/data/outfits.js，可为空；ghoul 为捣蛋鬼（不看 skin / look），pal 可换它的配色 */
+  _make(skin, team, look = null, ghoul = false, pal = null) {
+    if (ghoul) { look = null; team = -1; } let c = this.pool.pop(); const palette = ghoul ? pal || this.gpal || (this.gpal = ghoulPalette()) : skinPalette(skin, team, look), hat = ghoul ? 'pumpkin' : hatType(skin, look);
     if (!c) {
       const kid = new Kid({ skin, team, hat }), { mat, u } = kidMaterial({ palette, emblem: skin }), mesh = new THREE.SkinnedMesh(new THREE.BufferGeometry(), mat);
       mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false; kid.root.add(mesh); c = { kid, mesh, u, tint: new THREE.Color() };
     }
-    c.skin = skin; c.team = team; c.look = look = look ? { ...look } : null; c.palette = palette; c.u.uPal.value = palette; c.u.uEmblem.value = skin; c.ghoul = ghoul; c.kid.ghoul = ghoul; c.hat = ghoul ? 'pumpkin' : look?.head || `hat${skin}`; c.kid.o.skin = skin; c.kid.o.team = team; c.kid.setHat(hat); c.kid.mood = look?.mood || '';
+    c.skin = skin; c.team = team; c.look = look = look ? { ...look } : null; c.palette = palette; c.u.uPal.value = palette; c.u.uEmblem.value = skin; c.ghoul = ghoul; c.kid.ghoul = ghoul; c.hat = ghoul ? 'pumpkin' : look?.head || `hat${skin}`; c.kid.o.skin = skin; c.kid.o.team = team; c.kid.size = 1; c.kid.setHat(hat); c.kid.mood = look?.mood || '';
     c.geoKey = (ghoul ? GHOUL_PARTS : partsOf(skin, look)).join() + (look?.body === 'comet' ? '*' : '') + '|'; c.shown = -1; c.lod = 1; this.making = c.geoKey; this._dress(c, 1); this.making = ''; if (!c.bound) { c.bound = true; c.mesh.bind(c.kid.skeleton, new THREE.Matrix4()); }
     if (team >= 0) c.tint.set(TEAMS[team].color); else { c.tint.copy(palette[PAL.JACKET]); if (c.tint.r + c.tint.g + c.tint.b > 1.9) c.tint.set(SKINS[skin].scarf); }
     c.kid.reset(); c.alive = true; c.skip = 0; c.shield = 0; c.crack = 0; c.fade = 1; c.act = null; c.over = 0; c.d = 5; this.group.add(c.kid.root); return c;
   }
+  /** 实例收回备用池，池满就释放 */
+  _back(c) { c.kid.root.removeFromParent(); c.kid.root.visible = true; if (this.pool.length < this.keep) this.pool.push(c); else { c.mesh.material.dispose(); c.kid.skeleton.dispose(); } }
   _clear() {
-    for (const c of this.list) { this.group.remove(c.kid.root); if (this.pool.length < KID_KEEP) this.pool.push(c); else { c.mesh.material.dispose(); c.kid.skeleton.dispose(); } }
+    for (const c of this.list) this._back(c);
     this.list = []; this.fx.clear();
   }
 
   // ---------- 家园里的人（js/home/scene.js 自己管位置和动作） ----------
   guest(skin, look) { const c = this._make(skin, -1, look); this._dress(c, this.stage.quality === 'low' ? 1 : 0); this.guests.add(c); return c; }
-  dropGuest(c) { if (!this.guests.delete(c)) return; c.kid.root.removeFromParent(); c.kid.root.visible = true; if (this.pool.length < KID_KEEP) this.pool.push(c); else { c.mesh.material.dispose(); c.kid.skeleton.dispose(); } }
+  dropGuest(c) { if (!this.guests.delete(c)) return; this._back(c); }
   /** 走一帧：v 为身体坐标里的速度 { r, f }，act 为动作（可为空）；lie 为躺下时整个人的矩阵 */
   poseGuest(c, dt, v, act, lie = null) {
     const b = this._gb || (this._gb = { vr: 0, vf: 0, vy: 0, grounded: true, pitch: 0, slot: 0, charging: false, charge: 0, collecting: false, up: -1, reload: -1, snow: 0.7, ice: false, ammo: 1, cool: 0, snowed: 0, hp: 1, speedy: false, act: null }), k = c.kid;
@@ -68,16 +70,20 @@ export class Characters {
   }
 
   /** 新对局：按 match.players 建立角色 */
-  setMatch(match) { this._clear(); this.turn = this.off = 0; if (match.x) { const w = this._make(0, -1, null, true); this._geo(w, 0); this.group.remove(w.kid.root); this.pool.push(w); } this.mode = 'match'; this.match = match; this.list = match.players.map((p) => { const c = this._cast(p, match); c.id = p.id; c.kid.pos.set(p.x, p.y, p.z); c.kid.yaw = p.yaw; c.alive = p.alive; return c; }); }
+  setMatch(match) { this.keep = match.siege ? KID_SIEGE : KID_KEEP; this._clear(); while (this.pool.length > this.keep) { const c = this.pool.pop(); c.mesh.material.dispose(); c.kid.skeleton.dispose(); } this.turn = this.off = 0; if (match.x || match.siege) { const w = this._make(0, -1, null, true); this._geo(w, 0); this.group.remove(w.kid.root); this.pool.push(w); } this.mode = 'match'; this.match = match; this.list = match.players.map((p) => { const c = this._cast(p, match); c.id = p.id; c.kid.pos.set(p.x, p.y, p.z); c.kid.yaw = p.yaw; c.alive = p.alive; return c; }); }
+
+  /** 无尽抵御的捣蛋鬼不在 match.players 里，由 js/render/siege.js 借用实例、自己管位置和动作 */
+  mob(pal, size) { const c = this._make(0, -1, null, true, pal); c.kid.size = size; this.guests.add(c); return c; }
+  dropMob(c) { if (this.guests.delete(c)) this._back(c); }
 
   /** 圣诞特供里人类穿自己的衣服，捣蛋鬼统一造型；其余模式按队伍染色 */
-  _cast(p, match) { return match.x ? this._make(p.skin, -1, p.look, p.team === 1) : this._make(p.skin, p.team, p.look); }
+  _cast(p, match) { return match.siege ? this._make(p.skin, -1, p.look) : match.x ? this._make(p.skin, -1, p.look, p.team === 1) : this._make(p.skin, p.team, p.look); }
   /** 被感染：原地换成捣蛋鬼实例，位置、朝向、死活不变 */
   /** 联机：座位换了人，换上新的衣服 */
   recast(id, match) { if (this.mode === 'match' && this.list[id]) this._swap(id, match); }
   _swap(id, match) {
     const o = this.list[id], p = match.players[id], c = this._cast(p, match), k = c.kid; c.id = id; c.alive = o.alive; k.pos.copy(o.kid.pos); k.yaw = o.kid.yaw; k.root.visible = o.kid.root.visible; c.lod = o.lod; c.d = o.d; this._dress(c, o.lod);
-    this.list[id] = c; this.group.remove(o.kid.root); if (this.pool.length < KID_KEEP) this.pool.push(o); k.popT = 0; k.sq.v = 2.6; k.drive(p, 1e-3, match.time, ''); k.place(); const q = k.pos;
+    this.list[id] = c; this.group.remove(o.kid.root); if (this.pool.length < this.keep) this.pool.push(o); k.popT = 0; k.sq.v = 2.6; k.drive(p, 1e-3, match.time, ''); k.place(); const q = k.pos;
     for (let i = 0; i < 22; i++) { const a = i / 22 * 6.28, r = 0.8 + Math.random(); this.fx.sparks.emit({ x: q.x + Math.cos(a) * 0.4, y: q.y + 0.3 + Math.random() * 1.2, z: q.z + Math.sin(a) * 0.4, vx: Math.cos(a) * r, vy: 0.8 + Math.random() * 1.4, vz: Math.sin(a) * r, g: 1.5, life: 0.8, size: 0.13, r: 2.2, gg: 0.85, b: 0.15, kind: 0, spin: 3 }); }
   }
 
@@ -141,8 +147,8 @@ export class Characters {
   update(dt, view, match) {
     if (!this.fx) return; this.time += dt; this.glow.value = this.time; const fx = this.fx, cam = view.camera.position; fx.begin(dt, this.time);
     FR.setFromProjectionMatrix(PM.multiplyMatrices(view.camera.projectionMatrix, view.camera.matrixWorldInverse));
-    const nf = this._nf || (this._nf = (x, z, y) => this._normal(x, z, y)); if (match?.x || fx.tur.size) fx.updateTurrets(dt, this.mode === 'match' ? match?.x?.turrets : null, match ? match.time : 0, cam, nf);
-    if (this.mode === 'match' && match) this._match(dt, view, match, cam); else if (this.list.length) this._stageShow(dt, cam);
+    const nf = this._nf || (this._nf = (x, z, y) => this._normal(x, z, y)); this.fr = FR; if (match?.x || fx.tur.size) fx.updateTurrets(dt, this.mode === 'match' ? match?.x?.turrets : null, match ? match.time : 0, cam, nf);
+    if (this.mode === 'match' && match) { this._match(dt, view, match, cam); this.extra?.(dt, view, match, cam); } else if (this.list.length) this._stageShow(dt, cam);
     this.key.w = this.mode === 'match' ? 0.1 : 0.52; fx.updateMen(dt, cam, match ? match.time : null, (x, z, y) => this._normal(x, z, y)); fx.updateChunks(dt, (x, z) => this.world.heightAt(x, z)); fx.end();
   }
 
