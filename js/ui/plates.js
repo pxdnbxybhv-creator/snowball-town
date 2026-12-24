@@ -10,6 +10,7 @@ import { wear } from './icons-wear.js';
 export class Plates {
   constructor(root) { this.root = root; this.list = []; this.nums = []; this.m = new Float64Array(16); this.o = [0, 0, 0]; this.seen = new Map(); this.shot = new Map(); this.dealt = new Map(); this.rr = 0; for (let i = 0; i < 12; i++) { const e = h('b', { class: 'dmg num' }); e.style.visibility = 'hidden'; root.append(e); this.nums.push({ e, t: -9, v: 0, id: -1 }); }
     this.items = [0, 1].map(() => { const i = h('span', { class: 'ico' }), n = h('b'), f = h('em'), e = h('div', { class: 'plate-i' }, i, n, f); e.style.visibility = 'hidden'; root.append(e); return { e, i, n, f, it: null }; }); this.itemAt = 0;
+    this.goals = Array.from({ length: 3 }, () => { const i = ico('gift'), n = h('b', { class: 'num' }), e = h('div', { class: 'goal-tag' }, i, n); e.style.visibility = 'hidden'; root.append(e); return { e, i, n }; });   // 抢礼物：最多同时 3 件，GRAB.max
     this.faces = Array.from({ length: 4 }, () => { const i = h('span'), e = h('div', { class: 'mood-pop' }, i); e.style.visibility = 'hidden'; root.append(e); return { e, i, t: -9, p: -1 }; });
   }
 
@@ -21,7 +22,8 @@ export class Plates {
       const fill = h('i'), i = p.team >= 0 && ico(''), e = h('div', { class: 'plate-n' }, h('span', null, i, h('b', null, p.name)), h('div', null, fill));
       e.style.visibility = 'hidden'; this.root.append(e); this.list.push({ e, i, fill, mate: false, los: -9 });
     }
-    this.sides(match);
+    this.sides(match); for (const q of this.goals) sty(q.e, 'visibility', 'hidden');
+    if (match.grab) this.home = { x: match.grab.base(me.team).x, y: match.grab.baseY(me.team) + 1.9, z: match.grab.base(me.team).z, team: me.team };
   }
   /** 敌我与队伍色；圣诞特供里有人换阵营时重来一遍 */
   sides(match) {
@@ -35,6 +37,26 @@ export class Plates {
   /** 合成视图投影矩阵；屏幕尺寸由外部缓存 */
   _matrix(cam) { const a = cam.projectionMatrix.elements, b = cam.matrixWorldInverse.elements, m = this.m; for (let c = 0; c < 4; c++) for (let r = 0; r < 4; r++) m[c * 4 + r] = a[r] * b[c * 4] + a[4 + r] * b[c * 4 + 1] + a[8 + r] * b[c * 4 + 2] + a[12 + r] * b[c * 4 + 3]; }
   _project(x, y, z, W, H) { const m = this.m, w = m[3] * x + m[7] * y + m[11] * z + m[15]; if (w < 0.1) return false; this.o[0] = ((m[0] * x + m[4] * y + m[8] * z + m[12]) / w * 0.5 + 0.5) * W; this.o[1] = (0.5 - (m[1] * x + m[5] * y + m[9] * z + m[13]) / w * 0.5) * H; this.o[2] = w; return true; }
+
+  /** 投影后收进画面内：看不见的目标贴在画面边上指方向（背后的贴左右两边）。o[0]、o[1] 是屏幕坐标 */
+  _edge(x, y, z, W, H) {
+    const m = this.m, w = m[3] * x + m[7] * y + m[11] * z + m[15], q = Math.max(0.1, Math.abs(w)); let X = (m[0] * x + m[4] * y + m[8] * z + m[12]) / q, Y = (m[1] * x + m[5] * y + m[9] * z + m[13]) / q;
+    if (w < 0.1) { X = X < 0 ? -1 : 1; Y = 0; } this.o[0] = (clamp(X, -0.86, 0.86) * 0.5 + 0.5) * W; this.o[1] = (0.5 - clamp(Y, -0.4, 0.62) * 0.5) * H;
+  }
+  /** 抢礼物：空手时标出每件礼包（画面外的看小地图），扛着时只标自己的基地并一直指路 */
+  _goals(match, me, W, H) {
+    const G = match.grab, list = this.goals; let k = 0; const far = (x, z) => Math.round(Math.hypot(x - me.rx, z - me.rz));
+    const set = (q, icon, d, c) => { seticon(q.i, icon); put(q.n, L(`${d} 米`, `${d} m`)); cls(q.e, 'foe', c === 'foe'); cls(q.e, 'mate', c === 'mate'); cls(q.e, 't0', c === 0); cls(q.e, 't1', c === 1); q.e.style.transform = `translate3d(${this.o[0].toFixed(1)}px,${this.o[1].toFixed(1)}px,0) translate(-50%,-100%)`; sty(q.e, 'visibility', 'visible'); };
+    if (me.alive && match.state === 'playing') {
+      if (me.parcel >= 0) { const b = this.home; this._edge(b.x, b.y, b.z, W, H); set(list[k++], 'home', far(b.x, b.z), b.team); } else for (const q of G.parcels) {
+        const p = q.by >= 0 ? match.players[q.by] : null, x = p ? p.rx : q.x, z = p ? p.rz : q.z; if (k >= list.length) break;
+        if (!this._project(x, p ? p.ry + 2.02 : q.y + 1.35, z, W, H) || this.o[0] < 0 || this.o[0] > W || this.o[1] < 0 || this.o[1] > H) continue;
+        if (p) this.o[1] -= 30;   // 让出名牌的位置
+        set(list[k++], 'gift', far(x, z), !p ? '' : match.isEnemy(me, p) ? 'foe' : 'mate');
+      }
+    }
+    while (k < list.length) sty(list[k++].e, 'visibility', 'hidden');
+  }
 
   /** 短时间内打中同一人的伤害合并成一个数字 */
   damage(ev, t) {
@@ -106,7 +128,7 @@ export class Plates {
       q.e.style.transform = `translate3d(${this.o[0].toFixed(1)}px,${this.o[1].toFixed(1)}px,0) translate(-50%,-100%) scale(${s.toFixed(2)})`;
       sty(q.e, 'visibility', 'visible'); sty(q.fill, 'transform', `scaleX(${(this.x ? lifeOf(match, p) : Math.ceil(p.hp / 2) / 50).toFixed(2)})`); cls(q.e, 'far', q.mate && d > 30); cls(q.e, 'hurt', p.hp < 35);
     }
-    this._items(t, match, me, c, W, H); this._faces(t, match, c, W, H);
+    this._items(t, match, me, c, W, H); this._faces(t, match, c, W, H); if (match.grab) this._goals(match, me, W, H);
     for (const q of this.nums) {
       const a = (t - q.t) / 0.85;
       if (a >= 1 || a < 0 || !this._project(q.x, q.y, q.z, W, H)) { sty(q.e, 'visibility', 'hidden'); continue; }

@@ -6,7 +6,7 @@ const ROLES = 4;                          // 每队最多派出几个人，剩�
 const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
 
 export class Crew {
-  constructor(match) { this.m = match; this.at = -9; this.role = match.players.map(() => null); }
+  constructor(match) { this.m = match; this.at = -9; this.role = match.players.map(() => null); this.ai = match.players.map((p) => p.bot); }   // 开局时记下谁由电脑操作：批量模拟里的“真人替身”也要分工，真正的玩家不分工
 
   /** 每 0.4 秒重新分工一次；role[玩家] = {type:'fetch'|'cut'|'escort', q} 或 null */
   update(t) {
@@ -15,7 +15,7 @@ export class Crew {
   }
 
   _split(team, next) {
-    const m = this.m, free = m.players.filter((p) => p.bot && p.alive && p.team === team && p.parcel < 0), jobs = []; let left = ROLES;
+    const m = this.m, free = m.players.filter((p) => this.ai[p.id] && p.alive && p.team === team && p.parcel < 0), jobs = []; let left = ROLES;
     for (const q of m.grab.parcels) {
       const o = q.by >= 0 ? m.players[q.by] : null;
       if (!o) jobs.push([0, 'fetch', q, 1]); else if (o.team !== team) jobs.push([1, 'cut', q, 2]); else jobs.push([2, 'escort', q, o.bot ? 1 : 2]); // 真人扛着时多一个人护送

@@ -2,7 +2,7 @@
 import * as THREE from 'three';
 import { Mesher, TAU } from './geo.js';
 import { mulberry, clamp, damp } from '../core/util.js';
-import { PICKUPS } from '../config.js';
+import { PICKUPS, GRAB, TEAMS } from '../config.js';
 import { FOG_GLSL } from '../render/shading.js';
 import { giftBox } from './build-trees.js';
 import { bow } from './build-core.js';
@@ -28,6 +28,8 @@ const giftGeo = () => kit((m) => {
   for (const r of [0.6, 2.17]) { m.push(0, 0.44, 0, r); for (const k of [-1, 1]) { m.push(0, 0, 0, 0, 0, k * 0.5); for (const fl of [false, true]) m.surf([0, 0.4, 1], [0, 0.4, 0.8, 1.2, 1.6, 2], (u, v) => { const a = v * PI, w = sin(min(1, u * 1.2) * PI * 0.5) * 0.4; return [k * u * 0.2, cos(a) * w * 0.1 * (0.4 + u), sin(a) * w * 0.18]; }, { flip: fl }); m.pop(); } m.pop(); }
   m.mat('smooth', '#ffe08a', { e: 2.6 }); star(m, 0, 0.66, 0, 0.15, 0.05);
 });
+/** 抢礼物的大礼包：绿盒子奶油色丝带，个头比补给礼物大一圈，不会认错 */
+const parcelGeo = () => kit((m, S) => giftBox(S, 0, 0, 0, 0.78, 0.62, 0.78, 0, '#17a05c', '#fff0cc'));
 const bagGeo = () => kit((m) => { m.detail(0).mat('cloth', '#dcc7a0', { e: 0.06 }); m.lathe(0, 0, 0, [[0, 0], [0.2, 0.01], [0.27, 0.1], [0.28, 0.24], [0.2, 0.38], [0.11, 0.45], [0.19, 0.54]], 14, { smooth: -1, wob: 0.06 }); m.mat('cloth', '#2f86d0', { e: 0.2 }).lathe(0, 0, 0, [[0.115, 0.41], [0.14, 0.43], [0.14, 0.47], [0.115, 0.49]], 12); m.snow().sphere(0, 0.52, 0, 0.17, 10, 0.75); m.mat('smooth', '#7ec8ff', { e: 0.9 }); for (let i = 0; i < 3; i++) for (const s of [1]) { m.push(0, 0.23, 0.272 * s, 0, 0, i * PI / 3); m.box(0, -0.1, 0, 0.022, 0.2, 0.014, 0); m.pop(); } for (let i = 0; i < 3; i++) { m.push(0, 0.23, -0.272, 0, 0, i * PI / 3); m.box(0, -0.1, 0, 0.022, 0.2, 0.014, 0); m.pop(); } });
 /** 雪墙：stage 0 完好 1 有缺口 2 摇摇欲坠 3 碎堆 */
 const wallGeo = (st) => kit((m, S) => {
@@ -89,7 +91,8 @@ function bulbMesh(list) {
   const m = new THREE.Mesh(g, mat); m.frustumCulled = false; m.renderOrder = 4; return m;
 }
 
-const PICK_R = PICKUPS.radius ?? 1.4, GLOW = { cocoa: [1.55, 0.5, 0.14], gift: [1.5, 1.0, 0.2], bag: [0.3, 0.8, 1.6], pile: [0.3, 0.55, 0.95] };
+const PICK_R = PICKUPS.radius ?? 1.4, GLOW = { cocoa: [1.55, 0.5, 0.14], gift: [1.5, 1.0, 0.2], bag: [0.3, 0.8, 1.6], pile: [0.3, 0.55, 0.95], parcel: [0.25, 1.35, 0.6] };
+const BASE_C = TEAMS.map((t) => { const c = new THREE.Color(t.color); return [c.r * 1.7, c.g * 1.7, c.b * 1.7]; });
 
 /** 大厅与领奖台镜头前的那片空地：结算和大厅时这里的雪堆、道具不显示 */
 export const onStage = (x, z) => abs(x) < 4.6 && z > 7.5 && z < 17.5;
@@ -111,7 +114,7 @@ export class Dynamic {
     const D = L.destructibles; this.kinds = [['snowwall', wallGeo], ['snowman', manGeo]].map(([k, f]) => { const ids = D.map((d, i) => (d.kind === k ? i : -1)).filter((i) => i >= 0); return { ids, st: [0, 1, 2, 3].map((s) => inst(f(s), max(1, ids.length))) }; });
     this.pr = D.map((d) => ({ st: 0, grow: 1, shake: 0, dirty: true, y: town.world.heightAt(d.x, d.z) }));
     // 补给
-    this.pk = { cocoa: inst(cocoaGeo(), 20, false), gift: inst(giftGeo(), 20, false), bag: inst(bagGeo(), 14, false) }; this.pkS = new Map(); this.glow = glowMesh(190); g.add(this.glow);
+    this.pk = { cocoa: inst(cocoaGeo(), 20, false), gift: inst(giftGeo(), 20, false), bag: inst(bagGeo(), 14, false) }; this.pkS = new Map(); this.parcel = inst(parcelGeo(), GRAB.max); this.glow = glowMesh(190); g.add(this.glow);
     this.lobbyPk = L.pickupSpots.map((s, i) => ({ id: i, kind: s.kind, x: s.x, y: town.world.floorAt(s.x, s.z, 0.3, (s.y ?? town.world.heightAt(s.x, s.z)) + 0.6), z: s.z, active: true }));
     if (o.bulbs?.length) g.add(this.bulbs = bulbMesh(o.bulbs)); if (o.fire.length) g.add(this.fire = fireMesh(o.fire)); if (o.smoke.length) g.add(this.smoke = smokeMesh(o.smoke, town.quality === 'low' ? 4 : 7));
       }
@@ -145,7 +148,7 @@ export class Dynamic {
     }
   }
 
-  _pickups(list, dt, play) {
+  _pickups(list, dt, play, match) {
     const N = { cocoa: 0, gift: 0, bag: 0 }, G = this.glow.userData; let gi = 0; const add = (x, y, z, r, c, k, kind) => { if (gi >= G.n || k <= 0.003) return; G.pos.set([x, y, z, r], gi * 4); G.col.set([c[0] * k, c[1] * k, c[2] * k, kind], gi * 4); gi++; };
     for (const it of list) {
       const me = this.pk[it.kind]; let s = this.pkS.get(it.id); if (!s) this.pkS.set(it.id, s = { a: it.active && this.t - this._mt > 0.5 ? 0 : 1, no: 0 }); s.seen = this.t; s.no = max(0, s.no - dt * 2.4);
@@ -158,8 +161,23 @@ export class Dynamic {
     for (const k in this.pk) { const me = this.pk[k]; M.makeScale(0, 0, 0); for (let i = N[k]; i < (me.userData.n || 0); i++) me.put(i, M); me.userData.n = N[k]; me.flush(() => true); }
     // 雪堆的淡蓝提示圈
     const L = this.town.layout.piles; for (let i = 0; i < this.nP; i++) { const p = L[i]; if (this.see(p.x, p.z)) add(p.x, this.town.world.heightAt(p.x, p.z) + 0.05, p.z, p.r * 1.42, GLOW.pile, 0.7 * this.pAmt[i], 1); }
+    this._grab(match, add);
     const g = this.glow.geometry; g.instanceCount = gi; this.glow.visible = gi > 0; g.attributes.iPos.needsUpdate = g.attributes.iCol.needsUpdate = true;
     if (this.pkS.size > 60) for (const [id, s] of this.pkS) if (s.seen < this.t - 2) this.pkS.delete(id);
+  }
+
+  /** 抢礼物：两个基地的光圈，地上的礼包，和背在身后的礼包 */
+  _grab(match, add) {
+    const G = match?.grab, me = this.parcel; if (!G && !me.userData.n) return; let k = 0;
+    if (G) {
+      G.bases.forEach((b, i) => { if (!this.see(b.x, b.z)) return; const y = G.baseY(i); add(b.x, y + 0.05, b.z, b.r, BASE_C[i], 1.1, 1); add(b.x, y + 0.06, b.z, b.r * 0.72, BASE_C[i], 0.5, 1); add(b.x, y + 0.02, b.z, 1.3, BASE_C[i], 0.55, 2); });
+      for (const q of G.parcels) {
+        const p = q.by >= 0 ? match.players[q.by] : null; if (k >= GRAB.max || !this.see(q.x, q.z)) continue;
+        if (p) { const s = sin(p.ryaw), c = cos(p.ryaw), sway = sin(this.t * 7 + p.id) * 0.03; Q.setFromEuler(EU.set(0.16, p.ryaw, sway, 'YXZ')); me.put(k++, M.compose(P.set(p.rx + s * 0.52, p.ry + 0.72 + abs(sway), p.rz + c * 0.52), Q, SC.setScalar(0.92))); }   // 正前方是 (-sin, -cos)，背后取反
+        else { Q.setFromAxisAngle(AXY, this.t * 0.7 + q.id); me.put(k++, M.compose(P.set(q.x, q.y + 0.16 + 0.05 * sin(this.t * 2 + q.id), q.z), Q, SC.setScalar(1.1))); add(q.x, q.y + 0.02, q.z, 0.8, GLOW.parcel, 1.7, 2); add(q.x, q.y + 0.05, q.z, GRAB.radius, GLOW.parcel, 0.9, 1); }
+      }
+    }
+    M.makeScale(0, 0, 0); for (let i = k; i < (me.userData.n || 0); i++) me.put(i, M); me.userData.n = k; me.flush(() => true);
   }
 
   /** 相机这一帧由 main 稍后再定也没关系：留了 3 米与十几度余量 */
@@ -167,7 +185,7 @@ export class Dynamic {
   update(dt, view, match) {
     this.show = view?.screen === 'lobby' || view?.screen === 'results' || !match; this._look(); this.t += dt; const t = this.t; if (match !== this._m) { this._m = match; this._mt = t; this.pkS.clear(); this.pSeen.fill(-1); for (const s of this.pr) { s.dirty = true; s.grow = 1; s.shake = 0; } }
     for (const s of this.spin) s.b.rotation[s.s.axis] = t * s.s.speed; if (t - (this._ck || 0) > 1) { this._ck = t; this._clock(); }
-    this._piles(match, dt); this._props(match, dt); this._pickups(match ? match.pickups : this.lobbyPk, dt, !!match); this.glow.material.uniforms.uT.value = t; if (this.bulbs) { const u = this.bulbs.material.uniforms, r = this.stage.renderer; u.uT.value = t; u.uH.value = r.domElement.height; } if (this.fire) this.fire.material.uniforms.uT.value = t; if (this.smoke) this.smoke.material.uniforms.uT.value = t;
+    this._piles(match, dt); this._props(match, dt); this._pickups(match ? match.pickups : this.lobbyPk, dt, !!match, match); this.glow.material.uniforms.uT.value = t; if (this.bulbs) { const u = this.bulbs.material.uniforms, r = this.stage.renderer; u.uT.value = t; u.uH.value = r.domElement.height; } if (this.fire) this.fire.material.uniforms.uT.value = t; if (this.smoke) this.smoke.material.uniforms.uT.value = t;
   }
   onEvent(ev) { if (ev.type === 'pickupFull') { const s = this.pkS.get(ev.id); if (s && ev.p === 0) s.no = 1; } else if (ev.type === 'propHit') { const s = this.pr[ev.id]; if (s) { s.shake = 1; s.dirty = true; } } else if (ev.type === 'propRestore') { const s = this.pr[ev.id]; if (s) { s.grow = 0; s.dirty = true; } } }
 }

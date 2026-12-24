@@ -234,7 +234,8 @@ async function boot() {
         if (m.x && me.team === 1) { act.aim = false; input.aimToggle = false; c.aim = c.aim || act.aimHold; }   // 捣蛋鬼：瞄准键是飞扑
         // 镰刀有冷却：点得早或点得短也算数，缓冲 0.22 秒
         game.fireBuf = act.fireTap ? 0.22 : Math.max(0, (game.fireBuf || 0) - dt); const chop = m.x && me.team === 1 && game.fireBuf > 0;
-        c.fire = holdFire(dt, act, me) || chop; c.jump = act.jump; const cast = m.x && me.team === 1 && (game.ultTap = game.ultTap || act.colTap); c.collect = act.collect || !!cast;   // 捣蛋鬼：收雪键放大招，点一下锁存到模拟步
+        if (me.parcel >= 0) { dropHold(); game.holdOff = act.fire; c.fire = act.fire || game.fireBuf > 0; } else c.fire = holdFire(dt, act, me) || chop;   // 抢礼物：扛着礼包时开火键是放下，松开之前不会接着开火
+        c.jump = act.jump; const cast = m.x && me.team === 1 && (game.ultTap = game.ultTap || act.colTap); c.collect = act.collect || !!cast;   // 捣蛋鬼：收雪键放大招，点一下锁存到模拟步
         c.reload = act.reload; c.upgrade = act.upgrade; if (act.slot >= 0) c.slot = act.slot;
       }
     } else if (me.alive) { rig.yaw = dampAngle(rig.yaw, me.yaw, 8, dt); rig.pitch = lerp(rig.pitch, me.pitch - 0.05, 0.1); }

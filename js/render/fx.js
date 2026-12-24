@@ -97,8 +97,8 @@ export class Fx {
     // 自己：冰蓝；队友与敌人：队色；个人战敌人：暖珊瑚色
     if (match.x) return this._xcolor(match.players[p], match, view);
     let c = this.tint[p]; if (c) return c;
-    if (p === view.meId && match.mode !== 'team') c = [0.55, 0.92, 1.25];
-    else if (match.mode === 'team') { const q = new THREE.Color(TEAMS[match.players[p].team].color); c = [lerp(q.r * 1.6, 0.9, 0.34), lerp(q.g * 1.6, 0.9, 0.34), lerp(q.b * 1.6, 0.9, 0.34)]; } else c = [1.35, 0.66, 0.40];
+    if (p === view.meId && !match.teams) c = [0.55, 0.92, 1.25];
+    else if (match.teams) { const q = new THREE.Color(TEAMS[match.players[p].team].color); c = [lerp(q.r * 1.6, 0.9, 0.34), lerp(q.g * 1.6, 0.9, 0.34), lerp(q.b * 1.6, 0.9, 0.34)]; } else c = [1.35, 0.66, 0.40];
     return (this.tint[p] = c);
   }
 
@@ -293,6 +293,9 @@ export class Fx {
     if (e.effect === 'cocoa') for (let i = this._n(4, x, y, z); i > 0; i--) { const q = this._puff(x + S(0.1), y, z + S(0.1), S(0.3), R(0.8, 1.6), S(0.3), 0.12, 0.5, 0.9, 0.4); q.g = -0.8; }
     if (e.kind === 'bag') for (let i = this._n(5, x, y, z); i > 0; i--) this._chunk(x, y, z, S(1.8), R(1.5, 3), S(1.8), R(0.02, 0.05), e.y, 1.4);
   }
+  // 抢礼物：捡起和送达沿用拾取的星光
+  on_parcelTake(e, m, view) { this.on_pickup({ ...e, kind: 'parcel', effect: 'parcel' }, m, view); }
+  on_deliver(e, m, view) { this.on_parcelTake(e, m, view); }
   on_pickupSpawn(e, m) { for (const p of m.pickups) if (p.id === e.id) { for (let i = 0; i < 6; i++) { const a = (i / 6) * TAU; this._spark(p.x + Math.cos(a) * 0.3, p.y + 0.4, p.z + Math.sin(a) * 0.3, Math.cos(a) * 0.8, R(0.6, 1.6), Math.sin(a) * 0.8, R(0.08, 0.16), R(0.5, 0.8), e.kind === 'cocoa' ? [2.2, 1.1, 0.5] : GOLD, 0.9); } break; } }
 
   on_propHit(e, m) { const p = m.props[e.id]; if (!p) return; const y = this.world.heightAt(p.x, p.z), c = p.collider; for (let i = this._n(4, p.x, y, p.z); i > 0; i--) { const u = S(c.hx * 0.8); this._chunk(p.x + c._c * u, y + p.h * R(0.6, 1), p.z - c._sn * u, S(1.4), R(0.6, 2.2), S(1.4), R(0.03, 0.08), y); } }

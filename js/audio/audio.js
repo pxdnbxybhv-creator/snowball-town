@@ -154,13 +154,15 @@ export class GameAudio {
   on_upgradeCancel(e) { if (this._mine(e.p)) { if (this._up) this._kill(this._up); this._up = null; this._play('upCancel', { g: 0.5, cat: 'me', rate: 1 }); } }
   on_upgrade(e, m) { const p = m.players[e.p]; this._up = null; if (this._mine(e.p)) { this._play('up' + e.tier, { g: 0.72, cat: 'me', rate: 1, wet: 0.22 }); this._duck(0.55, 0.9); this.tickSnow = 0; this.wasReady = false; } else this._at('up' + e.tier, p.x, p.y + 1, p.z, { g: 0.5, cat: 'misc', ref: 8, far: 45, rate: 1 }); }
   on_pickup(e) { const n = e.kind === 'bag' ? 'bag' : e.effect === 'snow' ? 'gift' : e.effect; if (this._mine(e.p)) this._play(n, { g: 0.6, cat: 'me', rate: 1, wet: 0.12 }); else this._at(n, e.x, e.y + 0.5, e.z, { g: 0.32, cat: 'misc', ref: 5, far: 24, rate: 1 }); }
+  on_parcelTake(e) { this.on_pickup({ ...e, kind: 'gift', effect: 'snow' }); }   // 抢礼物：捡起和送达先沿用礼物的声音
+  on_deliver(e) { this.on_parcelTake(e); }
   on_propHit(e, m) { const p = m.props[e.id]; if (p) this._at('hitSnow', p.x, p.h * 0.6, p.z, { g: 0.6, cat: 'impact', ref: 5, far: 36, rate: 0.8 }); }
   on_propBreak(e) { this._heat(e, 0.15); this._at('propBreak', e.x, 0.6, e.z, { g: 0.95, cat: 'boom', ref: 9, far: 60, force: true }); }
   on_countdown() { this._play('count', { g: 0.6, cat: 'me', rate: 1, wet: 0.2 }); }
   on_start() { this._play('go', { g: 0.75, cat: 'me', rate: 1, wet: 0.2 }); if (this.waitGo) { this.waitGo = false; this.mus.play(this.xm ? 'xmas' : 'match', 0.4, 0.55); } }
   on_timeWarn(e) { const n = e.left >= 60 ? 3 : e.left >= 30 ? 2 : 1; for (let i = 0; i < n; i++) this._play('toll', { g: 0.62, cat: 'me', rate: 1, wet: 0.4, delay: i * 1.15, force: true }); this._duck(0.6, 1.6); }
   on_overtime() { this._play('toll', { g: 0.7, cat: 'me', rate: 0.84, wet: 0.4 }); }
-  on_lead(e, m, view) { const me = m.players[view.meId]; if (!me || m.time < 6) return; const mine = m.mode === 'team' ? e.who === me.team : e.who === me.id; if (mine) { this._led = true; this._play('leadUp', { g: 0.42, cat: 'me', rate: 1, delay: 0.3, wet: 0.15 }); } else if (this._led || m.mode === 'team') { this._led = false; this._play('leadDown', { g: 0.38, cat: 'me', rate: 1, delay: 0.3, wet: 0.15 }); } }
+  on_lead(e, m, view) { const me = m.players[view.meId]; if (!me || m.time < 6) return; const mine = m.teams ? e.who === me.team : e.who === me.id; if (mine) { this._led = true; this._play('leadUp', { g: 0.42, cat: 'me', rate: 1, delay: 0.3, wet: 0.15 }); } else if (this._led || m.mode === 'team') { this._led = false; this._play('leadDown', { g: 0.38, cat: 'me', rate: 1, delay: 0.3, wet: 0.15 }); } }
   on_end() { this._stopLoops(); this.mus.stop(0.7); this._play(this.won ? 'win' : 'lose', { g: 0.85, cat: 'me', rate: 1, wet: 0.2, delay: 0.1, force: true }); if (this.track === 'match' || this.track === 'overtime') this.track = 'ended'; }
 
   // ---------- 圣诞特供 ----------
@@ -205,7 +207,7 @@ export class GameAudio {
     const me = view.me; if (match.state === 'countdown' && !this.cd) { this.cd = true; if (match.countdown > 2.2) this.on_countdown(); }
     if (this.waitGo && match.state === 'playing') { this.waitGo = false; this.mus.play(match.x ? 'xmas' : 'match', 0.4); }
     // 战况 → 配器层与速度
-    this.heat = Math.max(0, this.heat - dt * (0.1 + this.heat * 0.16)); const T = match.rules.target, best = match.mode === 'team' ? Math.max(...match.teamScore) : match.leader >= 0 ? match.players[match.leader].stats.ko : 0, late = match.state === 'playing' && (match.x ? !!match.x.final : match.overtime || match.timeLeft <= 60 || best >= T * 0.88);
+    this.heat = Math.max(0, this.heat - dt * (0.1 + this.heat * 0.16)); const T = match.rules.target, best = match.teams ? Math.max(...match.teamScore) : match.leader >= 0 ? match.players[match.leader].stats.ko : 0, late = match.state === 'playing' && (match.x ? !!match.x.final : match.overtime || match.timeLeft <= 60 || best >= T * 0.88);
     if (match.state === 'playing') { this.mus.level(1, late ? 1 : Math.round(smooth(0.12, 0.6, this.heat) * 20) / 20, this.heat > 0.4 ? 0.35 : 1.4); this.mus.level(2, late ? 1 : 0, 0.8); this.mus.tempo = late ? 1.05 : 1; }
     // 最后十秒
     const sec = Math.ceil(match.timeLeft); if (match.state === 'playing' && sec !== this.lastSec) { if (sec <= 10 && sec > 0 && this.lastSec < 99) this._play(sec <= 3 ? 's:clock:1' : 's:clock:0', { g: sec <= 3 ? 0.6 : 0.4, cat: 'me', rate: 1 }); this.lastSec = sec; }

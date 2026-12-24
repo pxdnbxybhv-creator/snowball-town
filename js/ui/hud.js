@@ -80,12 +80,13 @@ export class Hud {
   resize() { this.W = innerWidth; this.H = innerHeight; this.reticle.resize(); this.map.resize(); }
 
   bind(match, layout) {
-    this.match = match; this.layout = layout; const me = this.me = match.players[0], E = this.E, team = match.mode === 'team';
+    this.match = match; this.layout = layout; const me = this.me = match.players[0], E = this.E, team = match.teams;
     this.plates.bind(match); this.reticle.reset(); this.map.bind(layout); E.feed.replaceChildren(); this.calls = []; this.callT = 0; this.hintUntil = 0; this.note = null; this.lastCollect = 0; this.upShown = false; this.leadWas = -1; this.boardT = 0;
     cls(this.el, 'team', team); show(E.count, false); show(E.dead, false); show(E.call, false); show(E.board, false); cls(E.tAim, 'on', false);
     seticon(E.mine.i, team ? TEAM_ICON[me.team] : 'star'); seticon(E.theirs.i, team ? TEAM_ICON[1 - me.team] : 'crown');
-    put(E.mine.s, team ? nameOf(TEAMS[me.team]) : ''); put(E.theirs.s, team ? nameOf(TEAMS[1 - me.team]) : ''); put(E.goal, L(team ? `先得 ${match.rules.target} 分` : `先击倒 ${match.rules.target} 人`, `First to ${match.rules.target}`));
+    put(E.mine.s, team ? nameOf(TEAMS[me.team]) : ''); put(E.theirs.s, team ? nameOf(TEAMS[1 - me.team]) : ''); put(E.goal, L(match.grab ? `先送到 ${match.rules.target} 件` : team ? `先得 ${match.rules.target} 分` : `先击倒 ${match.rules.target} 人`, `First to ${match.rules.target}`));
     const mood = me.look?.mood || 'wink'; if (E.tMood._m !== mood) { E.tMood._m = mood; E.tMood.firstChild.innerHTML = wear(mood); }
+    this._haul(me.parcel >= 0);
     // 新手引导
     this.step = this.settings.seenHelp ? -1 : 0; this.hits0 = Infinity; this.stepT = 0; show(E.steps, false); this.stepSig = '';
     this.slow = 1; this.x.bind(match); if (this.x.on) this.step = -1; put(E.guard.t, this.x.on ? L('碰不到你', 'Untouchable') : L('重生保护', 'Spawn shield'));
@@ -132,8 +133,21 @@ export class Hud {
       case 'lead': this._lead(ev.who, match); break;
       case 'timeWarn': this.call(ev.left === 60 ? L('还剩 1 分钟', '1 minute left') : L(`还剩 ${ev.left} 秒`, `${ev.left} seconds left`), null, ev.left <= 10 ? 'hot' : ''); break;
       case 'overtime': this.call(L('加时赛：下一次领先就赢', 'Overtime! Take the lead to win'), 'flame', 'hot', 3); break;
-      case 'start': this.goT = t; break;
-      case 'end': this._learned(); this.step = -1; show(this.E.steps, false); this.call(match.mode === 'team' ? (ev.winner < 0 ? L('平局', 'It’s a draw') : L(`${TEAMS[ev.winner].name}获胜`, `${TEAMS[ev.winner].en} win!`)) : ev.winner === 0 ? L('你赢了', 'You win!') : L(`${P[ev.winner].name} 赢了`, `${P[ev.winner].name} wins`), 'crown', ev.winner === (match.mode === 'team' ? me.team : 0) ? 'hot' : '', 4); break;
+      case 'start': this.goT = t; if (match.grab) this.tell(L('抢到大礼包，扛回自己的基地', 'Grab the big gifts and carry them to your base'), 5); break;
+      // 抢礼物
+      case 'parcelTake': if (ev.p === 0) this.tell(L('扛起来了，送回自己的基地', 'Got it! Take it to your base'), 1.8, 'good'); break;
+      case 'parcelDrop':
+        if (ev.p === 0 && ev.why === 'hit') this.tell(L('礼包被打掉了，快捡回来', 'They knocked it loose. Grab it back!'), 1.8, 'warn');
+        if (ev.by === 0) this.tell([L('打掉了 ', 'You knocked it off '), h('b', null, P[ev.p].name), L(' 的礼包', '')], 1.6, 'good');
+        break;
+      case 'deliver': {
+        const left = match.rules.target - ev.score, own = ev.team === me.team, who = TEAMS[ev.team];
+        this.feed([this._name(P[ev.p]), ico('gift'), h('span', null, L('送达', 'delivered'))], ev.p === 0);
+        if (ev.p === 0) this.call(L('礼物到家！', 'Delivered!'), 'gift', 'gold', 1.6);
+        if (left > 0 && left <= 2) this.call(L(`${who.name}还差 ${left} 件`, `${who.en}: ${left} to go`), TEAM_ICON[ev.team], own ? 'gold' : 'hot');
+        break;
+      }
+      case 'end': this._learned(); this.step = -1; show(this.E.steps, false); this.call(match.teams ? (ev.winner < 0 ? L('平局', 'It’s a draw') : L(`${TEAMS[ev.winner].name}获胜`, `${TEAMS[ev.winner].en} win!`)) : ev.winner === 0 ? L('你赢了', 'You win!') : L(`${P[ev.winner].name} 赢了`, `${P[ev.winner].name} wins`), 'crown', ev.winner === (match.teams ? me.team : 0) ? 'hot' : '', 4); break;
       case 'collectStart': if (ev.p === 0) this.lastCollect = t; break;
       case 'collectFail': if (ev.p === 0) this.tell(ev.reason === 'full' ? this._full() : L('这里没有雪，去雪地或雪堆', 'No snow here. Try open snow or a pile'), 1.8, 'warn'); break;
       case 'needSnow': if (ev.p === 0) this.tell([L('还差 ', 'You need '), h('b', { class: 'num' }, Math.ceil(ev.need)), L(` 份雪才能升级成${WEAPONS[me.tier + 1].name}`, ` more snow for the ${WEAPONS[me.tier + 1].en}`)], 1.8, 'warn'); break;
@@ -151,7 +165,7 @@ export class Hud {
   }
   _full() { return L(`背包满了，最多装 ${SNOW.max} 份`, `Your bag is full (${SNOW.max} snow)`); }
   _lead(who, match) {
-    if (match.mode === 'team') { if (match.teamScore[0] + match.teamScore[1] > 1) this.call(L(`${TEAMS[who].name}领先`, `${TEAMS[who].en} take the lead`), TEAM_ICON[who], who === this.me.team ? 'gold' : ''); } else if (who === 0) this.call(L('你现在是第一', 'You’re in the lead'), 'crown', 'gold'); else if (this.leadWas === 0) this.call(L(`${match.players[who].name} 反超了你`, `${match.players[who].name} passed you`), 'crown');
+    if (match.teams) { if (match.teamScore[0] + match.teamScore[1] > 1) this.call(L(`${TEAMS[who].name}领先`, `${TEAMS[who].en} take the lead`), TEAM_ICON[who], who === this.me.team ? 'gold' : ''); } else if (who === 0) this.call(L('你现在是第一', 'You’re in the lead'), 'crown', 'gold'); else if (this.leadWas === 0) this.call(L(`${match.players[who].name} 反超了你`, `${match.players[who].name} passed you`), 'crown');
     this.leadWas = who;
   }
   _dead(a, slot, self) {
@@ -205,7 +219,8 @@ export class Hud {
 
   /** 10 Hz：比分、提示、状态文字 */
   _slow(t, me, match, view, playing) {
-    const E = this.E, team = match.mode === 'team', T = match.rules.target;
+    const E = this.E, team = match.teams, T = match.rules.target;
+    if (match.grab) this._haul(me.parcel >= 0);
     put(E.time, fmtTime(match.timeLeft)); cls(E.score, 'late', match.timeLeft <= 30 || match.overtime);
     if (this.x.on) this.x.score(me, match); else { let a, b;
     if (team) { a = match.teamScore[me.team]; b = match.teamScore[1 - me.team]; } else {
@@ -226,9 +241,12 @@ export class Hud {
     if (me.collecting) this.lastCollect = t;
   }
 
+  /** 抢礼物：扛着大礼包时，开火键改成放下，武器栏变暗 */
+  _haul(on) { const E = this.E; if (this.hauling === on) return; this.hauling = on; cls(this.el, 'haul', on); for (const b of [E.tFire, E.tFire2]) { seticon(b.firstChild, on ? 'gift' : 'ball'); b.setAttribute('aria-label', on ? L('放下礼包', 'Put it down') : b === E.tFire ? L('开火', 'Fire') : L('左手开火', 'Left-hand fire')); } }
+
   _hint(t, me, match, view, playing) {
     const E = this.E, m = inputMode(); let sig = '', tone = '', make = null;
-    if (this.note && t < this.note.until) { if (this.noteOn !== this.note) { this.noteOn = this.note; this.hintSig = ''; } sig = 'note'; tone = this.note.tone; const n = this.note.node; make = () => (Array.isArray(n) ? n : [n]); } else if (!me.alive || !playing) sig = ''; else if (m === 'kbm' && !document.pointerLockElement && !this.ui.noLockHint) { sig = 'lock'; make = () => [ico('mouseL'), L('点一下画面，用鼠标转视角', 'Click to look around with the mouse')]; } else if (me.collecting) { const pile = me.collectPile >= 0; sig = `c${pile}`; make = () => [ico('collect'), pile ? L('正在铲雪堆，很快', 'Digging into the pile. Nice and quick') : L('正在收雪，雪堆会更快', 'Gathering snow. Piles are quicker')]; } else if (me.upgrading > 0) sig = ''; else if (this.x.on && this.x.role !== 'human') { const x = this.x.hint(t, me, match); if (x) [sig, make, tone] = x; } else if (me.hp < 35 && !this.x.on) { sig = 'cold'; tone = 'warn'; make = () => [L('体温太低，去篝火或喝热可可', 'You’re freezing! Find a fire or hot cocoa')]; } else if (me.snow < SNOW.max && this.step !== 0) {
+    if (this.note && t < this.note.until) { if (this.noteOn !== this.note) { this.noteOn = this.note; this.hintSig = ''; } sig = 'note'; tone = this.note.tone; const n = this.note.node; make = () => (Array.isArray(n) ? n : [n]); } else if (!me.alive || !playing) sig = ''; else if (m === 'kbm' && !document.pointerLockElement && !this.ui.noLockHint) { sig = 'lock'; make = () => [ico('mouseL'), L('点一下画面，用鼠标转视角', 'Click to look around with the mouse')]; } else if (me.collecting) { const pile = me.collectPile >= 0; sig = `c${pile}`; make = () => [ico('collect'), pile ? L('正在铲雪堆，很快', 'Digging into the pile. Nice and quick') : L('正在收雪，雪堆会更快', 'Gathering snow. Piles are quicker')]; } else if (me.upgrading > 0) sig = ''; else if (this.x.on && this.x.role !== 'human') { const x = this.x.hint(t, me, match); if (x) [sig, make, tone] = x; } else if (me.parcel >= 0) { sig = 'haul'; make = () => [ico('gift'), L('扛回自己的基地，按 ', 'Carry it to your base. Press '), key('fire'), L(' 可以放下', ' to put it down')]; } else if (me.hp < 35 && !this.x.on) { sig = 'cold'; tone = 'warn'; make = () => [L('体温太低，去篝火或喝热可可', 'You’re freezing! Find a fire or hot cocoa')]; } else if (me.snow < SNOW.max && this.step !== 0) {
       const src = match.collectSource(me), calm = match.time - me.hurtAt > 3 && match.time - (me.shotAt ?? -9) > 2.5;
       if (src && src.pile) { sig = 'pile'; make = () => [L('按住 ', 'Hold '), key('collect'), L(' 铲雪堆', ' to dig into the pile')]; } else if (src && calm && me.tier < 3 && !match.canUpgrade(me) && t - this.lastCollect > 5) { sig = 'ground'; make = () => [L('按住 ', 'Hold '), key('collect'), L(' 收雪', ' to gather snow')]; }
     }

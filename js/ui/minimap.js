@@ -46,17 +46,26 @@ export class MiniMap {
     this.nearest = near ? nd : -1;
     if (!ghoul) for (const q of match.piles) { const p = at(q.x, q.z, q === near); if (p) this._pile(p, d, q.amount / q.max, p[2]); }
     if (!ghoul) for (const it of match.pickups) if (it.active) { const p = at(it.x, it.z); if (p) this._item(p, it.kind, d); }
+    // 抢礼物：两边的基地和地上的礼包；自己的基地和礼包在图外时贴边指路
+    if (match.grab) {
+      match.grab.bases.forEach((b, i) => { const p = at(b.x, b.z, i === me.team); if (p) this._home(p, p[2] ? 4.5 * d : Math.max(b.r * s, 6 * d), TEAMS[i].color, d); });
+      for (const q of match.grab.parcels) if (q.by < 0) { const p = at(q.x, q.z, true); this._parcel(p[0], p[1], (p[2] ? 3.6 : 4.4) * d, d); }
+    }
     // 捣蛋鬼闻得到人味：人类一直显示在小地图上，最近的一个贴边指路
     let prey = null; if (ghoul) { let b = 1e9; for (const o of match.players) if (o.alive && match.isEnemy(me, o)) { const l = Math.hypot(o.rx - me.rx, o.rz - me.rz); if (l < b) { b = l; prey = o; } } }
     for (const o of match.players) {
       if (o === me || !o.alive) continue;
-      const mate = !match.isEnemy(me, o); if (!mate && !ghoul && !(t - (seen.get(o.id) ?? -9) < 1.2)) continue;
-      const p = at(o.rx, o.rz, mate || o === prey); if (!p) continue;
-      if (mate) this._arrow(p, o.ryaw - yaw, 4.6 * d, T[o.team].color, '#fff'); else { g.globalAlpha = ghoul ? 1 : clamp((1.2 - (t - seen.get(o.id))) * 3, 0.2, 1); this._diamond(p, 5 * d, o.team >= 0 ? T[o.team].color : '#e5383b', d); g.globalAlpha = 1; }
+      const mate = !match.isEnemy(me, o), haul = o.parcel >= 0; if (!mate && !ghoul && !haul && !(t - (seen.get(o.id) ?? -9) < 1.2)) continue;
+      const p = at(o.rx, o.rz, mate || o === prey || haul); if (!p) continue;
+      if (mate) this._arrow(p, o.ryaw - yaw, 4.6 * d, T[o.team].color, '#fff'); else { g.globalAlpha = ghoul || haul ? 1 : clamp((1.2 - (t - seen.get(o.id))) * 3, 0.2, 1); this._diamond(p, 5 * d, o.team >= 0 ? T[o.team].color : '#e5383b', d); g.globalAlpha = 1; }
+      if (haul) this._parcel(p[0], p[1] - 8 * d, 3.2 * d, d);   // 扛着礼包的人所有人都看得见
     }
     this._arrow([h, cy], 0, 7.5 * d, '#f2b632', '#0c2a23');
   }
 
+  _home(p, r, fill, d) { const g = this.g; g.beginPath(); g.arc(p[0], p[1], r, 0, TAU); g.globalAlpha = 0.45; g.fillStyle = fill; g.fill(); g.globalAlpha = 1; g.lineWidth = 3.4 * d; g.strokeStyle = '#fff8e8'; g.stroke(); g.lineWidth = 2 * d; g.strokeStyle = fill; g.stroke(); }
+  /** 大礼包：绿盒子奶油色丝带，和金红色的补给礼物分开 */
+  _parcel(x, y, r, d) { const g = this.g; g.lineWidth = 2.4 * d; g.strokeStyle = '#0c2a23'; g.strokeRect(x - r, y - r, r * 2, r * 2); g.fillStyle = '#22a565'; g.fillRect(x - r, y - r, r * 2, r * 2); g.fillStyle = '#fff3d2'; g.fillRect(x - r * 0.25, y - r, r * 0.5, r * 2); g.fillRect(x - r, y - r * 0.25, r * 2, r * 0.5); }
   _arrow(p, a, r, fill, line) { const g = this.g; g.save(); g.translate(p[0], p[1]); g.rotate(-a); g.beginPath(); g.moveTo(0, -r * 1.25); g.lineTo(r * 0.85, r); g.lineTo(0, r * 0.5); g.lineTo(-r * 0.85, r); g.closePath(); g.lineWidth = r * 0.42; g.strokeStyle = line; g.stroke(); g.fillStyle = fill; g.fill(); g.restore(); }
   _diamond(p, r, fill, d) { const g = this.g; g.beginPath(); g.moveTo(p[0], p[1] - r); g.lineTo(p[0] + r, p[1]); g.lineTo(p[0], p[1] + r); g.lineTo(p[0] - r, p[1]); g.closePath(); g.lineWidth = 2.4 * d; g.strokeStyle = '#fff'; g.stroke(); g.fillStyle = fill; g.fill(); }
   _pile(p, d, v, edge) { const g = this.g, r = (edge ? 4 : 5) * d; g.beginPath(); g.moveTo(p[0] - r * 1.35, p[1] + r * 0.8); g.quadraticCurveTo(p[0] - r, p[1] - r * 0.4, p[0] - r * 0.3, p[1] - r * 0.5); g.quadraticCurveTo(p[0] + r * 0.2, p[1] - r * 1.5, p[0] + r * 0.7, p[1] - r * 0.4); g.quadraticCurveTo(p[0] + r * 1.2, p[1] - r * 0.2, p[0] + r * 1.35, p[1] + r * 0.8); g.closePath(); g.lineJoin = 'round'; g.lineWidth = 2.6 * d; g.strokeStyle = '#1b5f86'; g.stroke(); g.fillStyle = v < 0.15 ? '#9db8c6' : '#fff'; g.fill(); }
