@@ -435,6 +435,14 @@ spot('gift', 0, -12.7, 0.8); spot('gift', 0, 37.5, 2.1); spot('cocoa', 0, -37.5)
 for (const s of [1, -1]) { spot('cocoa', s * 35.6, 0); spot(s > 0 ? 'cocoa' : 'gift', s * 16.4, 15.6); spot(s > 0 ? 'gift' : 'cocoa', s * 16.4, -15.6); spot('cocoa', s * 20.2, -49.0); spot('cocoa', s * 20.6, 48.6); spot('gift', s * 42.0, 0, 0.42); }
 spot('gift', -37.2, -38.2, 1.35); spot('gift', 49.0, 46.4, 1.35); spot('cocoa', 33.8, -44.0); spot('cocoa', -33.8, 42.6); spot('gift', 46.0, -33.4); spot('gift', -46.4, 32.6);
 
+// ================= 抢礼物：基地与大礼包刷新点（用法见 js/sim/grab.js） =================
+// 两个基地左右镜像，两队到中线的路程相同：0 队在西边雪橇旁，1 队在东边火车车厢旁
+const grab = {
+  bases: [{ x: -43, z: 3.2, r: 3 }, { x: 43, z: 3.2, r: 3 }],
+  mid: [8, -20, 28, -28].map((z) => ({ x: 0, z })),
+  sides: [{ x: 22, z: -22 }, { x: 22, z: 22 }, { x: 24, z: -34 }],
+};
+
 // ================= 出生点：正面朝开阔处 =================
 const sp = (x, z, tx, tz) => spawns.push({ x, z, yaw: atan2(x - tx, z - tz), side: x < 0 ? 0 : 1 });
 for (const s of [-1, 1]) {
@@ -488,7 +496,7 @@ const minimap = [];
 export const LAYOUT = {
   name: '圣诞小镇',
   bounds: { minX: -54, maxX: 54, minZ: -54, maxZ: 54 },
-  heightAt, surfaceAt, colliders, spawns, piles, pickupSpots, destructibles, lamps, fires,
+  heightAt, surfaceAt, colliders, spawns, piles, pickupSpots, destructibles, lamps, fires, grab,
   props, strings, minimap,
   // 大厅与领奖台都在树的正南：身后依次是圣诞树、音乐台与钟楼
   lobby: { x: 2.6, z: 9.6, yaw: 0.12, cam: { x: 1.2, y: 1.25, z: 15.4, tx: 1.1, ty: 2.3, tz: 8, fov: 50 } },

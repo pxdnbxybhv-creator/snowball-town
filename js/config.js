@@ -77,6 +77,7 @@ export const PICKUPS = {
 export const MODES = {
   ffa: { name: '个人战', en: 'Free-for-all', players: 8, target: 12, time: 300 },
   team: { name: '团队战', en: 'Team Battle', players: 10, target: 45, time: 360 },
+  grab: { name: '抢礼物', en: 'Gift Grab', players: 10, target: 8, time: 300 },   // target 为件数；规则见 docs/GRAB.md
   xmas: { name: '圣诞特供', en: 'Christmas Special', players: 10, humans: 6, target: 0, time: 300 },
 };
 export const OVERTIME = 60;
@@ -86,6 +87,19 @@ export const TEAMS = [
   { id: 0, name: '驯鹿队', en: 'Reindeer', color: '#e5383b', dark: '#8d1a24' },
   { id: 1, name: '雪人队', en: 'Snowmen', color: '#3aa0ff', dark: '#17508f' },
 ];
+
+// ---------- 抢礼物（规则见 docs/GRAB.md，逻辑在 js/sim/grab.js；基地与刷新点在 layout.js 的 LAYOUT.grab） ----------
+export const GRAB = {
+  max: 3,                // 场上同时最多几个礼包（含正扛着的）
+  gap: 4,                // 两次刷新之间、送达之后至少隔几秒
+  pairEvery: 3,          // 每几次刷新里有一次在左右两侧各放一个，其余放在中线上
+  radius: 1.3,           // 走到这么近就扛起来
+  carry: 0.65,           // 扛着时的移动倍率（不再叠加武器自身的减速）
+  drop: 35, forget: 4,   // 累计挨到这么多伤害就脱手；隔 forget 秒没挨打重新累计
+  lock: 0.5,             // 刚落地时谁也捡不起来的秒数
+  idle: 20,              // 掉在地上这么久没人捡就收走，换个地方再刷
+  snow: 30,              // 送到一件的人得到的雪
+};
 
 // ---------- 圣诞特供（规则见 docs/XMAS.md，逻辑在 js/sim/xmas.js） ----------
 /** 圣诞特供的阵营：0 人类，1 捣蛋鬼 */

@@ -3,6 +3,7 @@
 import { TICK, PLAYER, WEAPONS, SNOW, PICKUPS, MODES, OVERTIME, COUNTDOWN, XMAS, armOf, SLOT_NADE } from '../config.js';
 import { clamp, mulberry } from '../core/util.js';
 import { Xmas } from './xmas.js';
+import { Grab } from './grab.js';
 
 export const emptyCmd = () => ({
   mx: 0, mz: 0,            // 相对视角的移动：mx 右为正，mz 前为正，长度 ≤ 1
@@ -15,11 +16,12 @@ export const emptyCmd = () => ({
 
 export class Match {
   /**
-   * @param {{world:any, layout:any, mode:'ffa'|'team'|'xmas', roster:any[], rules?:any, seed?:number}} o
+   * @param {{world:any, layout:any, mode:'ffa'|'team'|'grab'|'xmas', roster:any[], rules?:any, seed?:number}} o
    * roster: [{ name, team, bot, skin }]，下标即玩家 id；个人战 team 传 -1；圣诞特供 0 人类 1 捣蛋鬼
    */
   constructor({ world, layout, mode, roster, rules = {}, seed = 1 }) {
     this.world = world; this.layout = layout; this.mode = mode;
+    this.teams = mode === 'team' || mode === 'grab';   // 按队伍计分（圣诞特供另算）
     this.rules = { ...MODES[mode], ...rules };
     this.rng = mulberry(seed);
     this.time = 0;
@@ -35,6 +37,7 @@ export class Match {
     this.noises = [];         // 最近的响动 {t,p,x,z,r}，供 AI “听见”；r 为可听半径
     this._pid = 0;
     this.x = mode === 'xmas' ? new Xmas(this) : null;   // 圣诞特供的规则，见 js/sim/xmas.js
+    this.grab = mode === 'grab' ? new Grab(this) : null;   // 抢礼物的规则，见 js/sim/grab.js
     this.players = roster.map((r, i) => this._makePlayer(i, r));
     if (this.x) for (const p of this.players) this.x.init(p);
     this.piles = (layout.piles || []).map((p, i) => ({ id: i, x: p.x, z: p.z, r: p.r, max: p.amount ?? 120, amount: p.amount ?? 120 }));
@@ -56,7 +59,7 @@ export class Match {
 
   _makePlayer(id, r) {
     return {
-      id, name: r.name, team: this.mode === 'team' || this.mode === 'xmas' ? r.team : -1, bot: !!r.bot, skin: r.skin ?? id % 8, look: r.look || null,
+      id, name: r.name, team: this.teams || this.mode === 'xmas' ? r.team : -1, bot: !!r.bot, skin: r.skin ?? id % 8, look: r.look || null,
       x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, px: 0, py: 0, pz: 0, grounded: true, landed: 0,
       yaw: 0, pitch: 0, ax: 0, ay: 0, az: 0,
       alive: false, hp: PLAYER.hp, shield: 0,
@@ -68,7 +71,8 @@ export class Match {
       killer: -1, dmgFrom: new Map(), streak: 0,
       jumpHeld: false, upHeld: false, colHeld: false,
       dryFrom: 0,                // 因没雪自动换成徒手前用的武器；攒到雪后自动换回
-      stats: { ko: 0, down: 0, assist: 0, dmg: 0, shots: 0, hits: 0, heads: 0, snow: 0, upgrades: 0, best: 0, rocketKo: 0, handKo: 0 },
+      stats: { ko: 0, down: 0, assist: 0, dmg: 0, shots: 0, hits: 0, heads: 0, snow: 0, upgrades: 0, best: 0, rocketKo: 0, handKo: 0, gifts: 0, strips: 0 },
+      parcel: -1, grabDmg: 0, grabAt: -99, grabHold: false,   // 抢礼物：扛着的礼包 id，见 js/sim/grab.js
       cmd: emptyCmd(),
     };
   }
@@ -98,6 +102,7 @@ export class Match {
     this._separate();
     this._projectiles(dt);
     if (this.x) this.x.tick(dt);
+    if (this.grab) this.grab.tick();
     this._items(dt);
   }
 
@@ -114,6 +119,7 @@ export class Match {
     const ml = Math.hypot(mx, mz); if (ml > 1) { mx /= ml; mz /= ml; }
     let sp = PLAYER.speed * w.move;
     if (this.x) sp *= this.x.speedMul(p);
+    if (this.grab) sp *= this.grab.speedMul(p);
     if (this.time < p.speedUntil) sp *= PICKUPS.gift.speedMul;
     if (p.collecting) sp *= SNOW.collectMove; else if (p.upgrading > 0) sp *= SNOW.upgradeMove;
     if (mz < -0.1) sp *= 0.86;
@@ -143,6 +149,7 @@ export class Match {
     }
     if (frozen) { p.charging = false; p.charge = 0; return; }
     if (this.x && this.x.act(p, c, dt)) return;   // 捣蛋鬼：挥砍与飞扑
+    if (this.grab && this.grab.act(p, c)) return;   // 扛着礼包：只能走、跳和放下
 
     // 切换武器
     if (c.slot >= 0 && c.slot !== p.slot && this.hasSlot(p, c.slot)) { p.dryFrom = 0; this._switch(p, c.slot); w = armOf(p.slot); }
@@ -410,6 +417,7 @@ export class Match {
       const r = v.dmgFrom.get(a.id) || { d: 0, t: 0 }; r.d = (this.time - r.t > 10 ? 0 : r.d) + dmg; r.t = this.time; v.dmgFrom.set(a.id, r);
     }
     const ko = v.hp <= 0;
+    if (this.grab && !ko) this.grab.hurt(v, a, left);
     this.emit('hit', { victim: v.id, attacker: a.id, dmg, slot, x, y, z, dx, dz, head, ko });
     if (ko) this._ko(v, a, slot, head);
     return true;
@@ -418,6 +426,7 @@ export class Match {
   _ko(v, a, slot, head) {
     if (this.x) return this.x.ko(v, a, slot, head);
     v.hp = 0; v.alive = false; v.respawnAt = this.time + PLAYER.respawn; v.killer = a.id;
+    if (this.grab) this.grab.ko(v, a);
     v.stats.down++; const ended = v.streak; v.streak = 0;
     this._stopCollect(v);
     v.charging = false; v.charge = 0; v.reloading = 0; v.upgrading = 0;
@@ -431,7 +440,7 @@ export class Match {
       a.snow = Math.min(SNOW.max, a.snow + SNOW.koBonus);
       if (a.alive) a.hp = Math.min(PLAYER.hp, a.hp + SNOW.koWarm);
       if (this.mode === 'team') this.teamScore[a.team]++;
-    } else if (this.mode === 'team') { /* 自己炸倒自己不扣队伍分 */ } else v.stats.ko = Math.max(0, v.stats.ko - 1);
+    } else if (this.teams) { /* 自己炸倒自己不扣队伍分 */ } else v.stats.ko = Math.max(0, v.stats.ko - 1);
     this.emit('ko', { victim: v.id, attacker: a.id, slot, head, assist, ended });
     if (a !== v && a.streak >= 3) this.emit('streak', { p: a.id, n: a.streak });
     const bag = this._bagSpot(v, a);
@@ -455,14 +464,14 @@ export class Match {
 
   _checkLead() {
     let lead = -1;
-    if (this.mode === 'team') { const [x, y] = this.teamScore; lead = x > y ? 0 : y > x ? 1 : -1; } else { const r = this.ranking(); if (r[0].stats.ko > (r[1]?.stats.ko ?? 0)) lead = r[0].id; }
+    if (this.teams) { const [x, y] = this.teamScore; lead = x > y ? 0 : y > x ? 1 : -1; } else { const r = this.ranking(); if (r[0].stats.ko > (r[1]?.stats.ko ?? 0)) lead = r[0].id; }
     if (lead !== -1 && lead !== this.leader) { this.leader = lead; this.emit('lead', { who: lead }); }
   }
 
   _checkWin() {
     if (this.state !== 'playing' || this.x) return;
     const t = this.rules.target;
-    if (this.mode === 'team') {
+    if (this.teams) {
       const [x, y] = this.teamScore;
       if (x >= t || y >= t || (this.overtime && x !== y)) this._end(x > y ? 0 : 1);
     } else {
@@ -474,22 +483,22 @@ export class Match {
   _timeUp() {
     if (this.x) return this.x.timeUp();
     let tie, win;
-    if (this.mode === 'team') { const [x, y] = this.teamScore; tie = x === y; win = x > y ? 0 : 1; } else { const r = this.ranking(); tie = r.length > 1 && r[0].stats.ko === r[1].stats.ko; win = r[0].id; }
+    if (this.teams) { const [x, y] = this.teamScore; tie = x === y; win = x > y ? 0 : 1; } else { const r = this.ranking(); tie = r.length > 1 && r[0].stats.ko === r[1].stats.ko; win = r[0].id; }
     if (!tie) this._end(win);
     else if (!this.overtime) { this.overtime = true; this.timeLeft = OVERTIME; this.emit('overtime', {}); }
-    else this._end(this.mode === 'team' ? -1 : win);
+    else this._end(this.teams ? -1 : win);
   }
 
   _end(winner) { this.state = 'over'; this.winner = winner; this.timeLeft = Math.max(0, this.timeLeft); for (const p of this.players) { this._stopCollect(p); if (p.upgrading > 0) { p.upgrading = 0; this.emit('upgradeCancel', { p: p.id }); } p.charging = false; p.charge = 0; p.reloading = 0; } this.emit('end', { winner }); }
 
   /** 个人排名（团队战同样可用于 MVP） */
-  ranking() { return [...this.players].sort((a, b) => b.stats.ko - a.stats.ko || a.stats.down - b.stats.down || b.stats.dmg - a.stats.dmg || a.id - b.id); }
+  ranking() { if (this.grab) { const G = this.grab; return [...this.players].sort((a, b) => G.points(b) - G.points(a) || b.stats.gifts - a.stats.gifts || a.stats.down - b.stats.down || a.id - b.id); } return [...this.players].sort((a, b) => b.stats.ko - a.stats.ko || a.stats.down - b.stats.down || b.stats.dmg - a.stats.dmg || a.id - b.id); }
 
   _spawn(p, first = false) {
     const sp = this.layout.spawns; let best = sp[0], bs = -Infinity;
     for (const s of sp) {
       let score = this.rng() * 6, near = 99, mate = 99;
-      if (first && (this.mode === 'team' || this.x) && s.side !== p.team) score -= 5000;
+      if ((first && (this.teams || this.x) || this.grab) && s.side !== p.team) score -= 5000;   // 抢礼物每次都从自己那半边重生
       const sy = this.world.heightAt(s.x, s.z);
       for (const o of this.players) {
         if (o === p || !o.alive) continue;
@@ -503,7 +512,7 @@ export class Match {
       score += Math.min(near, 45);
       if (near < 14) score -= 40;
       if (this.x) score += this.x.spawnScore(p, near, first);
-      if (this.mode === 'team' && mate < 99) score -= Math.min(mate, 40) * 0.35;
+      if (this.teams && mate < 99) score -= Math.min(mate, 40) * 0.35;
       if (score > bs) { bs = score; best = s; }
     }
     p.x = p.px = best.x; p.z = p.pz = best.z; p.y = p.py = this.world.floorAt(best.x, best.z, 0.3, this.world.heightAt(best.x, best.z) + 0.6);
