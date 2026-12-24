@@ -1,12 +1,12 @@
 // 联机对话框：快速匹配、开房间、输房间号、分享链接、分队、房主开局。状态都在 js/net/online.js，这里只负责画。
 import { h, ico, show } from './dom.js';
 import { btn, dialog, countdown } from './menu.js';
-import { MODES, DIFFICULTY, TEAMS, nightmareOpen } from '../config.js';
+import { MODES, DIFFICULTY, TEAMS, XTEAMS, nightmareOpen } from '../config.js';
 import { SKINS } from '../data/skins.js';
 import { NET_MODES, MAX_HUMANS, cleanCode, validCode } from '../net/proto.js';
 import { L, nameOf } from '../core/i18n.js';
 
-const TICON = ['deer', 'snowman'];
+const TICON = ['deer', 'snowman'], XICON = ['human', 'pumpkin'];
 const WHY = () => ({
   gone: L('没找到这个房间，可能已经散了。', 'That room doesn’t exist any more.'), full: L(`房间满了，最多 ${MAX_HUMANS} 人。`, `That room is full (${MAX_HUMANS} players max).`),
   version: L('游戏刚更新过，请刷新页面再进。', 'The game was just updated. Refresh the page and try again.'), lost: L('连不上联机服务器，请检查网络后再试。', 'Can’t reach the game server. Check your connection and try again.'),
@@ -35,10 +35,10 @@ export function buildRoom(ui) {
     try { await navigator.clipboard.writeText(url); said(L('链接已复制', 'Link copied')); } catch { const i = h('input', { type: 'text', value: url, readonly: true, class: 'room-link', 'aria-label': L('邀请链接', 'Invite link') }); b.after(i); i.focus(); i.select(); }
   }
   function inside() {
-    const R = O.room, open = !!R.open, host = !open && R.you === R.host, m = MODES[R.mode], teams = R.mode !== 'ffa', on = R.list.filter((p) => p.on);
+    const R = O.room, open = !!R.open, host = !open && R.you === R.host, m = MODES[R.mode], teams = R.mode !== 'ffa', x = R.mode === 'xmas', cap = x ? [m.humans, m.players - m.humans] : [m.players / 2, m.players / 2], on = R.list.filter((p) => p.on);
     const who = (p, i) => h('li', { class: `${i === R.you ? 'me' : ''} ${p.on ? '' : 'off'}` }, h('i', { class: 'sw', style: `--a:${SKINS[p.skin].jacket};--b:${SKINS[p.skin].scarf}` }), h('b', null, i === R.you ? L(`${p.name || '你'}（你）`, `${p.name || 'You'}${p.name ? ' (you)' : ''}`) : p.name || L(`玩家${i + 1}`, `Player ${i + 1}`)), !open && i === R.host && h('span', { class: 'room-host' }, ico('crown'), L('房主', 'Host')));
     const rows = R.list.map((p, i) => [p, i]), bots = (n) => n > 0 && h('li', { class: 'bots' }, L(`电脑 ${n} 名`, `${n} bot${n > 1 ? 's' : ''}`));
-    const col = (t) => { const l = rows.filter(([p]) => p.team === t), mine = R.list[R.you].team === t; return h('div', { class: `room-team t${t}` }, h('h3', null, ico(TICON[t]), nameOf(TEAMS[t])), h('ul', null, l.map(([p, i]) => who(p, i)), bots(m.players / 2 - l.filter(([p]) => p.on).length)), !open && !mine && !R.live && l.length < m.players / 2 && btn('pine slim', L('换到这队', 'Join this team'), null, () => { ui.sound('click'); O.send({ t: 'team', team: t }); })); };
+    const col = (t) => { const l = rows.filter(([p]) => p.team === t), mine = R.list[R.you].team === t; return h('div', { class: `room-team ${x ? 'x' : 't'}${t}` }, h('h3', null, ico((x ? XICON : TICON)[t]), nameOf((x ? XTEAMS : TEAMS)[t])), h('ul', null, l.map(([p, i]) => who(p, i)), bots(cap[t] - l.filter(([p]) => p.on).length)), !open && !mine && !R.live && l.length < cap[t] && btn('pine slim', x ? (t ? L('当捣蛋鬼', 'Be a trickster') : L('当人类', 'Be a human')) : L('换到这队', 'Join this team'), null, () => { ui.sound('click'); O.send({ t: 'team', team: t }); })); };
     const seg = (name, list, cur, set, label) => h('div', { class: 'seg', role: 'radiogroup', 'aria-label': label }, list.map(([id, t]) => h('label', null, h('input', { type: 'radio', name, value: id, checked: cur === id, onchange: () => { ui.sound('click'); set(id); } }), h('span', null, t))));
     const levels = Object.entries(DIFFICULTY).filter(([id]) => id !== 'nightmare' || nightmareOpen(S) || R.level === id).map(([id, d]) => [id, nameOf(d)]);
     const b = btn('pine', L('发链接给朋友', 'Send the link'), 'globe', () => share(b)), alone = on.length < 2;

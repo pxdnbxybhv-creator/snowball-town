@@ -54,3 +54,10 @@ test('公开匹配的昵称过滤：该拦的拦，正常名字不误伤', () =>
   for (const n of ['傻逼', '傻 逼', 'F.u.c.k', 'fuck3r', 'sh1t', '加V123456', '138 1234 5678', 'QQ1234567', 'www.abc.com']) assert.equal(safeName(n), '', n);
   for (const n of ['小明', '雪球大王', 'Christopher1', 'Hancock', 'Peacock', 'Dickens', 'Bob2015', '操场小王子', '圣诞老人是我呀', 'Alexandra Jo', '妈妈最棒', '七', '', 'ZhangWei88', '鸡蛋仔', '日月同辉']) assert.equal(safeName(n), n, n);
 });
+
+test('公开匹配的圣诞特供：先坐满人类再当捣蛋鬼；打着的时候进来顶替人类电脑；下一局重新分', () => {
+  const w = world(), a = w.sit('a'); a.tell({ t: 'quick', mode: 'xmas' }); const code = a.last('go').code, r = w.rooms.get(code), c = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((n) => w.enter(n, code)); assert.equal(r.opts.mode, 'xmas'); c[0].tell({ t: 'team', team: 1 }); w.go(8200); assert.ok(r.live);
+  const team = () => r.members.map((m) => r.match.players[m.pid].team).join(''); assert.equal(team(), '0000001'); assert.equal(r.match.x.humans(), 6); const h = w.enter('h', code); assert.ok(h.last('begin')); assert.equal(team(), '00000011', '人类座位都是真人时只能当捣蛋鬼'); assert.equal(h.last('begin').roster[r.members[7].pid].team, 1); assert.ok(r.match.players.every((p) => !p.xs.ult || !p.bot));
+  r.match._end(1); w.go(2000); assert.equal(r.live, false); w.go(20500); assert.ok(r.live); assert.equal(team(), '00000011');
+  const v = world(), p = v.sit('p'); p.tell({ t: 'quick', mode: 'xmas' }); const k = p.last('go').code, q = v.rooms.get(k), rp = v.enter('p', k); rp.tell({ t: 'go' }); assert.ok(q.live); const x = v.enter('x', k); assert.ok(x.last('begin')); assert.equal(q.match.players[q.members[1].pid].team, 0);
+});

@@ -26,6 +26,7 @@ export class Input {
     this._tapUp = 0;
     /** @type {(why?:string)=>void} */ this.onPause = () => {};
     /** @type {(mode:string)=>void} */ this.onMode = () => {};
+    /** 联机的圣诞特供：有卡可选时 picking 为真，Z X C 或十字键左上右选第几张 @type {(i:number)=>void} */ this.onPick = () => {}; this.picking = false;
     this._bind();
   }
 
@@ -54,6 +55,7 @@ export class Input {
       if (k) { e.preventDefault(); this.held.add(k); this.setMode('kbm'); if (k === 'collect' && !e.repeat) this.colTap = true; }
       if (e.code === 'KeyT' && !e.repeat) this.emoteReq = true;
       if (e.code === 'KeyV' && !e.repeat) this.viewReq = true;
+      if (this.picking && !e.repeat && /^Key[ZXC]$/.test(e.code)) { this.setMode('kbm'); this.onPick('ZXC'.indexOf(e.code[3])); }
       if (/^Digit[1-4]$/.test(e.code)) this.slotReq = +e.code[5] - 1;
       if (e.code === 'Digit5') this.slotReq = SLOT_NADE;
     });
@@ -183,9 +185,11 @@ export class Input {
     const curve = (v) => v * (0.35 + 0.65 * Math.abs(v)), k = 3.4 * this.settings.sens * dt;
     this.look.x -= curve(lx) * k; this.look.y -= curve(ly) * k * 0.7 * (this.settings.invertY ? -1 : 1);
     const prev = P.b, now = { fire: b(7), aim: b(6), jump: b(0), collect: b(2) || b(4), reload: b(1), upgrade: b(3), next: b(5) || b(15), prev: b(14), pause: b(9), scores: b(8) };
+    if (this.picking) { [14, 12, 15].forEach((k, i) => { if (b(k) && !P.d?.[i]) this.onPick(i); }); now.prev = false; now.next = b(5); }   // 十字键借给选卡，换枪还能用 RB
+    P.d = [14, 12, 15].map(b);
     if (now.next && !prev.next) this.wheel++; if (now.prev && !prev.prev) this.wheel--;
     if (now.pause && !prev.pause) this.onPause('pad');
-    if (b(12) && !prev.emote) this.emoteReq = true; now.emote = b(12); if (b(11) && !prev.view) this.viewReq = true; now.view = b(11);
+    if (b(12) && !prev.emote && !this.picking) this.emoteReq = true; now.emote = b(12); if (b(11) && !prev.view) this.viewReq = true; now.view = b(11);
     P.b = now;
   }
 

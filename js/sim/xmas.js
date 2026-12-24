@@ -35,7 +35,22 @@ export class Xmas {
     if (p.team === HUMAN) this.humansStart++; else this._grantUlt(p);
   }
   /** 全场只有一个大招：给第一个变成捣蛋鬼的真人（开局就选捣蛋鬼的算第一个）；这个人掉线由电脑接手后，才轮到下一个变的真人 */
-  _grantUlt(p) { if (p.bot || (this.ultist && this.ultist !== p && !this.ultist.bot)) return; this.ultist = p; p.xs.ultOffer = ULTS.map((u) => u.id); }
+  _grantUlt(p) {
+    const o = this.ultist, X = p.xs; if (p.bot || (o && o !== p && !o.bot) || (o === p && (X.ult || X.ultOffer))) return;
+    if (o && o !== p) { o.xs.ult = o.xs.ultOffer = null; o.xs.ultLv = 0; } this.ultist = p; X.ultOffer = ULTS.map((u) => u.id);
+  }
+  /** 联机：座位换人（on 为电脑接手）。没选完的卡由电脑选掉；真人坐进捣蛋鬼的座位也算变成捣蛋鬼 */
+  seat(p, on) { if (on) this.autoPick(p); else if (p.team === GHOUL) this._grantUlt(p); }
+  /** 替真人选掉一组待选的卡 */
+  autoPick(p) { const X = p.xs; if (X.offer) this.choose(p.id, this._botPick(p, X.offer)); }
+  /** 真人捣蛋鬼的数值：一名真人对付一群 AI 时用 XMAS.hero，真人越多越靠近 XMAS.many，免得一群真人捣蛋鬼谁也挡不住 */
+  hero() {
+    const n = Math.max(1, this.heroes()) + (this.rivals() ? 0.5 : 0), C = this._hero || (this._hero = {}); if (C[n]) return C[n]; if (n === 1) return (C[1] = XMAS.hero);   // 对面还有真人，再多算半个
+    const mix = (a, b) => { const o = {}; for (const k in a) o[k] = typeof a[k] === 'object' ? mix(a[k], b[k]) : b[k] + (a[k] - b[k]) / (n * n); return o; }; return (C[n] = mix(XMAS.hero, XMAS.many));
+  }
+  heroes() { let n = 0; for (const p of this.m.players) if (!p.bot && p.team === GHOUL) n++; return n; }
+  /** 联机：真人出手时，对方按他当时看到的位置算（最多往前 0.2 秒，免得挨刀的人觉得隔空被砍）；单机永远是现在 */
+  _saw(p, v) { return p.bot ? v : this.m.past(v, Math.min(0.2, p.cmd.lag || 0)); }
 
   // ---------- 查询 ----------
   isHuman(p) { return p.team === HUMAN && p.xs.turnUntil <= 0; }
@@ -53,19 +68,19 @@ export class Xmas {
   ghosted(p) { return p.xs.ghostUntil > this.m.time; }
   /** 幽灵迷雾：离得远的人类 AI 与炮台看不见 */
   unseen(p, d) { return this.ghosted(p) && d > XMAS.ult.ghost.see; }
-  /** 捣蛋鬼的难度系数，按 0 号玩家此刻在哪一边取表；0 号也是 AI 或没给难度时为 null */
-  foe(p) { const me = this.m.players[0]; return !me.bot ? (me.team === HUMAN ? XMAS.level : XMAS.ally)[this.m.rules.level] || null : null; }
-  maxHp(p) { return Math.round((XMAS.ghoulHp + XMAS.ghoulStep * p.xs.deaths) * (this.foe(p)?.hp ?? 1) * (p.bot ? 1 : XMAS.hero.hp)); }
+  /** AI 捣蛋鬼的难度系数：真人全是人类时用 level 表；捣蛋鬼里已经有真人就用 ally 表，不再额外变强；没有真人或没给难度时为 null */
+  foe() { let any = false; for (const q of this.m.players) if (!q.bot) { any = true; if (q.team === GHOUL) return XMAS.ally[this.m.rules.level] || null; } return any ? XMAS.level[this.m.rules.level] || null : null; }
+  maxHp(p) { return Math.round((XMAS.ghoulHp + XMAS.ghoulStep * p.xs.deaths) * (this.foe()?.hp ?? 1) * (p.bot ? 1 : this.hero().hp)); }
   finalLeft() { return this.final ? Math.max(0, this.m.timeLeft) : -1; }
 
   speedMul(p) {
     const t = this.m.time, X = p.xs;
     if (p.team === GHOUL) {
-      let s = !p.bot ? Math.max(XMAS.hero.speed, this.final ? XMAS.final.speed : 0) : this.final ? XMAS.final.speed : XMAS.ghoulSpeed * (this.foe(p)?.speed ?? 1), slow = 0;
+      let s = !p.bot ? Math.max(this.hero().speed, this.final ? XMAS.final.speed : 0) : this.final ? XMAS.final.speed : XMAS.ghoulSpeed * (this.foe()?.speed ?? 1), slow = 0;
       const fast = X.hasteUntil > t; if (fast) s *= 1 + X.haste;
       if (X.slowUntil > t) slow = Math.max(slow, X.slow);
       if (X.auraUntil > t) slow = Math.max(slow, 0.2);
-      if (X.stagUntil > t) slow = Math.max(slow, p.bot ? XMAS.stagger.slow : XMAS.hero.stag);   // 刚被雪球打中，踉跄一下
+      if (X.stagUntil > t) slow = Math.max(slow, p.bot ? XMAS.stagger.slow : this.hero().stag);   // 刚被雪球打中，踉跄一下
       if (fast || X.ghostUntil > t) slow = 0;
       if (X.swingAt > t || X.gloatUntil > t) s *= X.gloatUntil > t ? 0.12 : XMAS.swingMove;     // 挥砍前摇、得手后偷笑时放慢
       return s * (1 - slow);
@@ -113,19 +128,19 @@ export class Xmas {
     if (this.pouncing(p)) { p.vx = X.pdx; p.vz = X.pdz; return true; }
     if (X.lungeUntil <= t || X.lock < 0) return false;
     // 真人挥刀前摇：朝锁定的目标突进，贴上就停
-    const v = this.m.players[X.lock], dx = v.x - p.x, dz = v.z - p.z, d = Math.hypot(dx, dz);
+    const v = this.m.players[X.lock], h = this._saw(p, v), dx = h.x - p.x, dz = h.z - p.z, d = Math.hypot(dx, dz), sp = this.hero().lunge.speed;
     if (!v.alive || d < 1.25) return false;
-    p.vx = (dx / d) * XMAS.hero.lunge.speed; p.vz = (dz / d) * XMAS.hero.lunge.speed; return true;
+    p.vx = (dx / d) * sp; p.vz = (dz / d) * sp; return true;
   }
 
   /** 真人捣蛋鬼的辅助瞄准：正前方 cone 半角、dist 米内最合适的人类 */
   _lock(p, dist, cone) {
     const m = this.m, fx = -Math.sin(p.yaw), fz = -Math.cos(p.yaw); let best = null, bs = 1e9;
     for (const v of m.players) {
-      if (!v.alive || !m.isEnemy(p, v) || this.turning(v) || Math.abs(v.y - p.y) > 1.5) continue;
-      const dx = v.x - p.x, dz = v.z - p.z, d = Math.hypot(dx, dz); if (d > dist) continue;
+      const h = this._saw(p, v); if (!v.alive || !m.isEnemy(p, v) || this.turning(v) || Math.abs(h.y - p.y) > 1.5) continue;
+      const dx = h.x - p.x, dz = h.z - p.z, d = Math.hypot(dx, dz); if (d > dist) continue;
       const a = d > 0.3 ? Math.acos(Math.max(-1, Math.min(1, (dx * fx + dz * fz) / d))) : 0; if (a > cone) continue;
-      const s = d + a * 3 + (m.time < v.protectUntil ? 4 : 0); if (s < bs && m.world.clear(p.x, p.y + 1.2, p.z, v.x, v.y + 1.1, v.z)) { bs = s; best = v; }
+      const s = d + a * 3 + (m.time < v.protectUntil ? 4 : 0); if (s < bs && m.world.clear(p.x, p.y + 1.2, p.z, h.x, h.y + 1.1, h.z)) { bs = s; best = v; }
     }
     return best;
   }
@@ -142,13 +157,13 @@ export class Xmas {
     if (X.swingAt > 0 && t >= X.swingAt) { X.swingAt = 0; this._slash(p); }
     else if (c.fire && X.swingAt <= 0 && p.cool <= 0 && !this.pouncing(p) && X.gloatUntil <= t) {
       const q = X.hasteUntil > t ? X.hasteRate : 1; X.swingAt = t + SCYTHE.windup / q; p.cool = SCYTHE.interval / q; p.protectUntil = 0;
-      if (!p.bot) { const L = XMAS.hero.lunge, v = this._lock(p, L.dist, L.cone); X.lock = v ? v.id : -1; X.lungeUntil = v ? X.swingAt : 0; }
+      if (!p.bot) { const L = this.hero().lunge, v = this._lock(p, L.dist, L.cone); X.lock = v ? v.id : -1; X.lungeUntil = v ? X.swingAt : 0; }
       this.m.emit('swing', { p: p.id });
     }
     // 飞扑：瞄准键按下的瞬间
     if (c.aim && !X.aimHeld && X.gloatUntil <= t && X.pounceCool <= 0 && p.grounded && X.swingAt <= 0) {
-      const P = XMAS.pounce, v = P.dist / P.time, o = p.bot ? null : this._lock(p, P.dist + 1.6, XMAS.hero.pounceAim), tf = P.time * 0.6;
-      const yaw = o ? Math.atan2(-(o.x + o.vx * tf - p.x), -(o.z + o.vz * tf - p.z)) : p.yaw, s = Math.sin(yaw), k = Math.cos(yaw);
+      const P = XMAS.pounce, v = P.dist / P.time, o = p.bot ? null : this._lock(p, P.dist + 1.6, this.hero().pounceAim), tf = P.time * 0.6, h = o && this._saw(p, o);
+      const yaw = o ? Math.atan2(-(h.x + o.vx * tf - p.x), -(h.z + o.vz * tf - p.z)) : p.yaw, s = Math.sin(yaw), k = Math.cos(yaw);
       X.pdx = -s * v; X.pdz = -k * v; X.pounceUntil = t + P.time; X.pounceCool = P.cool; X.pounceHit = -1; p.protectUntil = 0;
       p.vy = 3.2; p.grounded = false; p.vx = X.pdx; p.vz = X.pdz;
       this.m._noise(p.id, p.x, p.z, 26);
@@ -162,18 +177,21 @@ export class Xmas {
 
   // ---------- 大招 ----------
   /** 选大招（界面调用）；变身或开局时三选一，整局不变 */
-  chooseUlt(id, i) {
+  chooseUlt(id, i, guard = true) {
     const p = this.m.players[id], X = p.xs; if (p !== this.ultist || !X.ultOffer || !X.ultOffer[i]) return false;
     X.ult = X.ultOffer[i]; X.ultOffer = null; X.ultLv = 1; X.ultAt = 0; X.ultHeld = true;
-    if (this.m.state === 'playing') p.protectUntil = Math.max(p.protectUntil, this.m.time + 1.5);
+    if (guard && this.m.state === 'playing') p.protectUntil = Math.max(p.protectUntil, this.m.time + 1.5);
     this.m.emit('ultPick', { p: id, id: X.ult }); return true;
   }
 
+  /** 人类那边还有真人（联机）：大招减弱，不能让一个人左右整局 */
+  rivals() { for (const p of this.m.players) if (!p.bot && p.team === HUMAN) return true; return false; }
+  ultOf(p) { return ultStat(p.xs.ult, p.xs.ultLv, this.rivals()); }
   ultReady(p) { return p === this.ultist && !!p.xs.ult && this.m.time >= p.xs.ultAt; }
 
   castUlt(p) {
     const m = this.m, t = m.time, X = p.xs; if (!p.alive || p.team !== GHOUL || !this.ultReady(p) || this.locked(p)) return false;
-    const v = ultStat(X.ult, X.ultLv), team = m.players.filter((q) => q.team === GHOUL), back = []; X.ultAt = t + v.cool;
+    const v = this.ultOf(p), team = m.players.filter((q) => q.team === GHOUL), back = []; X.ultAt = t + v.cool;
     const haste = (q, sec, sp, rate) => { q.xs.hasteUntil = t + sec; q.xs.haste = sp; q.xs.hasteRate = rate; q.xs.frozenUntil = 0; q.xs.frost = 0; };
     if (X.ult === 'rush') for (const q of team) { if (q.alive) haste(q, v.dur, v.speed, XMAS.ult.rush.rate); }
     else if (X.ult === 'ghost') for (const q of team) { if (q.alive) { q.xs.ghostUntil = t + v.dur; q.xs.ghostCut = v.cut; } }
@@ -193,9 +211,9 @@ export class Xmas {
     for (let k = 0; k < 10; k++) {
       const a = p.yaw + ((i + 0.5) / n) * Math.PI * 2 + k * 0.7, r = 1.7 + (k % 3) * 0.5, x = p.x + Math.sin(a) * r, z = p.z + Math.cos(a) * r, y = w.floorAt(x, z, 0.3, p.y + 0.5);
       if (Math.abs(y - p.y) > 0.8 || !w.fits(x, z, 0.36, y, PLAYER.height) || !w.clear(p.x, p.y + 0.8, p.z, x, y + 0.8, z)) continue;
-      q.x = q.px = x; q.z = q.pz = z; q.y = q.py = y; q.yaw = q.cmd.yaw = p.yaw; return;
+      q.x = q.px = x; q.z = q.pz = z; q.y = q.py = y; q.yaw = q.cmd.yaw = p.yaw; this.m._moved(q); return;
     }
-    q.x = q.px = p.x; q.z = q.pz = p.z; q.y = q.py = p.y; q.yaw = q.cmd.yaw = p.yaw;
+    q.x = q.px = p.x; q.z = q.pz = p.z; q.y = q.py = p.y; q.yaw = q.cmd.yaw = p.yaw; this.m._moved(q);
   }
 
   _slash(p) {
@@ -203,12 +221,12 @@ export class Xmas {
     m._noise(p.id, p.x, p.z, SCYTHE.noise);
     for (const v of m.players) {
       if (!v.alive || !m.isEnemy(p, v)) continue;
-      const dx = v.x - p.x, dz = v.z - p.z, d = Math.hypot(dx, dz);
-      if (d - PLAYER.radius > SCYTHE.reach || Math.abs(v.y - p.y) > 1.5) continue;
+      const o = this._saw(p, v), dx = o.x - p.x, dz = o.z - p.z, d = Math.hypot(dx, dz);
+      if (d - PLAYER.radius > SCYTHE.reach || Math.abs(o.y - p.y) > 1.5) continue;
       if (v.id !== p.xs.lock && d > 0.3 && Math.acos(Math.max(-1, Math.min(1, (dx * fx + dz * fz) / d))) > ARC) continue;
-      if (!m.world.clear(p.x, p.y + 1.1, p.z, v.x, v.y + 1.0, v.z) && !m.world.clear(p.x, p.y + 1.4, p.z, v.x, v.y + 1.4, v.z)) continue;  // 被墙挡住
+      if (!m.world.clear(p.x, p.y + 1.1, p.z, o.x, o.y + 1.0, o.z) && !m.world.clear(p.x, p.y + 1.4, p.z, o.x, o.y + 1.4, o.z)) continue;  // 被墙挡住
       const h = d || 1;
-      if (m._damage(v, p, XMAS.final.slash * (this.foe(p)?.dmg ?? 1), SLOT_SCYTHE, v.x, v.y + 1.1, v.z, dx / h, dz / h, false)) { hits++; v.vx += (dx / h) * SCYTHE.knock; v.vz += (dz / h) * SCYTHE.knock; }
+      if (m._damage(v, p, XMAS.final.slash * (this.foe()?.dmg ?? 1), SLOT_SCYTHE, v.x, v.y + 1.1, v.z, dx / h, dz / h, false)) { hits++; v.vx += (dx / h) * SCYTHE.knock; v.vz += (dz / h) * SCYTHE.knock; }
     }
     m.emit('slash', { p: p.id, x: p.x, y: p.y, z: p.z, yaw: p.yaw, hits });
   }
@@ -233,7 +251,7 @@ export class Xmas {
         return true;
       }
       X.hearts--; v.hurtAt = t; a.stats.dmg += 1;
-      if (a.team === GHOUL && XMAS.gloat > 0) a.xs.gloatUntil = t + (a.bot ? XMAS.gloat : XMAS.hero.gloat);
+      if (a.team === GHOUL && XMAS.gloat > 0) a.xs.gloatUntil = t + (a.bot ? XMAS.gloat : this.hero().gloat);
       if (X.hearts <= 0 && this._angel(v)) X.hearts = 1;
       const left = X.hearts;
       m.emit('hit', { victim: v.id, attacker: a.id, dmg: 50, slot, x, y, z, dx, dz, head: false, ko: left <= 0, hearts: left });
@@ -314,7 +332,7 @@ export class Xmas {
       const p = m.players.find((q) => this.isHuman(q));
       this.final = { p: p.id, at: m.time };
       m.timeLeft = XMAS.final.time;
-      p.xs.hpMax = p.hp = XMAS.final.hp + XMAS.final.heartHp * lv(p, 'g_heart'); p.slot = SLOT_SUPER; p.reloading = 0; p.charging = false; p.charge = 0; p.upgrading = 0; p.collecting = false;
+      p.xs.hpMax = p.hp = XMAS.final.hp + XMAS.final.heartHp * lv(p, 'g_heart') + XMAS.final.perReal * Math.max(0, this.heroes() - 1); p.slot = SLOT_SUPER; p.reloading = 0; p.charging = false; p.charge = 0; p.upgrading = 0; p.collecting = false;
       p.protectUntil = m.time + 2; p.xs.offer = p.bot ? null : p.xs.offer;
       // 开场冲击波：近处的捣蛋鬼被震开并定住，被围在中间的人也来得及跑
       for (const g of m.players) {
@@ -328,7 +346,7 @@ export class Xmas {
   /** 捣蛋鬼被击倒：复活时血量上限更高 */
   ko(v, a, slot, head) {
     const m = this.m, X = v.xs, frozen = this.frozen(v);
-    v.hp = 0; v.alive = false; v.respawnAt = m.time + (!v.bot ? XMAS.hero.respawn : (this.final ? XMAS.final.respawn : XMAS.ghoulRespawn) * (this.foe(v)?.respawn ?? 1)); v.killer = a.id;
+    v.hp = 0; v.alive = false; v.respawnAt = m.time + (!v.bot ? this.hero().respawn : (this.final ? XMAS.final.respawn : XMAS.ghoulRespawn) * (this.foe()?.respawn ?? 1)); v.killer = a.id;
     if (X.ult) { X.ultLv = Math.min(XMAS.ult.max, X.ultLv + 1); X.ultAt -= XMAS.ult.refund; }   // 每倒下一次，大招升一级并返还一部分冷却
     v.stats.down++; X.deaths++; const ended = v.streak; v.streak = 0;
     X.swingAt = 0; X.pounceUntil = 0; X.frozenUntil = 0; X.slowUntil = 0; X.frost = 0;
@@ -468,14 +486,13 @@ export class Xmas {
       if (p.team === GHOUL) {
         // 飞扑命中：同一次飞扑最多打中一人
         if (this.pouncing(p) && X.pounceHit < 0) for (const v of m.players) {
-          if (!v.alive || !m.isEnemy(p, v) || Math.hypot(v.x - p.x, v.z - p.z) > (p.bot ? XMAS.pounce.hitR : XMAS.hero.hitR) || Math.abs(v.y - p.y) > 1.4) continue;
-          const dx = v.x - p.x, dz = v.z - p.z, h = Math.hypot(dx, dz) || 1;
+          const o = this._saw(p, v); if (!v.alive || !m.isEnemy(p, v) || Math.hypot(o.x - p.x, o.z - p.z) > (p.bot ? XMAS.pounce.hitR : this.hero().hitR) || Math.abs(o.y - p.y) > 1.4) continue;
+          const dx = o.x - p.x, dz = o.z - p.z, h = Math.hypot(dx, dz) || 1;
           X.pounceHit = v.id;
-          if (m._damage(v, p, XMAS.final.pounce * (this.foe(p)?.dmg ?? 1), SLOT_SCYTHE, v.x, v.y + 1, v.z, dx / h, dz / h, false)) { v.vx += (dx / h) * 5; v.vz += (dz / h) * 5; m.emit('pounceHit', { p: p.id, victim: v.id }); }
+          if (m._damage(v, p, XMAS.final.pounce * (this.foe()?.dmg ?? 1), SLOT_SCYTHE, v.x, v.y + 1, v.z, dx / h, dz / h, false)) { v.vx += (dx / h) * 5; v.vz += (dz / h) * 5; m.emit('pounceHit', { p: p.id, victim: v.id }); }
           break;
         }
-        if (X.pounceUntil > 0 && t >= X.pounceUntil) { X.pounceUntil = 0; p.vx *= 0.3; p.vz *= 0.3; }
-        continue;
+        this.landPounce(p); continue;
       }
       if (X.turnUntil > 0) continue;
       // 人类：环绕雪球、寒气光环、绝对零度
@@ -523,6 +540,8 @@ export class Xmas {
     const l = Math.hypot(v.x, v.y, v.z);
     m.emit('turretShot', { id: q.id, owner: o.id, x: from.x, y: from.y, z: from.z, dx: v.x / l, dy: v.y / l, dz: v.z / l });
   }
+
+  landPounce(p) { const X = p.xs; if (X.pounceUntil > 0 && this.m.time >= X.pounceUntil) { X.pounceUntil = 0; p.vx *= 0.3; p.vz *= 0.3; } }
 
   // ---------- 输赢 ----------
   timeUp() {

@@ -36,7 +36,7 @@ export class Match {
     this.projectiles = [];
     this.noises = [];         // 最近的响动 {t,p,x,z,r}，供 AI “听见”；r 为可听半径
     this._pid = 0;
-    this.x = mode === 'xmas' ? new Xmas(this) : null;   // 圣诞特供的规则，见 js/sim/xmas.js
+    this.x = mode === 'xmas' ? this._xmas() : null;   // 圣诞特供的规则，见 js/sim/xmas.js
     this.grab = mode === 'grab' ? new Grab(this) : null;   // 抢礼物的规则，见 js/sim/grab.js
     this.players = roster.map((r, i) => this._makePlayer(i, r));
     if (this.x) for (const p of this.players) this.x.init(p);
@@ -78,6 +78,9 @@ export class Match {
   }
 
   isEnemy(a, b) { return a.id !== b.id && (a.team < 0 || a.team !== b.team); }
+
+  _xmas() { return new Xmas(this); }      // 联机镜像换成不裁决胜负的版本（js/net/xmas.js）
+  _moved() {}                             // 重生后又被挪到别处；联机服务器据此更正发出去的位置
 
   /** 玩家在 lag 秒之前的位置；只有联机服务器记录历史（server/host.js），单机永远是现在 */
   past(v) { return v; }

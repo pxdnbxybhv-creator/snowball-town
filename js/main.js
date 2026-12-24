@@ -93,7 +93,7 @@ async function boot() {
   for (const e of ['gesturestart', 'gesturechange', 'dblclick']) document.addEventListener(e, (x) => x.preventDefault(), { passive: false });
   input.onMode = (m) => { view.inputMode = m; ui.setInputMode(m); };
   view.inputMode = input.mode; ui.setInputMode(input.mode);
-  input.onPause = () => pause();
+  input.onPause = () => pause(); input.onPick = (i) => ui.hud.x.take(i);
 
   function startMatch(o) {
     online.leave(); if (o.difficulty === 'nightmare' && !nightmareOpen(settings) && !DBG) o = { ...o, difficulty: 'hard' };
@@ -155,6 +155,7 @@ async function boot() {
 
   /** 圣诞特供：真人击倒捣蛋鬼后选能力。开卡期间模拟停住，选完继续；排队的下一组隔一小会儿再弹 */
   function pickFlow(dt, m) {
+    input.picking = false; if (m.net) { input.picking = !!m.x && ui.hud.x.offering; return; }   // 联机停不下来：卡条由 HUD 显示，边打边选
     // 捣蛋鬼的大招在倒计时里（选了捣蛋鬼阵营）或变身完成后三选一；人类每次击倒选能力卡
     const x = m.x && !game.auto && m.state !== 'over' ? m.x : null, ult = x && x.ultOfferFor(0), cards = ult || (x && m.state === 'playing' ? x.offerFor(0) : null); if (!cards) { game.pickT = 0; view.combo = game.combo = null; return; }
     if (game.pick) return;

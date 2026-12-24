@@ -150,9 +150,12 @@ export const XMAS = {
   // 真人当捣蛋鬼时的手感：跑得更快、几乎不僵直、很快复活、血量乘 hp；AI 用上面的数值
   // stag 中弹减速；lunge 挥刀时朝近处目标突进的距离、半角与速度；pounceAim 飞扑自动对准的半角；hitR 飞扑命中半径
   hero: { speed: 1.06, gloat: 0.35, respawn: 3.5, hp: 2, stag: 0.12, lunge: { dist: 4.6, cone: 1.05, speed: 9 }, pounceAim: 0.6, hitR: 1.35 },
+  // 联机时真人捣蛋鬼越多，hero 的加强越弱：数值 = many + (hero - many) / n²，n 为真人捣蛋鬼人数（人类那边还有真人时再加 0.5）
+  many: { speed: 0.86, gloat: 1.2, respawn: 8, hp: 0.85, stag: 0.3, lunge: { dist: 2.8, cone: 0.75, speed: 7 }, pounceAim: 0.35, hitR: 1.08 },
   // 真人捣蛋鬼的大招（三选一，对全队生效）。每倒下一次升 1 级：xxUp 是每级增量；cool 冷却，每级减 coolUp，最低 coolMin；refund 倒下时返还的冷却
   ult: {
     max: 8, coolUp: 0.5, coolMin: 12, refund: 5,
+    pvp: { cool: 1.8, dur: 0.75, power: 0.6 },   // 联机时人类那边还有真人：冷却、持续、强度各乘这么多
     rush: { cool: 16, dur: 6, durUp: 0.2, speed: 0.32, speedUp: 0.012, rate: 1.4 },   // 全队加速、出刀更快，不怕减速和冰冻
     ghost: { cool: 16, dur: 5.4, durUp: 0.2, cut: 0.58, cutUp: 0.03, see: 6 },          // 全队减伤，see 米外的人类看不见
     call: { cool: 15, n: 5, nUp: 1, heal: 0.85, healUp: 0.05, rush: 4, speed: 0.25, rate: 1.3 },             // 倒下的队友在身边复活，全队回血，再小跑一阵
@@ -165,7 +168,7 @@ export const XMAS = {
   ally: { easy: { hp: 0.9, speed: 0.95, respawn: 1.3 }, normal: { hp: 1, speed: 1, respawn: 1 }, hard: { hp: 1.4, speed: 1.05, respawn: 0.8 }, nightmare: { hp: 2.2, speed: 1.15, respawn: 0.55 } },   // hp 对玩家自己也生效
   turn: 2,               // 被感染后原地变身的秒数
   cocoaRush: 5, giftSnow: 45,
-  final: { time: 60, hp: 275, heartHp: 50, slash: 70, pounce: 45, speed: 1, respawn: 4.5, blast: 14, daze: 2.4, guard: 0.35, heroGuard: 0.9 },   // blast/daze：开场冲击波半径与定住秒数；guard/heroGuard：每次挨打后的无敌秒数，AI / 真人
+  final: { time: 60, hp: 275, heartHp: 50, perReal: 35, slash: 70, pounce: 45, speed: 1, respawn: 4.5, blast: 14, daze: 2.4, guard: 0.35, heroGuard: 0.9 },   // blast/daze：开场冲击波半径与定住秒数；guard/heroGuard：每次挨打后的无敌秒数，AI / 真人；perReal：联机时从第二名真人捣蛋鬼起，每名给最后一人加的血
     // speed/respawn：最后一战里捣蛋鬼全员亢奋，跑得更快、回来得更快
   pal: { orbit: 5, turret: 3.5, life: 7 },   // 环绕雪球每下伤害、炮台每发伤害、炮台停留秒数
   tooFewWin: 2,          // 到时仍有这么多人类：人类胜

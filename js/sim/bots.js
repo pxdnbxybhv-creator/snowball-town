@@ -26,7 +26,7 @@ export class Bots {
    * @param {any} match
    * @param {'easy'|'normal'|'hard'} difficulty
    * @param {{skill?:Record<number,string|object>, persona?:Record<number,string>, relative?:boolean}} opt skill/persona 仅供模拟工具单独指定某个玩家；
-   *   relative：难度只作用于 0 号玩家的敌人，同伴固定普通（圣诞特供里阵营会变，每步按当前阵营重算）
+   *   relative：难度只作用于真人的敌人，只当同伴的固定普通（圣诞特供里阵营会变，每步按当前阵营重算）
    */
   constructor(match, difficulty = 'normal', seed = 7, opt = {}) {
     this.match = match; this.rng = mulberry(seed); this.nav = Nav.for(match.world);
@@ -48,7 +48,7 @@ export class Bots {
 
   /** 联机：真人离开时 on=true 由电脑接手，回来时 on=false 交还 */
   seat(id, on) {
-    const p = this.match.players[id], old = this.byId.get(id); if (on === !!old) return; p.bot = on; if (this.crew) this.crew.ai[id] = on;
+    const p = this.match.players[id], old = this.byId.get(id); if (on === !!old) return; p.bot = on; if (this.crew) this.crew.ai[id] = on; this.match.x?.seat(p, on);
     if (on) { const b = new Brain(this, p, this.sk, this.order[id % this.order.length], mulberry((this.seed * 131 + id * 7717) >>> 0)); this.brains.push(b); this.byId.set(id, b); }
     else { old.release(); this.brains.splice(this.brains.indexOf(old), 1); this.byId.delete(id); }
   }
@@ -60,7 +60,7 @@ export class Bots {
     if (this.crew) this.crew.update(this.match.time);
     this.watch.fill(0);
     for (const b of this.brains) if (b.p.alive && b.target >= 0) this.watch[b.target]++;
-    if (this.rel) { const me = this.match.players[0]; for (const b of this.brains) if (this.opt.skill?.[b.p.id] === undefined) b.sk = this.match.isEnemy(me, b.p) ? this.rel.foe : this.rel.mate; }
+    if (this.rel) { const P = this.match.players, real = P.filter((p) => !p.bot), us = real.length ? real : [P[0]]; for (const b of this.brains) if (this.opt.skill?.[b.p.id] === undefined) b.sk = us.some((p) => this.match.isEnemy(p, b.p)) ? this.rel.foe : this.rel.mate; }
     this.first = (this.first + 1) % n;
     for (let i = 0; i < n; i++) this.brains[(this.first + i) % n].update(dt);
   }

@@ -53,7 +53,7 @@ export class Online {
   _room(d) {
     const first = !this.room; this.room = d; d.at = performance.now() + (d.left || 0); this.status = 'in'; this._url(d.open ? '' : d.code);   // at：公开匹配自动开局的时刻
    
-    if (first && this.fresh && d.you === d.host) { const S = this.game.settings; this.fresh = false; this.send({ t: 'set', mode: NET_MODES.includes(S.mode) ? S.mode : 'team', level: S.difficulty }); }
+    if (first && this.fresh && d.you === d.host) { const S = this.game.settings; this.fresh = false; this.send({ t: 'set', mode: NET_MODES.includes(S.mode) ? S.mode : 'team', level: S.difficulty }); if (S.mode === 'xmas' && S.side) this.send({ t: 'team', team: 1 }); }
     const m = this.match; if (m && this.game.state === 'match' && !d.live && m.state !== 'over') { this.api.lobby(); this.game.ui.openRoom(); }   // 掉线期间对局已经结束，或服务器重启过
     this._draw();
   }
@@ -61,7 +61,7 @@ export class Online {
   _begin(d) {
     const g = this.game, old = this.match; if (old && g.state === 'match' && old.state === 'over') this.api.results(); const resume = !!old && g.state === 'match' && old.state !== 'over', names = this._names(d);
     const roster = d.roster.map((r, i) => ({ name: names[i], team: r.team, bot: !r.human, skin: r.skin, look: r.look })); [roster[0], roster[d.pid]] = [roster[d.pid], roster[0]]; if (g.match) g.match.dispose();
-    const m = new NetMatch({ world: g.world, layout: g.layout, mode: d.mode, roster, seed: 1 }, { pid: d.pid, id: d.id, send: (b) => this.net.send(b) }); for (const [id, k] of d.props) m.setProp(id, k); m.place(d.at);
+    const m = new NetMatch({ world: g.world, layout: g.layout, mode: d.mode, roster, seed: 1, rules: d.mode === 'xmas' ? { level: d.level } : undefined }, { pid: d.pid, id: d.id, time: d.time, send: (b) => this.net.send(b), tell: (o) => this.net.send(o) }); for (const [id, k] of d.props) m.setProp(id, k); m.place(d.at);
     m.players[0].bot = false; g.lastOpts = { mode: d.mode, difficulty: 'online' }; this.api.enter(m, NOBOTS, { side: roster[0].team > 0 ? 1 : 0, resume });
   }
   _seat(d) {

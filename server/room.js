@@ -1,6 +1,8 @@
 // 好友房间：成员、开局、收操作、发快照。不依赖任何平台——Cloudflare（worker.js）和普通服务器（node.mjs）都用它。
 // 连接对象 conn 由外层提供：{ send(字符串|ArrayBuffer), close(代码, 原因) }；外层把收到的消息交给 message()，断开时调用 gone()。
 import { TICK, MODES, DIFFICULTY, BOT_NAMES } from '../js/config.js';
+import { xmasTeams } from '../js/sim/xmas.js';
+import { ownX, slowSig, slowX } from '../js/net/xmas.js';
 import { LAYOUT } from '../js/map/layout.js';
 import { World } from '../js/sim/world.js';
 import { Bots } from '../js/sim/bots.js';
@@ -35,7 +37,7 @@ export class Room {
   due(now) { this.dues = this.dues.filter((t) => t > now); return this.dues.length; }
   _soon(now) { const n = this.online.length; this.until = n === 1 ? now + ALONE : n >= MAX_HUMANS ? now + FULL : Math.max(now + 4000, Math.min(this.until, now + MORE)); }
   /** 开局前两队人数相差不超过一个：把后来的人挪过去 */
-  _even() { for (;;) { const c = this._sizes(), t = c[0] > c[1] ? 0 : 1; if (Math.abs(c[0] - c[1]) < 2) return; this.members.findLast((m) => m.team === t).team = 1 - t; } }
+  _even() { if (this.opts.mode === 'xmas') { this._camps(); return; } for (;;) { const c = this._sizes(), t = c[0] > c[1] ? 0 : 1; if (Math.abs(c[0] - c[1]) < 2) return; this.members.findLast((m) => m.team === t).team = 1 - t; } }
   _wait(now) { if (this.online.length) { if (now >= this.until) this.start(now); } else if (this.made && !this.due(now)) this.made = false; }
   _idle(now) { for (const m of [...this.members]) if (m.conn && m.pid >= 0 && this.n - m.act > IDLE) { const c = m.conn; c.send('{"t":"no","why":"idle"}'); this._drop(m); this.gone(c, now); c.close(4000, 'idle'); if (!this.live) return; } }
 
@@ -50,7 +52,7 @@ export class Room {
     if (!m) {
       if (d.create && this.made) return no('taken'); if (!d.create && !this.made) return no('gone');
       this.members = this.members.filter((x) => x.conn || this._held(x, now)); if (this.members.length >= MAX_HUMANS) return no('full');
-      const [a, b] = this._sizes(); m = { key: d.key, conn: null, team: a <= b ? 0 : 1, pid: -1, left: 0, ...fresh() }; this.members.push(m);
+      m = { key: d.key, conn: null, team: this._side(), pid: -1, left: 0, ...fresh() }; this.members.push(m);
     } else if (m.conn && m.conn !== conn) { const old = m.conn; m.conn = null; old.member = null; old.close(4001, 'moved'); }   // 同一个人重连：顶掉旧连接
     this.made = true; Object.assign(m, this._face(d), { conn, left: 0 }, fresh()); conn.member = m; this.dues.shift();
     if (this.live) this._join(m); else if (this.open) this._soon(now); this.tell(); this.changed(this); return m;
@@ -63,6 +65,9 @@ export class Room {
   _held(m, now) { return this.live && m.pid >= 0 && now - m.left < HOLD * 1000; }
   /** 没有人在线就停下对局，房间作废 */
   _ended() { if (this.online.length) return; this.stop(); this.members = []; this.made = false; }
+  /** 新来的人先放哪边：圣诞特供先当人类，坐满再当捣蛋鬼；其他模式去人少的一边 */
+  _side() { const [a, b] = this._sizes(); return this.opts.mode === 'xmas' ? (a < MODES.xmas.humans ? 0 : 1) : a <= b ? 0 : 1; }
+  _camps() { this.members.forEach((m, i) => { m.team = i < MODES.xmas.humans ? 0 : 1; }); }
   _sizes() { const n = [0, 0]; for (const m of this.members) n[m.team]++; return n; }
   get host() { return this.members.find((m) => m.conn) || null; }
 
@@ -74,8 +79,9 @@ export class Room {
     let d; try { d = JSON.parse(data); } catch { return; } if (!d || typeof d !== 'object') return;
     if (!m) { this.hello(conn, d, now); return; }
     const host = m === this.host && (!this.open || (d.t === 'go' && this.online.length === 1));   // 公开匹配没有房主；只有一个人在等时可以提前开打
-    if (d.t === 'set' && host && !this.live) { if (NET_MODES.includes(d.mode)) this.opts.mode = d.mode; if (Object.hasOwn(DIFFICULTY, d.level)) this.opts.level = d.level; }
+    if (d.t === 'set' && host && !this.live) { if (NET_MODES.includes(d.mode)) this._mode(d.mode); if (Object.hasOwn(DIFFICULTY, d.level)) this.opts.level = d.level; }
     else if (d.t === 'team' && !this.live && !this.open) m.team = d.team ? 1 : 0;
+    else if (d.t === 'pick') { if (this.live && m.pid >= 0) { m.act = this.n; this.match.pick(m.pid, d); } return; }
     else if (d.t === 'me') { Object.assign(m, this._face(d)); }
     else if (d.t === 'go' && host && !this.live) { this.start(now); return; }
     else if (d.t === 'emote' && this.live && m.pid >= 0 && now - m.emoteAt > 1200) { m.emoteAt = now; this._cast({ t: 'emote', p: m.pid, mood: m.look.mood }, m); return; }
@@ -83,6 +89,8 @@ export class Room {
     else return;
     this.tell(); this.changed(this);
   }
+  /** 换模式：进出圣诞特供时分边的意思变了，重新分一次 */
+  _mode(id) { const was = this.opts.mode; this.opts.mode = id; if (id === was || (id !== 'xmas' && was !== 'xmas')) return; if (id === 'xmas') this._camps(); else this.members.forEach((m, i) => { m.team = i % 2; }); }
   _cast(o, skip) { const s = JSON.stringify(o); for (const m of this.members) if (m.conn && m !== skip) m.conn.send(s); }
   /** 房间名单，每人收到的 you 不同 */
   tell() {
@@ -93,23 +101,30 @@ export class Room {
   // ---------- 开局 ----------
   start(now) {
     const { mode, level } = this.opts, n = MODES[mode].players, solo = mode === 'ffa', seed = (this.rand() * 1e9) | 0, on = this.online; this.members = this.members.filter((m) => m.conn); if (this.open) this._even();
-    // 真人先入座：组队模式里单数号是 1 队；一队坐满就换到另一队
-    const seats = Array(n).fill(null); for (const m of on) { let i = -1; for (let k = 0; k < n && i < 0; k++) if (!seats[k] && (solo || k % 2 === m.team)) i = k; if (i < 0) i = seats.indexOf(null); seats[i] = m; m.pid = i; if (!solo) m.team = i % 2; }
+    // 真人先入座：组队模式里单数号是 1 队，圣诞特供按 6 名人类、4 名捣蛋鬼排；一队坐满就换到另一队
+    const side = mode === 'xmas' ? xmasTeams(0) : Array.from({ length: n }, (_, i) => (solo ? -1 : i % 2));
+    const seats = Array(n).fill(null); for (const m of on) { let i = -1; for (let k = 0; k < n && i < 0; k++) if (!seats[k] && (solo || side[k] === m.team)) i = k; if (i < 0) i = seats.indexOf(null); seats[i] = m; m.pid = i; if (!solo) m.team = side[i]; }
     const pool = (a) => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(this.rand() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }, names = pool(BOT_NAMES.map((_, i) => i)), skins = pool(SKINS.map((s) => s.id));
-    this.roster = seats.map((m, i) => ({ name: m ? m.name : '', nick: m ? -1 : names[i], team: solo ? -1 : i % 2, skin: m ? m.skin : skins[i % skins.length], look: m ? m.look : randomLook(this.rand), human: !!m }));
+    this.roster = seats.map((m, i) => ({ name: m ? m.name : '', nick: m ? -1 : names[i], team: side[i], skin: m ? m.skin : skins[i % skins.length], look: m ? m.look : randomLook(this.rand), human: !!m }));
     this.world ||= new World(LAYOUT); this.id = (this.id % 250) + 1;
-    this.match = new HostMatch({ world: this.world, layout: LAYOUT, mode, seed, roster: this.roster.map((r) => ({ ...r, bot: !r.human })) }); this.bots = new Bots(this.match, level, seed + 1);
-    this.acc = 0; this.last = now; this.n = 0; this.overT = 0; this.sig = ''; this.psig = ''; for (const m of this.members) { Object.assign(m, fresh()); this._begin(m); } this.match.drain(); this.tell(); this.changed(this);
+    this.match = new HostMatch({ world: this.world, layout: LAYOUT, mode, seed, rules: mode === 'xmas' ? { level } : undefined, roster: this.roster.map((r) => ({ ...r, bot: !r.human })) }); this.bots = new Bots(this.match, level, seed + 1, { relative: mode === 'xmas' });
+    this.acc = 0; this.last = now; this.n = 0; this.overT = 0; this.sig = ''; this.psig = ''; this.xsig = ''; for (const m of this.members) { Object.assign(m, fresh()); this._begin(m); } this.match.drain(); this.tell(); this.changed(this);
   }
   _begin(m) {
-    const M = this.match; m.sent = -1;
-    m.conn.send(JSON.stringify({ t: 'begin', id: this.id, pid: m.pid, mode: M.mode, level: this.opts.level, roster: this.roster, at: M.players.map((p) => [p.x, p.y, p.z, p.yaw].map(r3)), props: M.props.filter((q) => q.broken || q.hp < q.max).map((q) => [q.id, q.broken ? 0 : q.hp / q.max]) })); m.conn.send(this._slow(true));
+    const M = this.match; m.sent = -1; m.osig = ''; if (M.x) this.roster.forEach((r, i) => { r.team = M.players[i].team; });   // 有人已经变成捣蛋鬼了
+    m.conn.send(JSON.stringify({ t: 'begin', id: this.id, pid: m.pid, time: r3(M.time), mode: M.mode, level: this.opts.level, roster: this.roster, at: M.players.map((p) => [p.x, p.y, p.z, p.yaw].map(r3)), props: M.props.filter((q) => q.broken || q.hp < q.max).map((q) => [q.id, q.broken ? 0 : q.hp / q.max]) })); m.conn.send(this._slow(true));
   }
   /** 对局进行中加入或重连：回到原来的座位，或顶替人少那队的一名电脑 */
   _join(m) {
     const P = this.match.players, solo = this.match.mode === 'ffa', used = (i) => this.members.some((x) => x !== m && x.pid === i); let i = m.pid;
-    if (i < 0) { const c = [0, 1].map((t) => this.members.filter((x) => x !== m && x.pid >= 0 && x.pid % 2 === t).length), t = c[0] <= c[1] ? 0 : 1; const free = P.filter((p) => p.bot && !used(p.id)); i = (free.find((p) => solo || p.team === t) || free[0])?.id ?? -1; }
-    if (i < 0) return; m.pid = i; if (!solo) m.team = P[i].team; this.bots.seat(i, false); m.act = this.n; P[i].cmd = { ...emptyCmd(), yaw: P[i].yaw, pitch: 0 }; this._seat(i, m); this._begin(m);
+    if (i < 0 && this.match.x) i = this._infected(P.filter((p) => p.bot && !used(p.id)));
+    else if (i < 0) { const c = [0, 1].map((t) => this.members.filter((x) => x !== m && x.pid >= 0 && x.pid % 2 === t).length), t = c[0] <= c[1] ? 0 : 1; const free = P.filter((p) => p.bot && !used(p.id)); i = (free.find((p) => solo || p.team === t) || free[0])?.id ?? -1; }
+    if (i < 0) return; m.pid = i; if (!solo && !this.match.x) m.team = P[i].team; this.bots.seat(i, false); m.act = this.n; P[i].cmd = { ...emptyCmd(), yaw: P[i].yaw, pitch: 0 }; this._seat(i, m); this._begin(m);
+  }
+  /** 圣诞特供中途进来：还有两名以上人类就顶替心最多的那名电脑，否则当捣蛋鬼 */
+  _infected(free) {
+    const x = this.match.x, hum = free.filter((p) => x.isHuman(p) && x.final?.p !== p.id).sort((a, b) => b.xs.hearts - a.xs.hearts), gh = free.filter((p) => p.team === 1);
+    return ((x.humans() > 2 && hum[0]) || gh[0] || hum[0] || free[0])?.id ?? -1;
   }
   _leaveSeat(m) { if (!this.live || m.pid < 0) return; this.bots.seat(m.pid, true); this._seat(m.pid, m, false); }
   _seat(i, m, human = true) { const r = this.roster[i], p = this.match.players[i]; Object.assign(r, { name: m.name, nick: -1, skin: m.skin, look: m.look, human }); p.name = m.name; p.skin = m.skin; p.look = m.look; this._cast({ t: 'seat', p: i, name: m.name, skin: m.skin, look: m.look, human }, m); }
@@ -122,7 +137,7 @@ export class Room {
     while (m.queue.length > KEEP_Q && (m.starve > 0 || m.queue.length > STALE)) { this._skip(m); m.starve = Math.max(0, m.starve - 1); if (m.queue.length <= KEEP_Q) break; }
   }
   /** 丢掉积压里最早的一条，点按类的操作并到下一条，免得丢键 */
-  _skip(m) { const a = m.queue.shift(), b = m.queue[0]; for (const k of ['jump', 'upgrade', 'reload']) b[k] ||= a[k]; if (b.slot < 0) b.slot = a.slot; m.ack = a.seq; }
+  _skip(m) { const a = m.queue.shift(), b = m.queue[0]; for (const k of this.match.x ? ['jump', 'upgrade', 'reload', 'aim', 'collect'] : ['jump', 'upgrade', 'reload']) b[k] ||= a[k]; if (b.slot < 0) b.slot = a.slot; m.ack = a.seq; }
   _feed(m) {
     const p = this.match.players[m.pid], q = m.queue.shift();
     if (q) { m.ack = q.seq; m.idle = 0; if (!p.alive || q.mx || q.mz || q.fire || q.jump || q.collect || q.aim || Math.abs(q.yaw - m.yaw) > 0.02 || this.match.state !== 'playing') m.act = this.n; m.yaw = q.yaw; q.lag = Math.min(MAX_LAG, Math.max(0, this.match.time - q.view)) || 0; if (!p.alive) { q.mx = q.mz = 0; q.fire = q.jump = q.collect = q.upgrade = q.reload = q.aim = false; q.slot = -1; } p.cmd = q; return; }
@@ -136,7 +151,7 @@ export class Room {
     while (this.acc >= TICK && this.live) {
       this.acc -= TICK; const M = this.match; for (const m of this.members) if (m.conn && m.pid >= 0) this._feed(m);
       this.bots.update(TICK); M.step(TICK); this.n++; for (const m of this.members) if (m.conn && m.pid >= 0) M.players[m.pid].cmd.slot = -1;
-      this._events(M.drain()); if (this.n % SNAP_EVERY === 0) this._snap(); if (this.n % 6 === 0) this._slowTick();
+      this._events(M.drain()); if (M.x) this._own(); if (this.n % SNAP_EVERY === 0) this._snap(); if (this.n % 6 === 0) this._slowTick();
       if (M.state === 'over' && (this.overT += TICK) > AFTER) { this.stop(); this.members = this.members.filter((m) => m.conn); this.until = now + AGAIN; this.tell(); this.changed(this); }
       if (this.open && this.live && this.n % 60 === 0) this._idle(now);
     }
@@ -150,14 +165,16 @@ export class Room {
     }
   }
   _snap() { const c = packSnap(this.match); for (const m of this.members) if (m.conn && m.pid >= 0) m.conn.send(packOwn(c, this.match, this.match.players[m.pid], m.ack, m.queue.length)); }
-  /** 变化不频繁的内容：战绩、道具、礼包 */
-  _slow(all, st = true, pk = true) {
+  /** 圣诞特供：每个人待选的卡和大招，变了就告诉他本人 */
+  _own() { const M = this.match; for (const m of this.members) { if (!m.conn || m.pid < 0) continue; const p = M.players[m.pid], X = p.xs, s = JSON.stringify([X.offer, X.pending, X.ultOffer, X.ult, X.ultLv]); if (s === m.osig) continue; m.osig = s; m.conn.send(JSON.stringify(ownX(p, M.pickLeft(p)))); } }
+  /** 变化不频繁的内容：战绩、道具、礼包、圣诞特供的心和能力 */
+  _slow(all, st = true, pk = true, xs = true) {
     const M = this.match, o = { t: 'st' }; if (all || st) o.s = M.players.map((p) => [...STAT.map((k) => Math.round(p.stats[k])), p.streak]);
-    if (all || pk) o.k = M.pickups.map((i) => [i.id, i.kind, r3(i.x), r3(i.y), r3(i.z), i.active ? 1 : 0, i.amount || 0]); if (M.grab && (all || pk)) o.g = M.grab.parcels.map((q) => [q.id, r3(q.x), r3(q.y), r3(q.z), q.by]); return JSON.stringify(o);
+    if (all || pk) o.k = M.pickups.map((i) => [i.id, i.kind, r3(i.x), r3(i.y), r3(i.z), i.active ? 1 : 0, i.amount || 0]); if (M.grab && (all || pk)) o.g = M.grab.parcels.map((q) => [q.id, r3(q.x), r3(q.y), r3(q.z), q.by]); if (M.x && (all || xs)) o.x = slowX(M, all); return JSON.stringify(o);
   }
   _slowTick(force) {
     const M = this.match, a = M.pickups.map((i) => i.id * 2 + (i.active ? 1 : 0)).join() + (M.grab ? '|' + M.grab.parcels.map((q) => `${q.id}:${q.by}:${q.by < 0 ? r3(q.x) : ''}`).join() : ''), pk = a !== this.psig; let st = force;
-    if (!st && this.n % 30 === 0) { const s = M.players.map((p) => STAT.map((k) => Math.round(p.stats[k])).join()).join('|'); st = s !== this.sig; this.sig = s; } if (!pk && !st) return; this.psig = a; const s = this._slow(false, st, pk); for (const m of this.members) if (m.conn) m.conn.send(s);
+    if (!st && this.n % 30 === 0) { const s = M.players.map((p) => STAT.map((k) => Math.round(p.stats[k])).join()).join('|'); st = s !== this.sig; this.sig = s; } const q = M.x ? slowSig(M) : '', xs = q !== this.xsig; if (!pk && !st && !xs) return; this.psig = a; this.xsig = q; const s = this._slow(false, st, pk, xs); for (const m of this.members) if (m.conn) m.conn.send(s);
   }
 }
 const fresh = () => ({ queue: [], got: 0, ack: 0, starve: 0, idle: 0, emoteAt: 0, act: 0, yaw: 0 });

@@ -4,6 +4,8 @@ import assert from 'node:assert/strict';
 import { Lab } from './netlab.mjs';
 import { MODES } from '../js/config.js';
 import { emptyCmd } from '../js/sim/game.js';
+import { HUMAN, GHOUL } from '../js/sim/xmas.js';
+import { PICK } from '../js/net/xmas.js';
 import { packInput, readInput, quant, cleanCode, validCode, STAT } from '../js/net/proto.js';
 
 const pair = (o = {}) => { const lab = new Lab({ rtt: 80, jitter: 20, seed: 3, ...o }), a = lab.add({ name: '小明', create: true, brain: o.brain ?? 'normal' }); lab.run(300); const b = lab.add({ name: 'Bob', brain: o.brain ?? 'normal' }); lab.run(300); return { lab, a, b, room: lab.room }; };
@@ -20,7 +22,7 @@ test('进房间：版本不符、房间不存在、重名房间、满员都有�
   const a = lab.add({ name: 'A\u202e<b>很长很长很长很长很长', create: true }); lab.run(300); assert.equal(a.info.code, 'TEST2'); assert.equal([...a.info.list[0].name].length, 12); assert.ok(!a.info.list[0].name.includes('\u202e'));
   const dup = lab.add({ name: 'D', create: true }); lab.run(300); assert.equal(dup.refused, 'taken'); const more = Array.from({ length: 8 }, (_, i) => lab.add({ name: 'P' + i })); lab.run(400); assert.equal(more.filter((c) => c.refused === 'full').length, 1); assert.equal(lab.room.members.length, 8);
   const second = more.find((c) => c.key === lab.room.members[1].key), third = more.find((c) => c.key === lab.room.members[2].key); assert.equal(second.info.host, 0); a.tell({ t: 'bye' }); lab.run(300); assert.equal(second.info.you, second.info.host); third.tell({ t: 'set', mode: 'ffa' }); lab.run(200); assert.equal(lab.room.opts.mode, 'team', '不是房主不能改设置');
-  second.tell({ t: 'set', mode: 'xmas', level: '__proto__' }); lab.run(200); assert.deepEqual(lab.room.opts, { mode: 'team', level: 'normal' });
+  second.tell({ t: 'set', mode: 'nope', level: '__proto__' }); lab.run(200); assert.deepEqual(lab.room.opts, { mode: 'team', level: 'normal' });
 });
 
 test('组队：两名真人可以同队也可以对打，其余由电脑补齐', () => {
@@ -54,9 +56,51 @@ test('掉线：电脑接手，回来还是原来的座位和战绩；中途加�
 });
 
 test('乱发数据不会弄坏房间', () => {
-  const s = begin(pair()), r = s.lab.rng, M = s.room.match; const junk = ['', '{', 'null', '[]', '{"t":"go"}', '{"t":"set","mode":{}}', '{"t":"me","name":{"a":1},"skin":"x","look":[1]}', '{"t":"team","team":"9"}', 'x'.repeat(5000)];
+  const s = begin(pair()), r = s.lab.rng, M = s.room.match; const junk = ['', '{', 'null', '[]', '{"t":"go"}', '{"t":"set","mode":{}}', '{"t":"me","name":{"a":1},"skin":"x","look":[1]}', '{"t":"team","team":"9"}', '{"t":"pick","c":"r_ult"}', '{"t":"pick","u":[1]}', 'x'.repeat(5000)];
   for (let i = 0; i < 400; i++) { if (i % 2) s.b.tell(junk[i % junk.length]); else { const b = new Uint8Array(Math.floor(r() * 80)); for (let k = 0; k < b.length; k++) b[k] = r() * 256; b[0] = 1; s.b.tell(b.buffer); const n = 1 + (i % 5), f = new Uint8Array(10 + n * 14).map(() => r() * 256); f[0] = 1; f[1] = n; f.set([0, 0, i >> 8, i & 255], 2); s.b.tell(f.buffer); } s.lab.run(30); }
   s.lab.run(1000); assert.ok(s.room.live); for (const p of M.players) assert.ok(Number.isFinite(p.x + p.y + p.z + p.hp + p.snow + p.yaw), `${p.id} 状态坏了`); assert.ok(s.a.match.stats.snaps > 100);
 });
 
 test('网络很差时（延迟 250、抖动 80、偶尔卡 150 毫秒）仍能玩', () => { const s = begin(pair({ rtt: 250, jitter: 80, spike: 0.03 })); s.lab.run(60000); const m = s.a.match; assert.ok(m.delay <= 0.29); assert.ok(m.pending.length < 60, `积压 ${m.pending.length}`); assert.ok(s.room.members[0].queue.length <= 9); });
+
+// ---------- 圣诞特供 ----------
+/** 让电脑都站着不动、心和血都满，方便一步步摆局面 */
+const still = (s) => { const M = s.room.match; s.room.bots.update = () => {}; let i = 0; for (const p of M.players) { p.protectUntil = 0; if (p.id !== s.a.pid && p.id !== s.b.pid) { p.x = -44 + i++ * 1.6; p.z = -46; p.cmd = emptyCmd(); } } return M; };
+const hurt = (M, v, a, dmg = 50, slot = a.team ? 4 : 1) => { v.protectUntil = 0; if (v.team === GHOUL) v.hp = 1; M._damage(v, a, dmg, slot, v.x, v.y + 1, v.z, 0, 1, false); };
+const same = (c, M) => { const m = c.match; for (const p of m.players) { const q = M.players[m.map(p.id)]; assert.equal(p.team, q.team, `${p.id} 阵营不一致`); for (const k of ['hearts', 'maxHearts', 'deaths', 'hpMax']) assert.equal(p.xs[k], q.xs[k], `${p.id} ${k} 不一致`); assert.deepEqual({ ...p.xs.perks }, { ...q.xs.perks }); assert.equal(p.xs.caught, q.xs.caught || 0); assert.equal(p.xs.infected > 0, q.xs.infected > 0); } assert.equal(m.x.humans(), M.x.humans()); };
+
+for (const [rtt, team, seed] of [[80, 0, 11], [170, 1, 12]]) test(`圣诞特供整局，往返 ${rtt} 毫秒，${team ? '一人选捣蛋鬼' : '两人都是人类'}：胜负、阵营、心、能力、抓人数两边一致`, () => {
+  const s = pair({ rtt, seed }); s.a.tell({ t: 'set', mode: 'xmas' }); s.lab.run(200); if (team) { s.b.tell({ t: 'team', team: 1 }); s.lab.run(200); } begin(s, 'xmas'); const M = s.room.match, A = M.players[s.a.pid], B = M.players[s.b.pid]; let far = 0, n = 0, k = 0; assert.equal(A.team, HUMAN); assert.equal(B.team, team); assert.equal(M.x.humans(), 6); assert.equal(M.players.filter((p) => p.bot).length, 8);
+  s.lab.run(480000, () => { if (M.state === 'playing' && ++k % 100 === 0) for (const c of [s.a, s.b]) { const p = c.match.players[0], q = M.players[c.pid]; if (!p.alive || !q.alive) continue; n++; if (Math.hypot(p.x - q.x, p.z - q.z) > 7 * (rtt / 1000 + 0.12) + 1.2) far++; } return s.room.live; }); s.lab.run(800);
+  assert.equal(M.state, 'over'); assert.ok(far / n < 0.03, `偏离过大 ${far}/${n}`); for (const c of [s.a, s.b]) { assert.equal(c.match.state, 'over'); assert.equal(c.match.winner, M.winner); same(c, M); assert.ok((c.match.stats.jumps || 0) / M.time < 0.5, `大偏差太多 ${c.match.stats.jumps}`); assert.ok(!c.match.projectiles.some((q) => !Number.isFinite(q.x))); assert.ok(c.events.some((e) => e.type === 'final')); }
+  const ults = M.players.filter((p) => p.xs.ult); assert.ok(ults.length <= 1, '大招不止一个'); s.lab.run(300); s.a.tell({ t: 'go' }); s.lab.run(500); assert.ok(s.room.live); assert.equal(s.room.match.x.humans(), 6, '下一局重新分阵营');
+});
+
+test('圣诞特供：击倒后边打边选，对局不停；选别人的卡、没有的卡都无效；15 秒没选由电脑代选', () => {
+  const s = begin(pair({ brain: '' }), 'xmas'), M = still(s), A = M.players[s.a.pid], x = s.a.match.x, gh = M.players.filter((p) => p.team === GHOUL); s.lab.run(4000); hurt(M, gh[0], A); hurt(M, gh[1], A); s.lab.run(300); assert.deepEqual(x.offerFor(0), A.xs.offer); assert.equal(s.a.match.players[0].xs.pending, 2); assert.equal(s.b.match.x.offerFor(0), null, '别人不该看到我的卡');
+  const t = M.time, first = A.xs.offer, not = ['r_dmg', 'f_chill', 'b_splash', 'g_heart', 'p_orbit', 'r_ult'].find((c) => !first.includes(c)); s.b.tell({ t: 'pick', c: first[0] }); s.a.tell({ t: 'pick', c: not }); s.a.tell({ t: 'pick', u: 'rush' }); s.lab.run(300); assert.equal(A.xs.picked.length, 0); assert.ok(M.time - t > 0.25, '对局停了');
+  assert.ok(x.choose(0, 2)); assert.equal(x.offerFor(0), null, '选完先收起'); s.lab.run(400); assert.equal(A.xs.picked[0], first[2]); assert.equal(s.a.match.players[0].xs.perks[first[2]], 1); assert.equal(s.b.match.players[s.b.match.map(s.a.pid)].xs.perks[first[2]], 1); assert.ok(x.offerFor(0), '第二组没出来'); assert.equal(A.xs.picked.length, 1);
+  s.lab.run((PICK - 1) * 1000); assert.equal(A.xs.picked.length, 1); s.lab.run(1500); assert.equal(A.xs.picked.length, 2, '到时间没有代选'); assert.equal(x.offerFor(0), null);
+});
+
+test('圣诞特供：只有第一个变成捣蛋鬼的真人有大招；掉线回来还在；对面有真人时大招减弱', () => {
+  const s = begin(pair({ brain: '' }), 'xmas'), M = still(s), A = M.players[s.a.pid], B = M.players[s.b.pid], g = M.players.find((p) => p.team === GHOUL); s.lab.run(4000); hurt(M, B, g); hurt(M, B, g); s.lab.run(300); assert.ok(s.b.match.players[0].xs.turnUntil > 0); assert.equal(s.b.match.x.humans(), 5); s.lab.run(2400); assert.equal(B.team, GHOUL); assert.equal(s.b.match.players[0].team, GHOUL); assert.equal(s.a.match.players[s.a.match.map(B.id)].team, GHOUL);
+  assert.equal(s.b.match.x.ultOfferFor(0)?.length, 3); assert.ok(s.b.match.x.chooseUlt(0, 1)); s.lab.run(300); assert.equal(B.xs.ult, 'ghost'); assert.equal(s.b.match.players[0].xs.ult, 'ghost'); assert.ok(s.b.match.x.ultReady(s.b.match.players[0])); const weak = M.x.ultOf(B);
+  s.b.drive = (c, m) => { m.players[0].cmd.collect = m.seq % 20 === 0; }; s.lab.run(700); s.b.drive = null; assert.ok(B.xs.ultAt > M.time, '大招没放出来'); assert.ok(s.b.events.some((e) => e.type === 'ult' && e.p === 0)); assert.ok(s.a.events.some((e) => e.type === 'ult' && e.p === s.a.match.map(B.id)));
+  s.b.drop(); s.lab.run(500); assert.ok(B.bot); s.b.connect(); s.lab.run(600); assert.equal(B.bot, false); assert.equal(s.b.match.players[0].team, GHOUL); assert.equal(s.b.match.players[0].xs.ult, 'ghost'); assert.equal(s.b.match.x.ultOfferFor(0), null); same(s.b, M);
+  hurt(M, A, g); hurt(M, A, g); s.lab.run(2800); assert.equal(A.team, GHOUL); assert.equal(s.a.match.x.ultOfferFor(0), null, '第二个变的不该有大招'); assert.equal(A.xs.ultOffer, null); assert.ok(M.x.ultOf(B).cool < weak.cool && M.x.ultOf(B).cut > weak.cut, '对面没有真人后应恢复');
+});
+
+test('圣诞特供：没选完的卡掉线后由电脑选；中途进来顶替人类电脑，人类只剩两名时当捣蛋鬼；最后一战状态同步', () => {
+  const s = begin(pair({ brain: '' }), 'xmas'), M = still(s), A = M.players[s.a.pid], g = M.players.find((p) => p.team === GHOUL); s.lab.run(4000); hurt(M, g, A); s.lab.run(100); assert.ok(A.xs.offer); s.a.drop(); s.lab.run(300); assert.equal(A.xs.offer, null); assert.equal(A.xs.picked.length, 1); s.a.connect(); s.lab.run(400);
+  const c = s.lab.add({ name: 'C', brain: '' }); s.lab.run(500); assert.equal(M.players[c.pid].team, HUMAN); same(c, M); assert.ok(Math.abs(c.match.time - M.time) < 0.5, '中途进来的人时间对不上');
+  for (const p of M.players) if (p.team === HUMAN && p.bot) { hurt(M, p, g); hurt(M, p, g); } s.lab.run(2600); hurt(M, M.players[c.pid], g); hurt(M, M.players[c.pid], g); s.lab.run(2600); assert.equal(M.x.humans(), 2); const d = s.lab.add({ name: 'D', brain: '' }); s.lab.run(500); assert.equal(M.players[d.pid].team, GHOUL); assert.equal(d.match.players[0].team, GHOUL); same(d, M);
+  const B = M.players[s.b.pid]; hurt(M, B, g); hurt(M, B, g); s.lab.run(400); assert.equal(M.x.final.p, A.id); assert.equal(s.a.match.x.final.p, 0); assert.equal(s.a.match.players[0].slot, 5); assert.equal(s.a.match.players[0].mag[5], Infinity); assert.ok(A.xs.hpMax > 275, '真人捣蛋鬼多，最后一人要更耐打'); assert.ok(Math.abs(s.b.match.players[s.b.match.map(A.id)].hp - A.hp) < 1); const e = s.lab.add({ name: 'E', brain: '' }); s.lab.run(500); assert.equal(e.match.x.final.p, e.match.map(A.id)); assert.ok(e.match.timeLeft < 60 && e.match.timeLeft > 50);
+});
+
+test('圣诞特供：多重弹、榴弹、星炮、炮台的弹体两边对得上，不残留', () => {
+  const s = begin(pair({ brain: '' }), 'xmas'), M = still(s), A = M.players[s.a.pid]; s.lab.run(4000); A.xs.perks = { r_multi: 2, p_turret: 1 }; s.lab.run(300); Object.assign(A, { x: 0, z: 20, yaw: 0 }); A.y = M.world.floorAt(0, 20, 0.3, 1.2); s.lab.run(300);
+  const aim = (slot, fire) => { s.a.drive = (c, m) => { const p = m.players[0], k = p.cmd; k.yaw = 0; k.pitch = 0; k.ax = p.x; k.ay = p.y + 1; k.az = p.z - 14; k.slot = slot; k.fire = fire(m.seq); }; }; aim(1, (q) => q % 30 < 2); s.lab.run(1500); const mine = s.a.events.filter((e) => e.type === 'shoot' && e.p === 0).length, theirs = s.b.events.filter((e) => e.type === 'shoot' && e.p === s.b.match.map(A.id)); assert.ok(mine > 2); assert.ok(theirs.length >= mine - 1); assert.ok(theirs.every((e) => e.more.length === 2));
+  aim(6, () => false); s.lab.run(300); aim(6, (q) => q % 60 < 2); let seen = 0, off = 0; s.lab.run(2600, () => { const q = s.a.match.projectiles.find((k) => k.slot === 6), v = s.b.match.projectiles.find((k) => k.slot === 6); if (v && v.sim.t > 0.8) { seen++; const h = s.b.events.find((e) => e.id === v.id); if (!h || !Number.isFinite(v.x)) off++; } return !(q && !Number.isFinite(q.x)); }); assert.ok(seen > 20 && !off); assert.ok(s.b.events.some((e) => e.type === 'explode' && e.kind === undefined || e.type === 'explode'));
+  s.a.drive = null; const g = M.players.find((p) => p.team === GHOUL && p.alive); hurt(M, g, A); s.lab.run(400); assert.equal(s.b.match.x.turrets.length, M.x.turrets.length); assert.ok(M.x.turrets.length >= 1); const late = s.lab.add({ name: 'L', brain: '' }); s.lab.run(500); assert.equal(late.match.x.turrets.length, M.x.turrets.length, '中途进来的人看不到炮台'); s.lab.run(9000); for (const c of [s.a, s.b, late]) { assert.equal(c.match.x.turrets.length, 0); assert.equal(c.match.projectiles.length, 0, '弹体残留'); }
+});

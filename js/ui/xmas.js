@@ -1,11 +1,12 @@
 // 圣诞特供的界面：战斗 HUD 的模式部分、选卡、排行与称号、玩法说明。规则与字段见 docs/XMAS.md。
 import { WEAPONS, SNOW, XMAS, XTEAMS, COUNTDOWN, armOf } from '../config.js';
 import { BRANCHES, PERK, ULT_AT, branchOf } from '../data/perks.js';
-import { ULT, ULTS, ultStat } from '../data/ults.js';
+import { ULT, ULTS } from '../data/ults.js';
 import { SKINS } from '../data/skins.js';
 import { saveSettings } from '../core/settings.js';
 import { L, nameOf } from '../core/i18n.js';
 import { h, ico, key, put, cls, sty, show, seticon, fmtTime, inputMode, plural } from './dom.js';
+import { PICK } from '../net/xmas.js';
 import { WEAPON_ICON, icon } from './icons.js';
 import { chip, perkIcon, colorOf, ultIcon, ultChip } from './icons-xmas.js';
 
@@ -22,7 +23,7 @@ export function lifeOf(match, p) {
 /** 挂在 Hud 上：mode 为 xmas 时接管比分牌、体力、提示与引导，其他模式完全不介入 */
 export class XHud {
   constructor(hud) { this.h = hud; this.on = false; this.reset(); }
-  reset() { this.role = ''; this.picked = []; this.infects = new Map(); this.koAt = new Map(); this.goAt = COUNTDOWN; this.endAt = 0; this.step = -1; this.stepSig = ''; this.chipSig = ''; this.heartsN = -1; this.ultUsed = 0; this.ultSig = ''; }
+  reset() { this.role = ''; this.picked = []; this.infects = new Map(); this.koAt = new Map(); this.goAt = COUNTDOWN; this.endAt = 0; this.step = -1; this.stepSig = ''; this.chipSig = ''; this.heartsN = -1; this.ultUsed = 0; this.ultSig = ''; this.offering = false; this.offSig = ''; }
 
   /** 建节点；非本模式时都藏着 */
   build() {
@@ -42,12 +43,14 @@ export class XHud {
     E.xarms = h('div', { class: 'xarms' }, h('div', { class: 'xset g' }, E.xUlt, tile('', 'fire', 'scythe', L('挥镰刀', 'Slash')), E.xPounce), h('div', { class: 'xset l' }, tile('star', 'fire', 'star5', L('圣诞星炮，不耗雪', 'Star Cannon, free ammo'))));
     E.tCool = h('b', { class: 'num tcool' }); E.tAim.append(E.tCool);
     E.score.after(E.xfinal); E.hp.after(E.hearts); E.map.append(E.perks); this.h.el.append(E.xarms);
-    for (const k of ['xfinal', 'hearts', 'perks', 'xarms', 'tCool', 'combo', 'tuNum', 'tuLv', 'xUlt']) show(E[k], false);
+    // 联机：不暂停，边打边选
+    E.ofT = h('b'); E.ofN = h('b', { class: 'num pick-n' }); E.ofBar = h('i'); E.ofList = h('div', { class: 'of-list' }); E.offer = h('div', { class: 'offer', role: 'group' }, h('div', { class: 'of-top' }, E.ofT, E.ofN, h('span', { class: 'of-bar', 'aria-hidden': 'true' }, E.ofBar)), E.ofList); E.xfinal.after(E.offer);
+    for (const k of ['offer', 'xfinal', 'hearts', 'perks', 'xarms', 'tCool', 'combo', 'tuNum', 'tuLv', 'xUlt']) show(E[k], false);
   }
 
   bind(match) {
     const E = this.h.E, on = this.on = match.mode === 'xmas'; this.reset(); this.h.el.classList.remove('is-human', 'is-ghoul', 'is-last', 'solo'); cls(this.h.el, 'xmas', on);
-    for (const k of ['hearts', 'perks', 'xarms', 'xfinal']) show(E[k], on && k !== 'xfinal'); show(E.score, true); show(E.hp, true); show(E.tCool, false); show(E.combo, false); this._ultOff();
+    for (const k of ['hearts', 'perks', 'xarms', 'xfinal']) show(E[k], on && k !== 'xfinal'); show(E.score, true); show(E.hp, true); show(E.tCool, false); show(E.combo, false); show(E.offer, false); this._ultOff();
     for (const b of [E.tFire, E.tFire2]) seticon(b.firstChild, 'ball'); seticon(E.tAim.firstChild, 'aim'); cls(E.tAim, 'cooling', false); E.mine.s.parentElement.classList.remove('me'); E.theirs.s.parentElement.classList.remove('me');
     if (!on) return;
     this.total = match.players.length; seticon(E.mine.i, XICON[0]); seticon(E.theirs.i, XICON[1]); put(E.mine.s, nameOf(XTEAMS[0])); put(E.theirs.s, nameOf(XTEAMS[1])); E.perks.replaceChildren();
@@ -57,7 +60,7 @@ export class XHud {
   _ultOff() { const E = this.h.E; seticon(E.tCol.firstChild, 'collect'); for (const c of ['has-ult', 'cooling', 'active']) E.tCol.classList.remove(c); this.h.el.classList.remove('has-ult'); for (const k of ['tuNum', 'tuLv', 'xUlt']) show(E[k], false); this.ultSig = ''; }
   /** 每帧：大招键的图标、等级与冷却 */
   _ult(me, match) {
-    const E = this.h.E, X = me.xs; if (!X.ult) return; const v = ultStat(X.ult, X.ultLv), sig = `${X.ult}${X.ultLv}`, t = match.time;
+    const E = this.h.E, X = me.xs; if (!X.ult) return; const v = match.x.ultOf(me), sig = `${X.ult}${X.ultLv}`, t = match.time;
     if (sig !== this.ultSig) {
       this.ultSig = sig; const U = ULT[X.ult]; seticon(E.tCol.firstChild, 'u_' + X.ult); E.xuIco.innerHTML = ultIcon(X.ult); put(E.xuName, nameOf(U)); E.tCol.setAttribute('aria-label', nameOf(U)); this.h.el.classList.add('has-ult'); E.tCol.classList.add('has-ult'); E.tCol.style.setProperty('--uc', U.color); E.xUlt.style.setProperty('--uc', U.color);
       put(E.tuLv, X.ultLv); put(E.xuLv, X.ultLv); show(E.tuLv, true); show(E.xUlt, true);
@@ -66,6 +69,23 @@ export class XHud {
     put(E.tuNum, txt); show(E.tuNum, busy); put(E.xuNum, txt); for (const e of [E.tCol, E.xUlt]) { cls(e, 'cooling', busy); cls(e, 'active', on); } sty(E.tCol, '--cool', `${(k * 360).toFixed(0)}deg`); sty(E.xuBar, 'transform', `scaleX(${k.toFixed(2)})`);
   }
   adopt(old) { for (const k of ['ultUsed', 'picked', 'infects', 'koAt', 'goAt', 'endAt', 'step', 'tally', 'done']) if (old[k] !== undefined) this[k] = old[k]; }
+
+  // ---------- 联机：边打边选 ----------
+  _offer(match) {
+    const E = this.h.E, x = match.x, M = x.mine, ult = x.ultOfferFor(0), list = match.state === 'over' ? null : ult || x.offerFor(0), sig = list ? `${ult ? 'u' : 'p'}${list}|${inputMode()}` : ''; this.offering = !!list;
+    if (sig !== this.offSig) {
+      const fresh = list && this.offSig.split('|')[0] !== sig.split('|')[0]; this.offSig = sig; show(E.offer, !!list); if (!list) return; const X = match.players[0].xs, keys = inputMode() === 'pad' ? ['←', '↑', '→'] : ['Z', 'X', 'C'];
+      if (fresh) { this.offAt = performance.now(); this.h.ui.sound('perkopen'); } put(E.ofT, ult ? L('选一个大招', 'Pick your ultimate') : L('选一张能力卡', 'Pick a perk')); E.offer.setAttribute('aria-label', E.ofT.textContent); cls(E.offer, 'ult', !!ult);
+      E.ofList.replaceChildren(...list.map((id, i) => {
+        const c = ult ? ULT[id] : PERK[id], lv = X.perks[id] || 0, text = ult ? c.short : [c.desc, c.den];
+        return h('button', { type: 'button', class: `oc ${ult || c.ult ? 'ult' : ''}`, tabindex: -1, style: `--bc:${ult ? c.color : colorOf(id)};--i:${i}`, onpointerdown: (e) => { e.preventDefault(); this.take(i); }, onclick: (e) => { if (e.detail === 0) this.take(i); } },   // 一只手按着摇杆时 iOS 不会给第二根手指发 click，所以按下就算
+          h('span', { class: 'oc-i', html: ult ? ultIcon(id) : perkIcon(id) }), h('span', { class: 'oc-t' }, h('b', null, nameOf(c), !ult && !c.ult && lv > 0 && h('em', { class: 'num' }, lv + 1)), h('small', null, L(...text))), h('kbd', null, keys[i]));
+      }));
+    }
+    if (!list) return; const left = Math.max(0, M.until - match.time), n = ult ? 1 : match.players[0].xs.pending; put(E.ofN, n > 1 ? `×${n}` : ''); show(E.ofN, n > 1); sty(E.ofBar, 'transform', `scaleX(${Math.min(1, left / PICK).toFixed(3)})`); cls(E.offer, 'late', left < 4);
+  }
+  /** 选第 i 张；刚出现的 0.25 秒内不算，免得正好按在那里 */
+  take(i) { const m = this.h.match; if (!this.offering || !m?.net || performance.now() - this.offAt < 250) return; if (m.x.ultOfferFor(0) ? m.x.chooseUlt(0, i) : m.x.choose(0, i)) { this.h.ui.sound('click'); this._offer(m); } }
 
   // ---------- 阵营切换 ----------
   _role(me, match) {
@@ -83,7 +103,7 @@ export class XHud {
 
   /** 每帧 */
   frame(t, me, match) {
-    const E = this.h.E; this._role(me, match); const X = me.xs, role = this.role, cb = this.h.view?.combo; show(E.combo, !!cb);
+    const E = this.h.E; this._role(me, match); if (match.net) this._offer(match); const X = me.xs, role = this.role, cb = this.h.view?.combo; show(E.combo, !!cb);
     if (cb) { const s = `×${cb.n}`; if (E.cbN._t !== s) { put(E.cbN, s); E.cbN.animate?.([{ transform: 'scale(1.7)' }, { transform: 'scale(1)' }], { duration: 220, easing: 'ease-out' }); } sty(E.cbBar, 'transform', `scaleX(${cb.k.toFixed(3)})`); }
     if (role === 'human') {
       this.h._bars(t, me, match);
@@ -109,7 +129,8 @@ export class XHud {
     put(E.mine.n, a); put(E.theirs.n, b); sty(E.mine.bar, 'transform', `scaleX(${Math.min(1, a / Math.max(1, x.humansStart)).toFixed(3)})`); sty(E.theirs.bar, 'transform', `scaleX(${(b / this.total).toFixed(3)})`);
     put(E.goal, me.team === 1 ? L('全都抓住', 'Catch everyone') : L('撑到最后', 'Hold out')); cls(E.score, 'late', match.timeLeft <= 30);
     show(E.score, !f); show(E.xfinal, !!f); if (f) put(E.xfName, f.p === 0 ? L('你', 'You') : match.players[f.p].name);
-    const P = me.xs.perks, sig = JSON.stringify(P); if (sig !== this.chipSig) {
+    const P = me.xs.perks, sig = JSON.stringify(P); if (match.net && !this.picked.length && sig !== '{}') this.picked = Object.keys(P).flatMap((id) => Array(P[id]).fill(id));   // 断线重连后从现有能力补上
+    if (sig !== this.chipSig) {
       const fresh = this.chipSig && this.picked[this.picked.length - 1]; this.chipSig = sig;
       E.perks.replaceChildren(...sortPerks(P).map((id) => chip(id, P[id], id === fresh))); show(E.perks, sig !== '{}'); cls(this.h.el, 'perked', sig !== '{}');
     }
@@ -191,7 +212,7 @@ export class XHud {
   _learned(team) { const S = this.h.settings, bit = team === 1 ? 2 : 1; if (this.step >= 0 && !((S.seenXmas || 0) & bit)) { S.seenXmas = (S.seenXmas || 0) | bit; saveSettings(S); } }
 
   /** 某人抓了几个人、作为人类撑了多少秒 */
-  caught(p) { return this.infects.get(p.id) || 0; }
+  caught(p) { return p.xs.caught ?? this.infects.get(p.id) ?? 0; }   // 联机以服务器数的为准：中途进来的人也看得到之前的
   lasted(match, p) { return Math.max(0, (p.xs.infected > 0 ? p.xs.infected - XMAS.turn : this.endAt || match.time) - this.goAt); }
 }
 /** 捣蛋鬼的键帽：触屏上开火、瞄准两个键换了图标，提示里也跟着换 */
@@ -240,7 +261,7 @@ const swatch = (p) => h('i', { class: 'sw', style: `--a:${SKINS[p.skin].jacket};
 /** board 为真：只按当前阵营分两栏；否则人类榜列出开局的全部人类 */
 export function xRank(match, xh, board) {
   const P = match.players, first = (p) => p.team === 0 || p.xs.infected > 0 || p.xs.turnUntil > 0, last = match.x.final?.p;
-  const kos = (p) => (p.team === 0 ? p.stats.ko : xh.koAt.get(p.id) ?? 0), H = P.filter((p) => (board ? p.team === 0 : first(p)));
+  const kos = (p) => (p.team === 0 ? p.stats.ko : p.xs.koAt ?? xh.koAt.get(p.id) ?? 0), H = P.filter((p) => (board ? p.team === 0 : first(p)));
   const G = P.filter((p) => p.team === 1).sort((a, b) => xh.caught(b) - xh.caught(a) || a.stats.down - b.stats.down);
   H.sort((a, b) => Math.round(xh.lasted(match, b)) - Math.round(xh.lasted(match, a)) || (b.id === last) - (a.id === last) || kos(b) - kos(a));
   const table = (t, rows, cols, cells) => h('table', { class: `rank team x${t}` }, h('caption', null, ico(XICON[t]), h('b', null, nameOf(XTEAMS[t])), h('em', null, board ? rows.length : '')), h('thead', null, h('tr', null, h('th', { scope: 'col' }, h('span', { class: 'sr' }, L('名次', 'Rank'))), h('th', { scope: 'col', class: 'who' }, L('玩家', 'Player')), cols.map((c) => h('th', { scope: 'col' }, c)))),
@@ -254,7 +275,7 @@ export function xResults(match, xh) {
   const catches = n ? L(`抓到 ${n} 人`, `caught ${n}`) : L('没抓到人', 'caught no one');
   const sub = me.team === 0 ? (last ? (w === 0 ? L('你一个人撑过了最后一分钟', 'You held out the last minute alone') : L(`你独自撑到了 ${T}`, `You held out alone until ${T}`)) : L('你一直没被抓住', 'They never caught you')) : was ? L(`你撑了 ${T}，入伙后${catches}`, `You lasted ${T}, then ${catches}`) : L(`你${catches}，倒下 ${me.xs.deaths} 次`, `You ${catches} and went down ${plural(me.xs.deaths, 'time')}`);
   const P = match.players, best = (f, min) => { let b = null, v = min; for (const p of P) { const q = f(p); if (q > v || (q === v && b && p.id === 0)) { v = q; b = p; } } return b && { p: b, v }; };
-  const kos = (p) => (p.team === 0 ? p.stats.ko : xh.koAt.get(p.id) ?? 0);
+  const kos = (p) => (p.team === 0 ? p.stats.ko : p.xs.koAt ?? xh.koAt.get(p.id) ?? 0);
   const titles = [
     ['scythe', L('抓人能手', 'Top Catcher'), best((p) => xh.caught(p), 1), (v) => L(`抓到 ${v} 人`, `Caught ${v}`)],
     ['pumpkin', L('南瓜克星', 'Pumpkin Smasher'), best(kos, 1), (v) => L(`打倒 ${v} 个捣蛋鬼`, plural(v, 'trickster') + ' down')],
