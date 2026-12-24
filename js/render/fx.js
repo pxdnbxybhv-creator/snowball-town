@@ -9,12 +9,15 @@ import { Chunks } from './fx/chunks.js';
 import { Shots } from './fx/shots.js';
 import { Decals, Waves, Marker } from './fx/decals.js';
 import { xmasFx } from './fx/xmas.js';
+import { siegeFx } from './fx/siege.js';
 
 const rnd = Math.random;
 const R = (a, b) => a + (b - a) * rnd();
 const S = (a) => (rnd() * 2 - 1) * a;
 const GOLD = [2.6, 1.45, 0.42], ICE = [0.62, 1.05, 1.7], WHITE = [0.95, 0.98, 1];
 const SURF_SNOW = { snow: 1, road: 0.35, stone: 0.3, wood: 0.4, ice: 0.25 };
+/** 无尽抵御里炮塔和捣蛋鬼的雪球（7 以上）借用哪种武器的外观 */
+const LOOK = [0, 1, 2, 3, 4, 5, 6, 2, 3, 2, 0, 3];
 const V = { x: 0, y: 0, z: 0 }, B = { ax: 1, ay: 0, az: 0, bx: 0, by: 0, bz: 1 };
 
 /** 由法线求切向基，写入 B */
@@ -96,6 +99,7 @@ export class Fx {
   _color(p, match, view) {
     // 自己：冰蓝；队友与敌人：队色；个人战敌人：暖珊瑚色
     if (match.x) return this._xcolor(match.players[p], match, view);
+    if (match.siege) return this._scolor(p, view);
     let c = this.tint[p]; if (c) return c;
     if (p === view.meId && !match.teams) c = [0.55, 0.92, 1.25];
     else if (match.teams) { const q = new THREE.Color(TEAMS[match.players[p].team].color); c = [lerp(q.r * 1.6, 0.9, 0.34), lerp(q.g * 1.6, 0.9, 0.34), lerp(q.b * 1.6, 0.9, 0.34)]; } else c = [1.35, 0.66, 0.40];
@@ -105,8 +109,8 @@ export class Fx {
   _track(q, match, view) {
     let k = this.tracks.get(q.id); if (k) return k;
     k = this.free.pop() || { ox: 0, oy: 0, oz: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, seen: 0, acc: 0, owner: 0, slot: 0, age: 0, ph: 0, g: 0, ice: 0 };
-    k.ox = k.oy = k.oz = 0; k.acc = 0; k.ice = 0; k.cut = -9; k.roll = 0; k.ring = false; k.owner = q.owner; k.slot = q.slot; k.ph = rnd() * TAU; k.x = q.px; k.y = q.py; k.z = q.pz; k.g = q.g;
-    const m = view.muzzle?.(q.owner, V), p = match.players[q.owner];
+    k.ox = k.oy = k.oz = 0; k.acc = 0; k.ice = 0; k.cut = -9; k.roll = 0; k.ring = false; k.owner = q.owner; k.slot = LOOK[q.slot]; k.ph = rnd() * TAU; k.x = q.px; k.y = q.py; k.z = q.pz; k.g = q.g;
+    const p = match.players[q.owner], m = p && q.slot < 7 && view.muzzle?.(q.owner, V);
     if (m && Math.hypot(V.x - q.px, V.y - q.py, V.z - q.pz) < 2.2 && p.alive) { k.ox = V.x - q.px; k.oy = V.y - q.py; k.oz = V.z - q.pz; k.x = V.x; k.y = V.y; k.z = V.z; }
     this.tracks.set(q.id, k); return k;
   }
@@ -155,8 +159,8 @@ export class Fx {
   }
   on_impact(e, match, view) {
     const k = this.tracks.get(e.id); if (k) { this._ghost(k, e, match, view); this.tracks.delete(e.id); this.free.push(k); } else this._instant(e, match, view);
-    if (e.slot === 3) return; // 交给 explode
-    const s = [0.95 + e.charge * 0.55, 0.72, 0.62, 1, 0.8, 0.5][e.slot], { x, y, z, nx, ny, nz, mat } = e;
+    const sl = LOOK[e.slot]; if (sl === 3) return; // 交给 explode
+    const s = [0.95 + e.charge * 0.55, 0.72, 0.62, 1, 0.8, 0.5][sl], { x, y, z, nx, ny, nz, mat } = e;
     if (mat === 'player') { const q = 0.55 + s * 0.6; this._burst(x, y, z, nx * 0.7, ny * 0.7 + 0.25, nz * 0.7, { puffs: 6 * q, sprays: 6 * q, chunks: 8 * q, speed: 3, wide: 1, k: q * 1.15, a: 0.95 }); this._spark(x + nx * 0.1, y, z + nz * 0.1, 0, 0, 0, 0.75 * q, 0.07, [1.1, 1.25, 1.5], 0.8, F.star); return; }
     if (mat === 'air') { this._puff(x, y, z, 0, 0, 0, 0.1, 0.5, 0.5, 0.5); return; }
     const flat = ny > 0.7;
@@ -204,7 +208,8 @@ export class Fx {
   }
 
   on_explode(e, m, view) {
-    if (e.kind) { this._xboom(e, m, view); return; }
+    if (m.siege && e.kind && e.kind !== 'mortar' && e.kind !== 'big') { this._sboom(e, m, view); return; }
+    if (e.kind && !m.siege) { this._xboom(e, m, view); return; }
     const { x, y, z, r } = e, fl = this._floor(x, y + 0.3, z), low = y - fl < 1.6, c = this.stage.camera.position, near = Math.hypot(c.x - x, c.y - y, c.z - z);
     const th = near < 7 ? 0.62 : 1; // 离镜头很近时减薄
     this.stage.flash(x, y + 0.7, z, '#dcecff', 45, 11, 0.35);
@@ -330,26 +335,26 @@ export class Fx {
   }
   /** 出膛即命中：没有见过这颗弹体，补一段枪口到命中点的拖尾 */
   _instant(e, match, view) {
-    const p = match.players[e.owner], m = view.muzzle?.(e.owner, V); if (!m) return; const w = armOf(e.slot), d = Math.hypot(e.x - V.x, e.y - V.y, e.z - V.z), sp = w.speed; if (d > 4 || !p.alive) return;
+    const p = match.players[e.owner], m = p && e.slot < 7 && view.muzzle?.(e.owner, V); if (!m) return; const w = armOf(e.slot), d = Math.hypot(e.x - V.x, e.y - V.y, e.z - V.z), sp = w.speed; if (d > 4 || !p.alive) return;
     this.ghosts.push({ x: e.x, y: e.y, z: e.z, vx: (e.x - V.x) / d * sp, vy: (e.y - V.y) / d * sp, vz: (e.z - V.z) / d * sp, g: 0, age: d / sp, ox: 0, oy: 0, oz: 0, slot: e.slot, t: 0, c: this._color(e.owner, match, view) });
   }
 
   _shots(dt, view, match) {
     const a = view.alpha, sh = this.shots, sp = this.sp, cam = this.stage.camera.position; this.fixedStep++;
     for (const q of match.projectiles) {
-      const k = this._track(q, match, view), w = armOf(q.slot), c = q.slot === 6 ? NADE_C : this._color(q.owner, match, view), foe = q.owner !== view.meId && (match.mode === 'ffa' || !view.me || match.players[q.owner].team !== view.me.team);
+      const sl = LOOK[q.slot], k = this._track(q, match, view), w = armOf(sl), c = sl === 6 ? NADE_C : this._color(q.owner, match, view), foe = match.siege ? q.owner < 0 : q.owner !== view.meId && (match.mode === 'ffa' || !view.me || match.players[q.owner].team !== view.me.team);
       k.seen = this.fixedStep; const age = Math.max(0, match.time - q.born - (1 - a) * TICK); k.age = age; k.vx = q.vx; k.vy = q.vy; k.vz = q.vz;
-      const bt = q.slot === 0 ? 0.24 : q.slot === 3 ? 0.2 : 0.13, zz = 1 - clamp(age / bt, 0, 1), f = zz * zz;
+      const bt = sl === 0 ? 0.24 : sl === 3 ? 0.2 : 0.13, zz = 1 - clamp(age / bt, 0, 1), f = zz * zz;
       const bx = q.px + (q.x - q.px) * a, by = q.py + (q.y - q.py) * a, bz = q.pz + (q.z - q.pz) * a, x = bx + k.ox * f, y = by + k.oy * f, z = bz + k.oz * f;
       const still = !!q.rest, v = still ? 1 : Math.hypot(q.vx, q.vy, q.vz) || 1, dx = still ? 1 : q.vx / v, dy = q.vy / v, dz = q.vz / v, far = Math.hypot(x - cam.x, y - cam.y, z - cam.z);
-      const T = [0.13, 0.12, 0.1, 0.3, 0.1, 0.16, still ? 0 : Math.min(0.16, this.t - (k.cut ?? -9))][q.slot], wd = [0.12, 0.095, 0.08, 0.3, 0.1, 0.15, 0.17][q.slot] * (1 + (q.charge || 0) * 0.35);
-      const N = q.slot === 6, blink = N ? blinkOf(age / w.fuse) : 0; sh.ball(x, y, z, N ? 0.185 + 0.03 * blink : q.slot === 3 ? 0.25 : q.r * (q.slot ? 0.95 : 1.05), dx, dy, dz, [1.12, 1.6, 1.85, 1.12, 1, 1.3, 1][q.slot], N ? 0.95 + 1.1 * blink : lerp(0.96, c[0], 0.36), N ? 0.1 + 0.75 * blink : lerp(0.98, c[1], 0.36), N ? 0.08 + 0.3 * blink : lerp(1, c[2], 0.36), (q.slot === 6 ? (k.roll = (k.roll || 0) + (still ? 0 : v * dt * 3)) : age * [9, 26, 26, 13, 9, 22][q.slot]) + k.ph, foe ? 0.34 : 0.2, k.ph);
-      sh.trail(bx, by, bz, q.g, q.vx, q.vy, q.vz, age, k.ox, k.oy, k.oz, bt, c[0], c[1], c[2], [0.62, 0.85, 0.85, 0.7, 0.7, 1.1, 0.8][q.slot] * (foe ? 1.1 : 0.9), 0, Math.min(age, T), wd, foe ? 0.55 : 0.38);
-      if (q.slot === 6) this._fuse(q, k, w, x, y, z, age, v, still, match, view);
+      const T = [0.13, 0.12, 0.1, 0.3, 0.1, 0.16, still ? 0 : Math.min(0.16, this.t - (k.cut ?? -9))][sl], wd = [0.12, 0.095, 0.08, 0.3, 0.1, 0.15, 0.17][sl] * (1 + (q.charge || 0) * 0.35);
+      const N = sl === 6, blink = N ? blinkOf(age / w.fuse) : 0; sh.ball(x, y, z, N ? 0.185 + 0.03 * blink : sl === 3 ? 0.25 : q.r * (sl ? 0.95 : 1.05), dx, dy, dz, [1.12, 1.6, 1.85, 1.12, 1, 1.3, 1][sl], N ? 0.95 + 1.1 * blink : lerp(0.96, c[0], 0.36), N ? 0.1 + 0.75 * blink : lerp(0.98, c[1], 0.36), N ? 0.08 + 0.3 * blink : lerp(1, c[2], 0.36), (sl === 6 ? (k.roll = (k.roll || 0) + (still ? 0 : v * dt * 3)) : age * [9, 26, 26, 13, 9, 22][sl]) + k.ph, foe ? 0.34 : 0.2, k.ph);
+      sh.trail(bx, by, bz, q.g, q.vx, q.vy, q.vz, age, k.ox, k.oy, k.oz, bt, c[0], c[1], c[2], [0.62, 0.85, 0.85, 0.7, 0.7, 1.1, 0.8][sl] * (foe ? 1.1 : 0.9), 0, Math.min(age, T), wd, foe ? 0.55 : 0.38);
+      if (sl === 6) this._fuse(q, k, w, x, y, z, age, v, still, match, view);
       // 敌弹加一圈淡光晕，远处也能看见来向
-      if (q.slot === 5) sp.put(x, y, z, 0.62, F.star, 2.4, 1.5, 0.5, 0.95, 1, age * 9);
-      if (foe || q.slot === 3) sp.put(x, y, z, (q.slot === 3 ? 1.15 : 0.42) * (1 + far * 0.012), F.glow, c[0], c[1], c[2], q.slot === 3 ? 0.42 : 0.55);
-      this._shed(q, k, x, y, z, dx, dy, dz, far, dt);
+      if (sl === 5) sp.put(x, y, z, 0.62, F.star, 2.4, 1.5, 0.5, 0.95, 1, age * 9);
+      if (foe || sl === 3) sp.put(x, y, z, (sl === 3 ? 1.15 : 0.42) * (1 + far * 0.012), F.glow, c[0], c[1], c[2], sl === 3 ? 0.42 : 0.55);
+      this._shed(sl, k, x, y, z, dx, dy, dz, far, dt);
       k.x = x; k.y = y; k.z = z;
     }
     for (const [id, k] of this.tracks) if (k.seen !== this.fixedStep) { this.tracks.delete(id); this.free.push(k); }
@@ -359,11 +364,11 @@ export class Fx {
     }
   }
   /** 沿途洒落的雪尘；按路程计数，与帧率无关 */
-  _shed(q, k, x, y, z, dx, dy, dz, far, dt) {
-    if (dt <= 0) return; const L = Math.hypot(x - k.x, y - k.y, z - k.z), gap = [1.5, 2.6, 3.4, 0.42, 9, 1.8, 0.8][q.slot] / this.k * (far > 30 ? 2 : 1); k.acc += L; let n = 0;
+  _shed(sl, k, x, y, z, dx, dy, dz, far, dt) {
+    if (dt <= 0) return; const L = Math.hypot(x - k.x, y - k.y, z - k.z), gap = [1.5, 2.6, 3.4, 0.42, 9, 1.8, 0.8][sl] / this.k * (far > 30 ? 2 : 1); k.acc += L; let n = 0;
     while (k.acc > gap && n++ < 14) {
       k.acc -= gap; const u = clamp(1 - k.acc / Math.max(L, 1e-3), 0, 1), px = lerp(k.x, x, u), py = lerp(k.y, y, u), pz = lerp(k.z, z, u);
-      if (q.slot === 3) {
+      if (sl === 3) {
         const s = this._puff(px - dx * 0.2, py - dy * 0.2, pz - dz * 0.2, -dx * 1.6 + S(0.5), -dy * 1.6 + S(0.5) + 0.2, -dz * 1.6 + S(0.5), 0.2, R(0.55, 0.85), R(0.5, 0.85), 0.5); s.k = 2.2; this.load_ -= s.s1 * s.s1 * 0.5;
         if (rnd() < 0.55) { const e = this._spark(px, py, pz, -dx * 4 + S(2.2), -dy * 4 + S(2.2), -dz * 4 + S(2.2), R(0.05, 0.1), R(0.25, 0.5), [1.5, 2.1, 3], 1, F.star, 5, 1.5); e.spin = S(9); }
       } else this._spray(px, py, pz, dx * 2 + S(0.5), S(0.5), dz * 2 + S(0.5), 0.06, R(0.18, 0.34), R(0.25, 0.4), 0.6, -999, F.dust).g = 2.5;
@@ -435,7 +440,7 @@ export class Fx {
     this.t += dt; this.load_ *= Math.exp(-1.7 * dt); FXU.uTime.value = this.t; for (const s of this.systems) s.now = this.t;
     FXU.uPx.value = (2 * Math.tan((cam.fov * Math.PI) / 360)) / Math.max(320, innerHeight); if (st.scene.fog) FXU.uFogD.value = st.scene.fog.density ?? 0.0075;
     this.shots.start(); this.sp.start(this.t);
-    if (match) { this._shots(dt, view, match); this._players(dt, view, match); this._aim(dt, view, match); this._pickups(dt, match); if (match.x) this._xmas(dt, view, match); } else { this.marker.mesh.visible = false; if (dt > 0) this._idle(dt, view); }
+    if (match) { this._shots(dt, view, match); this._players(dt, view, match); this._aim(dt, view, match); this._pickups(dt, match); if (match.x) this._xmas(dt, view, match); if (match.siege) this._siege(dt, view, match); } else { this.marker.mesh.visible = false; if (dt > 0) this._idle(dt, view); }
     for (let i = this.pocks.length - 1; i >= 0; i--) { const p = this.pocks[i]; if (this.t >= p.t) { if (this.world.surfaceAt(p.x, p.z) === 'snow') this.stage.stampSnow(p.x, p.z, p.r, 0.6, 0, 0, 0); this.pocks.splice(i, 1); } }
     this.shots.finish(); this.sp.finish(); for (const s of this.systems) s.flush(this.t);
   }
@@ -448,4 +453,4 @@ export class Fx {
   }
 }
 const SHOT = { shot: true }, blinkOf = (u) => 0.5 + 0.5 * Math.sin(TAU * (2.2 * u + 5.5 * u * u * u) - 1.5), NADE_C = [2.0, 1.15, 0.5], ORANGE_ = [2.2, 1.0, 0.35];
-Object.assign(Fx.prototype, xmasFx);
+Object.assign(Fx.prototype, xmasFx, siegeFx);
