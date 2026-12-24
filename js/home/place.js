@@ -86,4 +86,6 @@ export function push(p, boxes, r = BODY) {
   }
   return p;
 }
+/** 走一小步：先沿着障碍滑开，滑不开就留在原地；返回是否走动了 */
+export function step(p, dx, dz, boxes, r = BODY) { const q = push({ x: p.x + dx, z: p.z + dz }, boxes, r); if (blocked(q.x, q.z, boxes, r - 0.03) || Math.hypot(q.x - p.x, q.z - p.z) > Math.hypot(dx, dz) + 0.12) return false; const go = Math.hypot(q.x - p.x, q.z - p.z) > 1e-4; p.x = q.x; p.z = q.z; return go; }
 export const blocked = (x, z, boxes, r = BODY) => { const p = push({ x, z }, boxes, r); return Math.hypot(p.x - x, p.z - z) > 0.03; };
