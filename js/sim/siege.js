@@ -10,6 +10,7 @@ import { plan } from './siegewave.js';
 export const LEVELS = { easy: { hp: 0.8, dmg: 0.7 }, normal: { hp: 1, dmg: 1 }, hard: { hp: 1.25, dmg: 1.25 }, nightmare: { hp: 1.55, dmg: 1.5 } };
 const five = (v) => Math.round(v / 5) * 5;
 const CLEAR = 8.6;                         // 塔占了中央这一圈：圣诞树、礼物、长椅让位
+const KEY = /^(lv|ext|(gun|fac):[0-3]:[a-z]+|(up|facup):[0-3])$/;   // 共建项目的写法；联机时来自别人的机器，要先核对
 export const FOE = 10, FOE_BIG = 11;       // 捣蛋鬼扔的雪球、巨人扔的大雪球（弹体的 slot）
 
 export class Siege {
@@ -191,7 +192,7 @@ export class Siege {
   }
 
   // ---------- 捣蛋鬼打过来 ----------
-  toss(q, from, tx, ty, tz, speed, g, o) { const m = this.m, v = m.solve(from, tx, ty, tz, speed, g, {}); const b = { id: m._pid++, owner: -1, foe: q.id, slot: o.splash ? FOE_BIG : FOE, x: from.x, y: from.y, z: from.z, px: from.x, py: from.y, pz: from.z, vx: v.x, vy: v.y, vz: v.z, g, r: o.r, born: m.time, dmg: o.dmg, splash: o.splash || 0, hurtD: o.hurt || 0, charge: 0 }; m.projectiles.push(b); m.emit('foeToss', { id: b.id, mob: q.id, slot: b.slot, x: b.x, y: b.y, z: b.z, vx: v.x, vy: v.y, vz: v.z }); }
+  toss(q, from, tx, ty, tz, speed, g, o) { const m = this.m, v = m.solve(from, tx, ty, tz, speed, g, {}); const b = { id: m._pid++, owner: -1, foe: q.id, slot: o.splash ? FOE_BIG : FOE, x: from.x, y: from.y, z: from.z, px: from.x, py: from.y, pz: from.z, vx: v.x, vy: v.y, vz: v.z, g, r: o.r, born: m.time, dmg: o.dmg, splash: o.splash || 0, hurtD: o.hurt || 0, charge: 0 }; m.projectiles.push(b); m.emit('foeToss', { id: b.id, mob: q.id, slot: b.slot, x: b.x, y: b.y, z: b.z, vx: v.x, vy: v.y, vz: v.z, g, r: o.r }); }
   damage(d, x, y, z) { const T = this.tower, m = this.m; if (m.state !== 'playing') return; T.hp -= d; this.sum.taken += d; m.emit('towerHit', { dmg: Math.round(d), x, y, z, hp: Math.max(0, T.hp) }); if (T.hp <= 0) { T.hp = 0; this.phase = 'over'; m.emit('fall', { wave: this.wave }); m._end(-1); } }
   hurt(p, d, q) {
     const m = this.m; if (!p.alive || m.state !== 'playing') return; if (m.time < p.protectUntil) return; let left = d; if (p.shield > 0) { const s = Math.min(p.shield, left); p.shield -= s; left -= s; if (p.shield <= 0) m.emit('shieldBreak', { p: p.id }); }
@@ -216,7 +217,7 @@ export class Siege {
     const m = this.m, t = m.time, c = q.T.coin * (1 + Math.min(0.6, 0.02 * (this.wave - 1))) * (q.T.boss ? 1 : this.tough), P = m.players; this.sum.kos++;
     if (o.by >= 0) { const p = P[o.by]; p.stats.ko++; p.sg.ko++; p.streak++; p.stats.best = Math.max(p.stats.best, p.streak); }
     if (q.T.boss) { for (const p of P) this.earn(p, c); return; }
-    if (o.by < 0) { for (const p of P) this.earn(p, c / P.length); return; }
+    if (o.by < 0) { const here = this.here(); for (const p of here) this.earn(p, c / here.length); return; }
     this.earn(P[o.by], c); for (const p of P) { if (p.id === o.by) continue; const r = q.by.get(p.id); if ((r && t - r.t < 8 && r.d > q.hpMax * 0.2) || (this.helm === p.id && o.src === 'gun')) { this.earn(p, c * SIEGE.assist); p.stats.assist++; } }
   }
 
@@ -227,9 +228,9 @@ export class Siege {
     const [k, a, b] = key.split(':'), i = +a, T = this.tower, no = (why) => ({ cost: 0, ok: false, why });
     if (k === 'lv') return T.lv < TOWER.hp.length ? { cost: this.share(TOWER.up[T.lv]), ok: true } : no('max');
     if (k === 'ext') return T.ext < TOWER.half.length - 1 ? { cost: this.share(TOWER.ext[T.ext + 1]), ok: true } : no('max');
-    if (k === 'gun') { const g = this.guns[i]; return !g || !GUNS[b] ? no('bad') : g.kind ? no('taken') : { cost: this.share(GUNS[b].cost), ok: true }; }
+    if (k === 'gun') { const g = this.guns[i]; return !g || !Object.hasOwn(GUNS, b) ? no('bad') : g.kind ? no('taken') : { cost: this.share(GUNS[b].cost), ok: true }; }
     if (k === 'up') { const g = this.guns[i]; if (!g || !g.kind) return no('bad'); if (g.lv >= GUN.lv.length) return no('max'); const cost = this.share(GUNS[g.kind].up[g.lv]); return g.lv >= TOWER.guns[T.lv - 1] ? { cost, ok: false, why: 'tower' } : { cost, ok: true }; }
-    if (k === 'fac') { if (!FACS[b] || !(i >= 0 && i < TOWER.slots[T.ext])) return no('slot'); if (this.facs[i]) return no('taken'); if (this.facs.some((f) => f && f.kind === b)) return no('dup'); return { cost: this.share(FACS[b].cost[0]), ok: true }; }
+    if (k === 'fac') { if (!Object.hasOwn(FACS, b) || !(i >= 0 && i < TOWER.slots[T.ext])) return no('slot'); if (this.facs[i]) return no('taken'); if (this.facs.some((f) => f && f.kind === b)) return no('dup'); return { cost: this.share(FACS[b].cost[0]), ok: true }; }
     if (k === 'facup') { const f = this.facs[i]; return !f ? no('bad') : f.lv >= 3 ? no('max') : { cost: this.share(FACS[f.kind].cost[f.lv]), ok: true }; }
     return no('bad');
   }
@@ -252,18 +253,18 @@ export class Siege {
    * 返回空字符串表示成功，否则是原因：coins 钱不够 | phase 要等这一波打完 | max | tower 要先升塔 | full | far | spot | cool | ...
    */
   order(pid, o) {
-    const m = this.m, p = m.players[pid]; if (!p || !o || m.state !== 'playing') return 'bad'; const why = this._order(p, o) || ''; if (why) m.emit('deny', { p: pid, why, k: String(o.k) }); return why;
+    const m = this.m, p = m.players[pid]; if (!p || p.gone || !o || m.state !== 'playing') return 'bad'; const why = this._order(p, o) || ''; if (why) m.emit('deny', { p: pid, why, k: String(o.k).slice(0, 12) }); return why;
   }
   _order(p, o) {
     const m = this.m, S = p.sg, build = this.phase === 'build', T = this.tower, pay = (c) => { if (S.coins + 1e-6 < c) return false; S.coins -= c; S.spent += c; return true; };
     switch (o.k) {
       case 'ready': if (!build) return 'phase'; if (o.on === false) this.ready.delete(p.id); else this.ready.add(p.id); m.emit('ready', { p: p.id, on: this.ready.has(p.id) }); return '';
       case 'fund': {
-        if (!build) return 'phase'; const key = String(o.key), q = this.quote(key); if (!q.ok) return q.why; const F = this.fund[key] || { sum: 0, by: {} }, left = q.cost - F.sum, n = Math.min(left, o.all || this.crew === 1 ? left : SIEGE.step);
+        if (!build) return 'phase'; const key = String(o.key); if (!KEY.test(key)) return 'bad'; const q = this.quote(key); if (!q.ok) return q.why; const F = this.fund[key] || { sum: 0, by: {} }, left = q.cost - F.sum, n = Math.min(left, o.all || this.crew === 1 ? left : SIEGE.step);
         if (S.coins + 1e-6 < n) { if (!o.all || S.coins < 1) return 'coins'; } const v = Math.min(n, Math.floor(S.coins)); if (v <= 0) return 'coins'; pay(v); F.sum += v; F.by[p.id] = (F.by[p.id] || 0) + v; this.fund[key] = F; m.emit('fund', { p: p.id, key, n: v, sum: F.sum, cost: q.cost }); if (F.sum >= q.cost - 0.01) this._done(key); return '';
       }
       case 'fix': { if (!build) return 'phase'; const need = T.hpMax - T.hp; if (need < 1) return 'max'; const c = Math.min(Math.floor(S.coins), Math.ceil(need / TOWER.fix), o.all ? 1e9 : SIEGE.step); if (c <= 0) return 'coins'; pay(c); T.hp = Math.min(T.hpMax, T.hp + c * TOWER.fix); m.emit('fix', { p: p.id, n: c, hp: T.hp }); return ''; }
-      case 'sell': { if (!build) return 'phase'; const i = o.i | 0, f = o.what === 'gun' ? this.guns[i] : this.facs[i]; if (!f || !f.kind) return 'bad'; const back = f.paid * 0.7; for (const v of m.players) v.sg.coins += back / m.players.length; if (o.what === 'gun') { if (f.by >= 0) this.leave(m.players[f.by]); this._refund('up:' + i); f.kind = null; f.lv = 0; f.paid = 0; } else { this._refund('facup:' + i); this.facs[i] = null; this._build(); } m.emit('sold', { p: p.id, what: o.what, i, n: Math.round(back) }); return ''; }
+      case 'sell': { if (!build) return 'phase'; const i = o.i | 0, f = o.what === 'gun' ? this.guns[i] : this.facs[i]; if (!f || !f.kind) return 'bad'; const back = f.paid * 0.7, here = this.here(); for (const v of here) v.sg.coins += back / here.length; if (o.what === 'gun') { if (f.by >= 0) this.leave(m.players[f.by]); this._refund('up:' + i); f.kind = null; f.lv = 0; f.paid = 0; } else { this._refund('facup:' + i); this.facs[i] = null; this._build(); } m.emit('sold', { p: p.id, what: o.what, i, n: Math.round(back) }); return ''; }
       case 'arm': { const s = o.slot | 0; if (!ARMS[s]) return 'bad'; if (this.has(p, s)) return 'max'; if (!pay(ARMS[s].cost)) return 'coins'; S.own |= 1 << s; if (s < 4) p.tier = Math.max(p.tier, s); p.mag[s] = this.magOf(p, s); if (p.alive && S.gun < 0 && !S.helm) m._switch(p, s); m.emit('bought', { p: p.id, what: 'arm', id: s }); return ''; }
       case 'armlv': { if (S.lv >= ARM.lv.length) return 'max'; if (S.lv >= TOWER.arms[T.lv - 1]) return 'tower'; if (!pay(ARM.up[S.lv])) return 'coins'; S.lv++; m.emit('bought', { p: p.id, what: 'armlv', id: S.lv }); return ''; }
       case 'core': if (!Object.hasOwn(CORES, o.id)) return 'bad'; if (S.core === o.id) return 'max'; if (!pay(CORES[o.id].cost)) return 'coins'; S.core = o.id; m.emit('bought', { p: p.id, what: 'core', id: o.id }); return '';
@@ -296,8 +297,9 @@ export class Siege {
   }
   _lay(id, x, z, by) {
     const m = this.m, W = m.world, D = TRAPS[id], y = W.heightAt(x, z), yaw = Math.atan2(x, z), t = { id: (this.tid = (this.tid % 250) + 1), kind: id, x, y, z, yaw, by, left: D.life, max: D.life, hp: 0, hpMax: 0, at: m.time + 0.6 }; while (this.traps.some((o) => o.id === t.id)) t.id = this.tid = (this.tid % 250) + 1;
-    if (id === 'wall') { t.hp = t.hpMax = D.hp * this.power(); t.col = W.add({ type: 'box', x, z, hx: D.hx, hz: D.hz, y0: y - 0.2, y1: y + D.h, yaw, mat: 'wood', trap: t.id, k: 'trap' }); } this.traps.push(t); m.emit('laid', { p: by, id: t.id, kind: id, x, y, z }); return t;
+    if (id === 'wall') { t.hp = t.hpMax = D.hp * this.power(); t.col = W.add(this.wallBox(t)); } this.traps.push(t); m.emit('laid', { p: by, id: t.id, kind: id, x, y, z }); return t;
   }
+  wallBox(t) { const D = TRAPS.wall; return { type: 'box', x: t.x, z: t.z, hx: D.hx, hz: D.hz, y0: t.y - 0.2, y1: t.y + D.h, yaw: t.yaw, mat: 'wood', trap: t.id, k: 'trap' }; }
   _drop(t, why = '') { const i = this.traps.indexOf(t); if (i < 0) return; this.traps.splice(i, 1); if (t.col) this.m.world.remove(t.col); this.m.emit('trapEnd', { id: t.id, kind: t.kind, x: t.x, y: t.y, z: t.z, why }); }
   hitWall(id, d) { const t = this.traps.find((q) => q.id === id); if (!t) return; t.hp -= d; if (t.hp <= 0) this._drop(t, 'broken'); else this.m.emit('trapHit', { id, hp: t.hp / t.hpMax, x: t.x, y: t.y, z: t.z }); }
   _trapTick(dt) {
@@ -324,7 +326,7 @@ export class Siege {
     if (this.phase === 'build') this._rest(t); else if (this.phase === 'fight') this._fight(t);
   }
   _plan(w) { const P = plan(w, this.crew, this.m.rng, this.next ? this.next.theme : ''); return P; }
-  _rest(t) { const all = this.m.players.filter((p) => !p.bot || this.m.rules.crew); if (all.length && all.every((p) => this.ready.has(p.id)) && this.until > t + SIEGE.warn) { this.until = t + SIEGE.warn; this.m.emit('hurry', { wait: SIEGE.warn }); } if (t >= this.until) this._start(t); }
+  _rest(t) { const all = this.m.players.filter((p) => !p.gone && (!p.bot || this.m.rules.crew)); if (all.length && all.every((p) => this.ready.has(p.id)) && this.until > t + SIEGE.warn) { this.until = t + SIEGE.warn; this.m.emit('hurry', { wait: SIEGE.warn }); } if (t >= this.until) this._start(t); }
   _start(t) { this.wave++; this.phase = 'fight'; this.tough = this.next.tough; this.fightAt = this.lastAt = t; this.queue = this.next.squads.map((s) => ({ at: t + s.at, side: s.side, kinds: [...s.kinds] })); this.ready.clear(); this.m.emit('wave', { n: this.wave, theme: this.next.theme, dirs: this.next.dirs }); }
   _fight(t) {
     const L = this.mobs.list, cap = SIEGE.alive; for (const s of this.queue) { if (t < s.at) break; if (!s.kinds.length) continue; if (L.length >= cap) break; if (t >= (s.nx || 0)) { this.mobs.spawn(s.kinds.shift(), s.side); s.nx = t + 0.35; this.lastAt = t; } } while (this.queue.length && !this.queue[0].kinds.length) this.queue.shift();
@@ -335,8 +337,16 @@ export class Siege {
   }
   /** 还剩多少个没打倒（含还没出场的） */
   left() { return this.mobs.list.length + this.queue.reduce((a, s) => a + s.kinds.length, 0); }
-  /** 离开的人把位置让出来 */
-  drop(p) { this.leave(p); this.ready.delete(p.id); }
+  // ---------- 联机：座位有空着的，也有人中途来去 ----------
+  /** 在场的人 */
+  here() { return this.m.players.filter((p) => !p.gone); }
+  /** 人不在：身体收起来，炮塔和指挥的位置让出来，金币和装备留着等他回来 */
+  quit(p) { this.leave(p); this.m._stopCollect(p); this.ready.delete(p.id); p.gone = true; p.alive = false; p.hp = 0; p.charging = false; p.respawnAt = Infinity; }
+  /** 人来了：下一步就站到塔上。fresh 为新来的人，按在场的人平均赚到的六成补一笔起步金币 */
+  enter(p, fresh) {
+    if (fresh) { const o = this.here(), v = o.reduce((a, q) => a + q.sg.earned, 0) / (o.length || 1); p.tier = 1; for (const k in p.stats) p.stats[k] = 0; p.streak = 0; p.slot = 1; this.init(p); p.sg.coins += five(v * 0.6); }
+    p.gone = false; p.respawnAt = this.m.time;
+  }
 }
 
 function cyl(q, dx, dy, dz, v, r, h) {   // 够用的近似：弹体这一步离人的中轴最近的一点

@@ -173,7 +173,7 @@ async function boot() {
     const winners = team ? (m.winner < 0 ? r : r.filter((p) => p.team === m.winner)) : r;
     const top = winners.slice(0, team ? 5 : 3).map((p) => ({ skin: p.skin, look: p.look, team: m.x || m.siege ? -1 : p.team, ghoul: !!m.x && p.team === 1, name: p.name, me: p.id === 0 }));
     const won = m.siege ? m.siege.kept >= SIEGE_WIN : team ? m.winner === m.players[0].team : m.winner === 0;
-    if (m.siege) { const B = settings.siegeBest = { ...settings.siegeBest }, k = m.players.length > 1 ? 'team' : game.lastOpts.difficulty; game.record = !game.auto && m.siege.kept > (B[k] || 0); if (game.record) { B[k] = m.siege.kept; saveSettings(settings); } setShop(false, false); endPlace(); input.siege = false; }
+    if (m.siege) { const B = settings.siegeBest = { ...settings.siegeBest }, k = m.players.filter((p) => !p.gone).length > 1 ? 'team' : game.lastOpts.difficulty; game.record = !game.auto && m.siege.kept > (B[k] || 0); if (game.record) { B[k] = m.siege.kept; saveSettings(settings); } setShop(false, false); endPlace(); input.siege = false; }
     // 困难难度赢满场次解锁噩梦；progress 只在困难获胜且尚未解锁时给界面
     let night = null;
     if (won && !m.siege && !game.auto && game.lastOpts.difficulty === 'hard' && !nightmareOpen(settings)) {

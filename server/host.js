@@ -30,6 +30,7 @@ export class HostMatch extends Match {
       else if (type === 'firework') data.fuse = data.at - this.time;
       else if (type === 'bounce') { const q = this.projectiles.find((k) => k.id === data.id); if (q) { data.owner = q.owner; data.vx = q.vx; data.vy = q.vy; data.vz = q.vz; } }
     }
+    if (this.siege && this.hist && type === 'bounce') { const q = this.projectiles.find((k) => k.id === data.id); if (q) { data.owner = q.owner; data.vx = q.vx; data.vy = q.vy; data.vz = q.vz; } }
     super.emit(type, data);
   }
 

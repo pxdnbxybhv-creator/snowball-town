@@ -552,6 +552,7 @@ export class Match {
   }
 
   _separate() {
+    if (this.siege) return;   // 无尽抵御里都是自己人，塔顶又小：互相不挡路
     const r = PLAYER.radius * 2;
     for (let i = 0; i < this.players.length; i++) for (let j = i + 1; j < this.players.length; j++) {
       const a = this.players[i], b = this.players[j];

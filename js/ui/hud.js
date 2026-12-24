@@ -104,7 +104,7 @@ export class Hud {
 
   /** 联机：断线提示；有人进出 */
   link(off) { show(this.E.link, off); }
-  seat(p, human) { this.feed([this._name(p), h('span', null, human ? L('加入了', 'joined') : L('离开了，电脑接手', 'left. A bot takes over'))]); }
+  seat(p, human) { this.feed([this._name(p), h('span', null, human ? L('加入了', 'joined') : this.match.siege ? L('离开了', 'left') : L('离开了，电脑接手', 'left. A bot takes over'))]); }
 
   // ---------- 播报 ----------
   call(text, iconName, tone = '', secs = 1.9) { if (this.calls.length > 3) { const i = this.calls.findIndex((c) => !c.item); if (i >= 0) this.calls.splice(i, 1); } this.calls.push({ text, iconName, tone, secs }); }

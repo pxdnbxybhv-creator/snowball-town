@@ -62,12 +62,13 @@ export class Online {
   _names(d) { return d.roster.map((r, i) => (i === d.pid ? this.game.settings.name || L('你', 'You') : r.nick >= 0 ? L(BOT_NAMES, BOT_NAMES_EN)[r.nick] : r.name || L(`玩家${i + 1}`, `Player ${i + 1}`))); }
   _begin(d) {
     const g = this.game, old = this.match; if (old && g.state === 'match' && old.state === 'over') this.api.results(); const resume = !!old && g.state === 'match' && old.state !== 'over', names = this._names(d);
-    const roster = d.roster.map((r, i) => ({ name: names[i], team: r.team, bot: !r.human, skin: r.skin, look: r.look })); [roster[0], roster[d.pid]] = [roster[d.pid], roster[0]]; if (g.match) g.match.dispose();
-    const m = new NetMatch({ world: g.world, layout: g.layout, mode: d.mode, roster, seed: 1, rules: d.mode === 'xmas' ? { level: d.level } : undefined }, { pid: d.pid, id: d.id, time: d.time, send: (b) => this.net.send(b), tell: (o) => this.net.send(o) }); for (const [id, k] of d.props) m.setProp(id, k); m.place(d.at);
+    const roster = d.roster.map((r, i) => ({ name: names[i], team: r.team, bot: !r.human, skin: r.skin, look: r.look })); [roster[0], roster[d.pid]] = [roster[d.pid], roster[0]]; const siege = d.mode === 'siege', off = d.roster.map((r) => !r.human); [off[0], off[d.pid]] = [off[d.pid], off[0]]; if (siege) for (const r of roster) r.bot = false; if (g.match) g.match.dispose();
+    const m = new NetMatch({ world: g.world, layout: g.layout, mode: d.mode, roster, seed: 1, rules: d.mode === 'xmas' || siege ? { level: d.level } : undefined }, { pid: d.pid, id: d.id, time: d.time, send: (b) => this.net.send(b), tell: (o) => this.net.send(o) }); for (const [id, k] of d.props) m.setProp(id, k); m.place(d.at);
+    if (siege) m.players.forEach((p, i) => { p.gone = off[i]; if (off[i]) p.alive = false; });   // 空着的座位
     m.players[0].bot = false; g.lastOpts = { mode: d.mode, difficulty: 'online' }; this.api.enter(m, NOBOTS, { side: roster[0].team > 0 ? 1 : 0, resume });
   }
   _seat(d) {
-    const m = this.match; if (!m) return; const i = m.map(d.p), p = m.players[i]; if (!p || i === 0) return; p.name = d.name || L(`玩家${d.p + 1}`, `Player ${d.p + 1}`); p.bot = !d.human; const re = p.skin !== d.skin || JSON.stringify(p.look) !== JSON.stringify(d.look); p.skin = d.skin; p.look = d.look;
+    const m = this.match; if (!m) return; const i = m.map(d.p), p = m.players[i]; if (!p || i === 0) return; p.name = d.name || L(`玩家${d.p + 1}`, `Player ${d.p + 1}`); p.bot = !d.human && !m.siege; if (m.siege) p.gone = !d.human; const re = p.skin !== d.skin || JSON.stringify(p.look) !== JSON.stringify(d.look); p.skin = d.skin; p.look = d.look;
     if (re) this.game.characters.recast?.(i, m); this.game.ui.hud.seat?.(p, d.human);
   }
   /** 每帧调用：对局中网络断了就在屏幕上说明 */

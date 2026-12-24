@@ -150,7 +150,7 @@ const KINDS_BIG = (k) => !!MOBS[k]?.boss;
 
 // ---------- 比分板与小结 ----------
 export function siegeTable(match, cap) {
-  const P = [...match.players].sort((a, b) => b.sg.ko - a.sg.ko || a.id - b.id);
+  const P = match.players.filter((p) => !p.gone).sort((a, b) => b.sg.ko - a.sg.ko || a.id - b.id);
   return [h('table', { class: 'rank' }, h('caption', { class: 'sr' }, cap), h('thead', null, h('tr', null, L(['名次', '玩家', '击退', '赚到金币', '倒下', '伤害'], ['Rank', 'Player', 'KOs', 'Coins', 'Downs', 'Damage']).map((t, i) => h('th', { scope: 'col', class: i === 1 ? 'who' : i > 4 ? 'opt' : '' }, i ? t : h('span', { class: 'sr' }, t))))),
     h('tbody', null, P.map((p, i) => h('tr', { class: p.id === 0 ? 'me' : '' }, h('td', { class: 'rk' }, i + 1), h('td', { class: 'who' }, h('span', null, p.name)), h('td', { class: 'big' }, p.sg.ko), h('td', null, Math.round(p.sg.earned)), h('td', null, p.stats.down), h('td', { class: 'opt' }, Math.round(p.stats.dmg))))))];
 }
