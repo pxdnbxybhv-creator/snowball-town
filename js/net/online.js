@@ -30,13 +30,15 @@ export class Online {
   /** 大厅通知上的“加入” */
   joinOpen(code) { this._seek(); this._go(code); this._draw(); }
   _pick() { const m = this.game.settings.mode; this.hub.quick(NET_MODES.includes(m) ? m : 'team'); }
-  _go(code) { if (!this.seek) return; this.net.join(code); }
+  _go(code) { if (!this.seek) return; this._home(() => { if (this.seek) this.net.join(code); }); }
+  /** 联机的金币要记到账号上：连之前先确保开过户，最多等 1.5 秒，等不到也照常联机 */
+  _home(f) { const K = this.game.house?.link, n = this.nth = (this.nth || 0) + 1; if (!K?.site || K.me || K.status === 'off') { f(); return; } Promise.race([K.ensure(), new Promise((r) => setTimeout(r, 1500))]).then(() => { if (n === this.nth) f(); }); }
   _noGo(why) { if (!this.seek) return; this.seek = 0; this.status = 'idle'; this.why = why; this._draw(); }
 
   // ---------- 房间界面调用 ----------
-  create() { this.fresh = true; this.status = 'wait'; this.why = ''; this.net.create(); this._draw(); }
-  join(code) { this.fresh = false; this.status = 'wait'; this.why = ''; this.net.join(code); this._draw(); }
-  leave() { this.seek = 0; this.hub?.cancel(); if (this.net?.live) this.net.leave(); this.status = 'idle'; this.room = null; this.why = ''; this.invite = ''; this._url(''); }
+  create() { this.fresh = true; this.status = 'wait'; this.why = ''; this._home(() => this.net.create()); this._draw(); }
+  join(code) { this.fresh = false; this.status = 'wait'; this.why = ''; this._home(() => this.net.join(code)); this._draw(); }
+  leave() { this.seek = 0; this.nth = (this.nth || 0) + 1; this.hub?.cancel(); if (this.net?.live) this.net.leave(); this.status = 'idle'; this.room = null; this.why = ''; this.invite = ''; this._url(''); }
   send(d) { this.net.send(d); }
   link() { const q = new URLSearchParams(location.search); for (const k of [...q.keys()]) if (k !== 'server') q.delete(k); q.set('room', this.room?.code || ''); return `${location.origin}${location.pathname}?${q}`; }
   /** 网址里带上房间号：刷新页面还能回来 */

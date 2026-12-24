@@ -20,6 +20,7 @@ import { UI } from './ui/ui.js';
 import { Input } from './control/input.js';
 import { CameraRig } from './control/camera.js';
 import { Online } from './net/online.js';
+import { House } from './home/house.js';
 
 const Q = new URLSearchParams(location.search);
 const DBG = Q.has('dbg');
@@ -57,16 +58,18 @@ const nextFrame = () => new Promise((r) => requestAnimationFrame(() => r(0)));
 
 async function boot() {
   const world = new World(LAYOUT), online = game.online = new Online(game, { enter: (m, b, o) => enter(m, b, o), lobby: () => toLobby(), results: () => toResults() });
+  const house = game.house = new House(game, { enter: () => toHome(), exit: () => toLobby() });
   const ui = new UI(document.getElementById('ui'), settings, {
+    house,
     start: (o) => startMatch(o), resume: () => resume(), quit: () => { online.leave(); toLobby(); }, rematch: () => { if (online.active) { toLobby(); ui.openRoom(); } else startMatch(game.lastOpts); }, online,
-    skin: (id) => { settings.skin = id; saveSettings(settings); if (game.state === 'lobby') characters.showLobby(id, LAYOUT.lobby, settings.look, game.ghoul); },
+    skin: (id) => { settings.skin = id; saveSettings(settings); house.link.faceSoon(); if (game.state === 'lobby') characters.showLobby(id, LAYOUT.lobby, settings.look, game.ghoul); },
     progress,
     // 衣柜：界面改好 settings.look 后调用 look()；wardrobe(部位|null) 拉近镜头并转到对应朝向；spin(弧度) 手动转身
-    look: () => { saveSettings(settings); if (game.state === 'lobby') characters.showLobby(settings.skin, LAYOUT.lobby, settings.look, game.ghoul); },
+    look: () => { saveSettings(settings); house.link.faceSoon(); if (game.state === 'lobby') characters.showLobby(settings.skin, LAYOUT.lobby, settings.look, game.ghoul); },
     wardrobe: (slot) => { game.ward = slot; if (slot && game.ghoul) { game.ghoul = false; characters.showLobby(settings.skin, LAYOUT.lobby, settings.look); } characters.turnTo?.(slot === 'back' ? Math.PI * 0.86 : 0); },
     spin: (d) => characters.spin?.(d),
     side: (ghoul) => { saveSettings(settings); if (game.state === 'lobby' && game.ghoul !== ghoul) { game.ghoul = ghoul; characters.showLobby(settings.skin, LAYOUT.lobby, settings.look, ghoul); } },
-    settings: () => { saveSettings(settings); if (rig.want !== !!settings.highView) setHigh(!!settings.highView, game.match && view.me?.alive ? view.me : null); stage.setQuality(settings.quality); stage.resize(); audio.applySettings(); },
+    settings: () => { saveSettings(settings); house.link.faceSoon(); if (rig.want !== !!settings.highView) setHigh(!!settings.highView, game.match && view.me?.alive ? view.me : null); stage.setQuality(settings.quality); stage.resize(); audio.applySettings(); },
     sound: (n) => audio.ui(n),
     pause: () => pause(),
   });
@@ -112,7 +115,7 @@ async function boot() {
 
   /** 对局对象备好之后的部分，单机和联机共用；resume 为断线后接着打同一局 */
   function enter(match, bots, { auto = false, side = 0, resume = false } = {}) {
-    game.match = match; game.bots = bots; game.auto = auto;
+    game.match = match; game.bots = bots; game.auto = auto; house.pay = null;
     if (resume) progress.follow(match); else { if (match.net) progress.end(); progress.begin(match, !auto); } game.emoteAt = -9; game.ward = null; closePick(); game.side0 = side;
     view.me = match.players[0]; view.meId = 0; game.acc = 0; game.overT = 0;
     for (const p of match.players) { p.rx = p.x; p.ry = p.y; p.rz = p.z; p.ryaw = p.yaw; }
@@ -124,8 +127,11 @@ async function boot() {
     progress.end(); game.ward = null; closePick(); game.ghoul = settings.mode === 'xmas' && !!settings.side;
     if (game.match) { game.match.dispose(); game.match = null; }
     view.me = null; view.meId = -1; fx.reset(); input.enable(false);
-    characters.showLobby(settings.skin, LAYOUT.lobby, settings.look, game.ghoul); setState('lobby'); ui.show('menu'); guard('audio.music', () => audio.music('menu')); audio.pause(false);
+    characters.showLobby(settings.skin, LAYOUT.lobby, settings.look, game.ghoul); setState('lobby'); ui.show('menu'); guard('audio.music', () => audio.music('menu')); audio.pause(false); house.flush();
   }
+
+  /** 切到家园画面：3D 小屋由 js/home/ 负责，小镇停画 */
+  function toHome() { online.leave(); game.ward = null; input.enable(false); setState('home'); ui.show('home'); guard('audio.music', () => audio.music('menu')); }
 
   function toResults() {
     const m = game.match, r = m.ranking(), team = m.mode !== 'ffa';
@@ -141,6 +147,8 @@ async function boot() {
     progress.end({ finished: true, won, mode: m.mode, difficulty: game.lastOpts.difficulty });
     input.enable(false); fx.reset(); characters.showPodium(top, LAYOUT.podium, won);
     setState('results'); ui.show('results', { match: m, won, top, progress: night, gained: game.auto ? [] : [...progress.gained] }); guard('audio.music', () => audio.music('results'));
+    // 金币：联机由服务器结算（可能已经先到了），单机报上去领
+    if (m.net) { if (house.pay) ui.home.paid(house.pay); } else if (!game.auto) house.solo({ mode: m.mode, won, kos: m.players[0].stats.ko }); house.flush();
   }
 
   /** 做表情：角色动作 + 头顶气泡；纯表现，不进模拟 */
@@ -189,6 +197,9 @@ async function boot() {
   function tick(dt) {
     view.dt = dt; view.t += dt;
     const m = game.match;
+    if (game.state === 'home') {
+      online.update(); guard('home', () => house.update(dt)); guard('ui', () => ui.update(dt, view, null)); guard('audio', () => audio.update(dt, view, null)); guard('render', () => stage.render(dt, view)); game.frames = (game.frames || 0) + 1; return;
+    }
     if (game.state === 'match') matchFrame(game.paused && !m.net ? 0 : dt, m); else staticCam(game.state === 'results' ? LAYOUT.podium.cam : LAYOUT.lobby.cam, dt);
     if (Q.has('cam')) { const c = Q.get('cam').split(',').map(Number); stage.camera.position.set(c[0], c[1], c[2]); stage.camera.lookAt(c[3], c[4], c[5]); stage.camera.updateMatrixWorld(); view.camDist = 9; }
     const live = game.state === 'match' ? m : null, vd = (game.paused && !live?.net) || game.pick ? 0 : dt; online.update();
@@ -292,7 +303,7 @@ async function boot() {
   // 预编译着色器，避免开局卡顿
   if (stage.warmup) await stage.warmup();
   ui.progress(1, L('准备好了', 'Ready'));
-  toLobby(); online.hub?.start(); if (online.invite) ui.openRoom();
+  toLobby(); online.hub?.start(); house.link.peek(); if (online.invite) ui.openRoom();
   if (Q.has('start')) startMatch({ mode: Q.get('start') || 'ffa', difficulty: Q.get('diff') || 'normal', side: num('side', settings.side) });
   if (Q.has('ui') && Q.get('ui') === '0') document.getElementById('ui').style.display = 'none';
   /** @type {any} */ (window).__ready = true;

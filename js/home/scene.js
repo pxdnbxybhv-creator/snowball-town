@@ -78,7 +78,7 @@ export class HomeView {
 
   // ---------- 人 ----------
   come(p) {
-    if (this.folk.has(p.id)) this.left(p.id); const c = this.chars.guest(p.skin, p.look), f = { id: p.id, uid: p.uid, name: p.name, host: p.host, c, x: p.x, z: p.z, yaw: p.yaw, s: p.s ?? -1, tx: p.x, tz: p.z, ty: p.yaw, vx: 0, vz: 0, act: { name: 'idle', t: 0, len: 99, sit: false }, emo: null, from: null, path: [] };
+    if (this.folk.has(p.id)) this.left(p.id); const c = this.chars.guest(p.skin, p.look), f = { id: p.id, uid: p.uid, name: p.name, skin: p.skin, host: p.host, c, x: p.x, z: p.z, yaw: p.yaw, s: p.s ?? -1, tx: p.x, tz: p.z, ty: p.yaw, vx: 0, vz: 0, act: { name: 'idle', t: 0, len: 99, sit: false }, emo: null, from: null, path: [] };
     c.kid.root.position.set(0, 0, 0); this.folkG.add(c.kid.root); c.kid.yaw = f.yaw; c.kid.pos.set(f.x, 0, f.z); this.folk.set(p.id, f); return f;
   }
   left(id) { const f = this.folk.get(id); if (!f) return; this.folk.delete(id); this.chars.dropGuest(f.c); if (f === this.me) this.me = null; }
@@ -120,7 +120,9 @@ export class HomeView {
   }
   /** 离得最近、面前能用的家具（按 E 用） */
   _nearest() { const f = this.me; if (!f || this.edit) return -1; if (f.s >= 0) return f.s; let best = -1, d = 0.85; this.lay.forEach((o, k) => { const t = ITEM[o.i]; if (!t.act) return; const { b } = solidOf(this.lay, k), dx = f.x - b.x, dz = f.z - b.z, u = Math.max(0, Math.abs(dx * b.c - dz * b.s) - b.a), v = Math.max(0, Math.abs(dx * b.s + dz * b.c) - b.b), e = Math.hypot(u, v), q = e + (Math.sin(f.yaw) * (b.x - f.x) + Math.cos(f.yaw) * (b.z - f.z) > 0 ? 0.35 : 0); if (q < d) { d = q; best = k; } }); return best; }
-  useNear() { const f = this.me; if (!f) return; if (f.s >= 0) { this._stand(f); return; } let pet = null, d = 0.9; for (const p of this.pets.values()) { const e = Math.hypot(p.x - f.x, p.z - f.z); if (e < d) { d = e; pet = p; } } if (pet && (this.near < 0 || d < 0.6)) this._arrive({ pet: pet.id }); else if (this.near >= 0) this._arrive({ use: this.near }); }
+  /** 身边最近的宠物：{ p, close }，没有为 null */
+  get nearPet() { const f = this.me; if (!f || f.s >= 0) return null; let pet = null, d = 0.9; for (const p of this.pets.values()) { const e = Math.hypot(p.x - f.x, p.z - f.z); if (e < d) { d = e; pet = p; } } return pet && { p: pet, close: d < 0.6 }; }
+  useNear() { const f = this.me; if (!f) return; if (f.s >= 0) { this._stand(f); return; } const q = this.nearPet; if (q && (this.near < 0 || q.close)) this._arrive({ pet: q.p.id }); else if (this.near >= 0) this._arrive({ use: this.near }); }
 
   _folk(dt) {
     for (const f of this.folk.values()) {

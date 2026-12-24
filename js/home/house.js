@@ -28,21 +28,21 @@ export class House {
     const v = new HomeView(stage, characters, (n, d) => this._ev(n, d)); this.thumbs = new Thumbs(stage.renderer, v.mat.on); v.decor({ lay: Object.values(ITEM).filter((t) => t.lit).slice(0, 2).map((t) => ({ i: t.id, x: 0, z: 0, r: 0 })), paper: 'paper_cream', plank: 'plank_oak' });
     const c = characters.guest(0, null); v.folkG.add(c.kid.root); await stage.prepare(v.scene, v.camera); v.folkG.remove(c.kid.root); characters.dropGuest(c); this.view = v;
   }
-  /** 进屋；uid 省略为自己家。返回 true，或原因：none off down full old err */
-  async enter(uid = '') {
+  /** 进屋；uid 省略为自己家，off 返回 true 表示等的时候已经关掉了。返回 true，或原因：none off down full old err left */
+  async enter(uid = '', off = () => false) {
     if (!(await this.link.ensure())) return this.link.status; try { await this._ready(); } catch (e) { console.error('小屋载入失败', e); return 'err'; }
-    this.here = null; this.link.go(uid || this.link.uid); this.api.enter(); return true;
+    if (off() || this.game.state !== 'lobby') return 'left'; this.here = null; this.link.go(uid || this.link.uid); this.api.enter(); return true;
   }
   /** 从别的地方去串门：已经在家园里就直接换一间 */
-  go(uid) { if (this.game.state === 'home') { this.stopEdit(false); this.link.go(uid || this.link.uid); this.ui.moving(); return Promise.resolve(true); } return this.enter(uid); }
+  go(uid) { if (this.game.state === 'home') { this.stopEdit(false); this.here = null; this.link.go(uid || this.link.uid); this.ui.moving(); return Promise.resolve(true); } return this.enter(uid); }
   exit() { this.stopEdit(false); this.link.out(); this.here = null; this.view?.leave(); this.api.exit(); }
 
   // ---------- 服务器的消息 ----------
   _msg(d) {
     const v = this.view, in3 = this.game.state === 'home' && v;
-    if (d.t === 'room') { if (!in3) return; const E = v.edit && d.mine && this.here?.mine ? v.edit.list : null, dirty = v.edit?.dirty; this.here = { host: d.host, mine: d.mine, you: d.you }; if (!v.on) v.enter(); v.room(d); if (E) { v.startEdit(); v.reuse(E, dirty); } this.ui.arrived(); return; }
+    if (d.t === 'room') { if (!in3) { if (!d.mine && this.game.state === 'lobby') this.ui.visit(d.host.uid); return; } this.link.place = d.mine ? this.link.uid : d.host.uid; const E = v.edit && d.mine && this.here?.mine ? v.edit.list : null, dirty = v.edit?.dirty; this.here = { host: d.host, mine: d.mine, you: d.you }; if (!v.on) v.enter(); v.room(d); if (E) { v.startEdit(); v.reuse(E, dirty); } this.ui.arrived(); return; }
     if (d.t === 'invite' || d.t === 'knock') { this._note({ k: d.t, from: d.from, at: Date.now() }); return; }
-    if (d.t === 'welcome') { this.ui.say(L(`${d.name}开门了`, `${d.name} opened the door`), 'door'); this.go(d.from.uid); return; }
+    if (d.t === 'welcome') { this.ui.say(L(`${d.name}请你进屋。`, `${d.name} let you in.`), 'door'); this.ui.visit(d.from.uid); return; }
     if (d.t === 'say') { this.ui.said(d); return; }
     if (d.t === 'end') { this.ui.ended(d.why); return; }
     if (d.t === 'cut') { if (in3) this.ui.cut(d.moved); return; }

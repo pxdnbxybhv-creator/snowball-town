@@ -111,7 +111,9 @@ export function buildMenu(ui) {
   // 语言牌写对方的语言，看不懂当前界面的人也找得到
   const other = lang() === 'zh' ? { v: 'en', t: 'EN', full: 'English', tag: 'en' } : { v: 'zh', t: '中文', full: '中文', tag: 'zh-CN' };
   const tongue = hanger('globe', other.t, () => { ui.sound('click'); ui.setLanguage(other.v); }, { class: 'hanger tongue', lang: other.tag, 'aria-label': other.full, title: other.full });
-  const hang = h('nav', { class: 'hangers', 'aria-label': L('更多', 'More') }, tongue, hanger('book', L('玩法', 'Help'), () => ui.open('help')), hanger('gear', L('设置', 'Settings'), () => ui.open('settings')), canFull && hanger('full', L('全屏', 'Fullscreen'), () => ui.fullscreen()));
+  // 家园：只有联机服务器提供的网页才有（GitHub Pages 上没有服务器，存不了东西）
+  const mine = ui.hooks.house?.ready && hanger('home', L('我的家', 'My home'), () => ui.open('hm-gate', ''), { class: 'hanger is-home' }), home = (on) => { if (mine) mine.classList.toggle('has-new', !!on); };
+  const hang = h('nav', { class: `hangers ${mine ? 'has-home' : ''}`, 'aria-label': L('更多', 'More') }, mine, tongue, hanger('book', L('玩法', 'Help'), () => ui.open('help')), hanger('gear', L('设置', 'Settings'), () => ui.open('settings')), canFull && hanger('full', L('全屏', 'Fullscreen'), () => ui.fullscreen()));
   const hub = ui.hooks.online?.hub ? buildHub(ui) : null;
   const el = h('section', { class: `screen menu ${hub ? 'net' : ''}` }, h('h1', { class: 'menu-logo' }, h('picture', null, h('source', { media: '(max-height:560px),(orientation:portrait)', srcset: LOGO(false) }), h('img', { src: LOGO(true), alt: TITLE[lang()] }))), card, ward, hang, hub?.el);
   let wasX, sided;
@@ -125,7 +127,7 @@ export function buildMenu(ui) {
     fresh(); drawLevels(); put(skinName, nameOf(SKINS[S.skin])); [...dots.children].forEach((d, i) => { d.setAttribute('aria-pressed', i === S.skin); });
   }
   sync();
-  return { el, sync, start, tongue, fresh, hub };
+  return { el, sync, start, tongue, fresh, hub, home };
 }
 const hanger = (i, t, f, attrs) => h('button', { type: 'button', class: 'hanger', onclick: f, ...attrs }, h('span', { class: 'hanger-tag' }, ico(i), h('span', null, t)));
 
@@ -251,6 +253,7 @@ export function buildResults(ui, { match, won, progress, gained = [] }) {
     const pop = h('div', { class: 'nm-pop', role: 'status' }, h('div', { class: 'nm-burst', 'aria-hidden': 'true' }, Array.from({ length: 16 }, (_, i) => h('i', { style: `--a:${i * 22.5}deg;--d:${i % 2 ? 1 : 0.72}` }))), h('div', { class: 'nm-stamp' }, ico('nightmare'), h('b', null, L(`${nm.name}难度已解锁！`, `${nm.en} unlocked!`)), h('small', null, L('他们几乎不会失手', 'They hardly ever miss'))));
     bits.push(pop); setTimeout(() => pop.remove(), 4200); ui.sound('start');
   } else if (progress) bits.push(h('p', { class: 'nm-chip' }, ico('lock'), h('b', null, L(`${nm.name}解锁进度 ${progress.wins}/${progress.need}`, `${nm.en} unlock: ${progress.wins}/${progress.need}`)), winDots(progress.wins, progress.need)));
+  const coins = h('p', { class: 'res-coins', role: 'status', hidden: true });   // 金币到账后由 js/ui/home.js 的 paid 填上
   // 本局达成的成就
   const got = gained.map((a) => ITEMS.find((i) => i.id === a.item)).filter(Boolean), gain = got.length > 0 && h('div', { class: 'res-gain' },
     h('span', { class: 'gain-pics', 'aria-hidden': 'true' }, got.slice(0, 4).map((i) => h('span', { class: 'wico', html: wear(i.id) }))),
@@ -259,7 +262,7 @@ export function buildResults(ui, { match, won, progress, gained = [] }) {
   const el = h('section', { class: `screen results ${won ? 'won' : 'lost'} ${team || x ? 'is-team' : ''} ${x ? 'is-xmas' : ''} ${progress ? 'has-nm' : ''}` },
     h('header', { class: 'res-title' }, h('div', { class: 'ribbon' }, ico(x ? x.icon : won ? 'crown' : 'snowman'), h('h2', null, x ? x.title : title)), h('p', null, x ? x.sub : sub), bits[0]),
     h('ul', { class: 'honours' }, (x ? x.honours : honours(match)).map((o, i) => h('li', { class: o.me ? 'me' : '', style: `--i:${i}` }, ico(o.icon), h('b', null, o.title), h('span', null, o.name), h('small', null, o.value)))),
-    h('div', { class: 'sheet snowy res-sheet' }, h('div', { class: 'res-tables' }, rankTable(match, L('完整排名', 'Full standings'), ui.hud.x, false)), x && x.perks, gain, h('div', { class: 'res-btns' }, again, home)), bits[1]);
-  return { el, focus: again };
+    h('div', { class: 'sheet snowy res-sheet' }, h('div', { class: 'res-tables' }, rankTable(match, L('完整排名', 'Full standings'), ui.hud.x, false)), x && x.perks, gain, coins, h('div', { class: 'res-btns' }, again, home)), bits[1]);
+  return { el, focus: again, coins };
 }
 export { WEAPON_ICON };
