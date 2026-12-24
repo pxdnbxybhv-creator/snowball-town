@@ -10,7 +10,7 @@ import { NetMatch } from '../js/net/mirror.js';
 import { SIM_V } from '../js/net/proto.js';
 
 export class Lab {
-  constructor({ rtt = 80, jitter = 20, seed = 1, spike = 0 } = {}) { this.t = 1000; this.rng = mulberry(seed); this.rtt = rtt; this.jitter = jitter; this.spike = spike; this.q = []; this.clients = []; this.room = new Room({ code: 'TEST2', rand: this.rng }); }
+  constructor({ rtt = 80, jitter = 20, seed = 1, spike = 0, open = '' } = {}) { this.t = 1000; this.rng = mulberry(seed); this.rtt = rtt; this.jitter = jitter; this.spike = spike; this.q = []; this.clients = []; this.room = new Room({ code: 'TEST2', rand: this.rng, open }); if (open) this.room.expect(this.t); }
   /** 有序到达：后发的不会早于先发的 */
   post(link, fn) { let d = this.rtt / 2 + this.rng() * this.jitter; if (this.spike && this.rng() < this.spike) d += 150; const at = Math.max(link.at || 0, this.t + d); link.at = at; this.q.push({ at, fn, n: this.n = (this.n || 0) + 1 }); }
   add(o = {}) { const c = new Client(this, o); this.clients.push(c); return c; }
@@ -39,7 +39,7 @@ export class Client {
   }
   begin(o) {
     if (this.match) this.match.dispose(); const r = o.roster.map((q) => ({ ...q, name: q.name || 'bot' + q.nick, bot: !q.human })); [r[0], r[o.pid]] = [r[o.pid], r[0]]; this.world ||= new World(LAYOUT); this.pid = o.pid;
-    this.match = new NetMatch({ world: this.world, layout: LAYOUT, mode: o.mode, roster: r, seed: 1 }, { pid: o.pid, send: (b) => this.tell(b), clock: () => this.lab.t }); for (const [id, k] of o.props) this.match.setProp(id, k); this.match.place(o.at); this.events = []; this.acc = 0;
+    this.match = new NetMatch({ world: this.world, layout: LAYOUT, mode: o.mode, roster: r, seed: 1 }, { pid: o.pid, id: o.id, send: (b) => this.tell(b), clock: () => this.lab.t }); for (const [id, k] of o.props) this.match.setProp(id, k); this.match.place(o.at); this.events = []; this.acc = 0;
     for (const p of this.match.players) p.bot = p.id === 0 && !!this.brain; this.ai = this.brain ? new Bots(this.match, this.brain, 5) : null; this.match.players[0].bot = false;
   }
   poll() {

@@ -81,7 +81,7 @@ python3 -m http.server 8000
 - `js/map/` 小镇，`js/render/` 画面与角色，`js/ui/` 界面，`js/audio/` 声音，`js/control/` 操作
 - `docs/CONTRACT.md`：模块之间的接口约定
 - `node --test tools/test.mjs tools/xmas.test.mjs tools/grab.test.mjs`：规则测试
-- `node --test tools/net.test.mjs`：联机测试；好友联机的结构与部署见 `docs/ONLINE.md`
+- `node --test tools/net.test.mjs tools/hub.test.mjs`：联机测试；好友联机的结构与部署见 `docs/ONLINE.md`
 - `node tools/sim.mjs`：批量模拟，检验数值平衡
 - `node tools/shot.mjs`：自动截图
 - `node tools/stamp.mjs`：发布前更新版本号，避免浏览器缓存混用新旧文件

@@ -32,7 +32,7 @@ for (const [mode, rtt] of [['ffa', 60], ['team', 160], ['grab', 100]]) test(`整
   s.lab.run((MODES[mode].time + 80) * 1000, () => { if (M.state === 'playing' && M.players[P].alive && s.a.match.players[0].alive && Math.floor(s.lab.t) % 100 === 0) { n++; const p = s.a.match.players[0], q = M.players[P]; if (Math.hypot(p.x - q.x, p.z - q.z) > 6.2 * (rtt / 1000 + 0.12) + 0.9) far++; } return s.room.live; }); s.lab.run(800);
   assert.equal(M.state, 'over'); assert.ok(far / n < 0.02, `偏离过大 ${far}/${n}`); assert.ok(Math.abs(shots - M.players[P].stats.shots) <= Math.max(3, M.players[P].stats.shots * 0.06), `本机打出 ${shots} 发，服务器 ${M.players[P].stats.shots} 发`);
   for (const c of [s.a, s.b]) { const m = c.match, solo = mode === 'ffa'; assert.equal(m.state, 'over'); assert.equal(solo ? m.map(m.winner) : m.winner, M.winner); assert.deepEqual([...m.teamScore], [...M.teamScore]); for (const p of m.players) for (const k of STAT) assert.ok(Math.abs(p.stats[k] - M.players[m.map(p.id)].stats[k]) <= 0.51, `${k} 不一致`); assert.ok(!m.projectiles.some((q) => !Number.isFinite(q.x))); }
-  assert.equal(s.a.info.live, false, '结束后回到房间'); s.a.tell({ t: 'go' }); s.lab.run(500); assert.ok(s.room.live, '可以再来一局');
+  assert.equal(s.a.info.live, false, '结束后回到房间'); s.a.tell({ t: 'go' }); s.lab.run(500); assert.ok(s.room.live, '可以再来一局'); s.lab.run(6000); for (const m of s.room.members) assert.ok(m.got > 200 && m.got < 600, `新一局的操作没被接受：${m.got}`);
 });
 
 test('延迟补偿：瞄着屏幕上看到的位置打得中；去掉补偿就打不中', () => {

@@ -67,7 +67,7 @@ export class UI {
     if (this.results) { this.results.el.remove(); this.results = null; }
     if (screen === 'results') { this.results = buildResults(this, data); this.root.insertBefore(this.results.el, this.layers); this._focus(this.results.focus); }
     if (screen === 'pause') { this.pauseBox.reset(); this._push('pause', this.pauseBox.el); this.sound('open'); }
-    if (screen === 'menu') { this.menu.sync(); this._focus(this.menu.start); }
+    if (screen === 'menu') { this.menu.sync(); this.menu.hub?.changed(); this._focus(this.menu.start); }
     if (screen === 'hud') { document.activeElement?.blur?.(); this.hud.resize(); }
     this.view0 = ''; this.settle = 2;   // 等相机真正换到大厅/领奖台机位再算平移
   }
@@ -78,6 +78,7 @@ export class UI {
   open(name, ...a) { if (this.stack.some((s) => s.name === name)) return; this.sound('open'); const d = this._dialog(name, a); this._push(name, d.el, d); d.draw?.(); d.open?.(); }
   /** 好友房间；房间状态变化时由 js/net/online.js 调用 roomChanged */
   openRoom() { this.open('room'); }
+  hubChanged() { this.menu.hub?.changed(); }
   roomChanged() { this.stack.find((s) => s.name === 'room')?.ctl?.changed(); }
   toCloset(slot) { this.hooks.quit(); this.open('closet', 'wear', slot); }
   // ---------- 圣诞特供：选卡（不进对话框栈，暂停菜单能盖在上面） ----------

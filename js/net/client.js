@@ -6,14 +6,14 @@ const WAITS = [300, 800, 1500, 2500, 4000, 6000, 8000, 8000, 8000];   // 断线�
 const uid = () => { const b = crypto.getRandomValues(new Uint8Array(12)); return [...b].map((v) => v.toString(16).padStart(2, '0')).join(''); };
 export const newCode = () => { const b = crypto.getRandomValues(new Uint32Array(CODE_LEN)); return [...b].map((v) => CODE_CHARS[v % CODE_CHARS.length]).join(''); };
 /** 同一个标签页刷新后还是同一个人，能回到原来的座位 */
-function myKey() { try { let k = sessionStorage.getItem('snowtown.key'); if (!k) sessionStorage.setItem('snowtown.key', k = uid()); return k; } catch { return uid(); } }
+export function myKey() { try { let k = sessionStorage.getItem('snowtown.key'); if (!k) sessionStorage.setItem('snowtown.key', k = uid()); return k; } catch { return uid(); } }
 
 export class Net {
   /**
    * on：room(名单) begin(开局) seat(换人) status('open'|'retry'|'closed', 原因) msg(对局消息) snap(快照)
-   * @param {{url:string, me:()=>object, on:any}} o
+   * @param {{url:string, key:string, me:()=>object, on:any}} o
    */
-  constructor({ url, me, on }) { this.url = url.replace(/^http/, 'ws').replace(/\/$/, ''); this.me = me; this.on = on; this.key = myKey(); this.ws = null; this.code = ''; this.room = null; this.tries = 0; this.dead = true; this.seen = 0; this.beat = 0; document.addEventListener('visibilitychange', () => { if (!document.hidden && !this.dead && this.ws?.readyState !== 1 && this.wait) { clearTimeout(this.wait); this._open(false); } }); }
+  constructor({ url, key, me, on }) { this.url = url.replace(/^http/, 'ws').replace(/\/$/, ''); this.me = me; this.on = on; this.key = key; this.ws = null; this.code = ''; this.room = null; this.tries = 0; this.dead = true; this.seen = 0; this.beat = 0; document.addEventListener('visibilitychange', () => { if (!document.hidden && !this.dead && this.ws?.readyState !== 1 && this.wait) { clearTimeout(this.wait); this._open(false); } }); }
   get live() { return !this.dead; }
 
   create() { this._start(newCode(), true); }

@@ -291,7 +291,7 @@ async function boot() {
   // 预编译着色器，避免开局卡顿
   if (stage.warmup) await stage.warmup();
   ui.progress(1, L('准备好了', 'Ready'));
-  toLobby(); if (online.invite) ui.openRoom();
+  toLobby(); online.hub?.start(); if (online.invite) ui.openRoom();
   if (Q.has('start')) startMatch({ mode: Q.get('start') || 'ffa', difficulty: Q.get('diff') || 'normal', side: num('side', settings.side) });
   if (Q.has('ui') && Q.get('ui') === '0') document.getElementById('ui').style.display = 'none';
   /** @type {any} */ (window).__ready = true;

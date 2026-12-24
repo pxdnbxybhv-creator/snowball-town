@@ -61,7 +61,7 @@ export class NetMatch extends Match {
     if (!me.alive || this.state === 'over') { c.mx = c.mz = 0; c.fire = c.jump = c.collect = c.reload = c.upgrade = c.aim = false; c.slot = -1; }
     quant(c); const r = { ...c, seq: ++this.seq }; this.pending.push(r); if (this.pending.length > 150) this.pending.shift(); this.out.push(r);
     if (me.alive) { me.cmd = r; this._own(me, dt); me.cmd = c; } else { me.px = me.x; me.py = me.y; me.pz = me.z; }
-    this._fly(dt); if (this.out.length >= SEND_EVERY) { this.net.send(packInput(this.out, this.rt >= 0 ? this.rt : 0)); this.out = []; }
+    this._fly(dt); if (this.out.length >= SEND_EVERY) { this.net.send(packInput(this.out, this.rt >= 0 ? this.rt : 0, this.net.id)); this.out = []; }
   }
   /** 本人走一步：完整的单机规则，再加上被别人挤开 */
   _own(me, dt) {

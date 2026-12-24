@@ -10,25 +10,39 @@ import { ITEMS, MOODS, SLOTS } from '../js/data/outfits.js';
 import { randomLook } from '../js/core/progress.js';
 import { SIM_V, MAX_HUMANS, MAX_LAG, NET_MODES, SNAP_EVERY, PREDICTED, PRIVATE, STAT, packSnap, packOwn, readInput } from '../js/net/proto.js';
 import { HostMatch } from './host.js';
+import { safeName } from './names.js';
 
 const HOLD = 45, STALE = 9, KEEP_Q = 4, AFTER = 1.5;   // 掉线保留席位（秒）；操作积压上限与裁剪后保留的条数；结束后多久停下
+// 公开匹配（毫秒）：独自等多久就先和电脑开打；来了人再等多久；坐满后多久；打完一局后多久接着打；预留的座位保留多久
+const ALONE = 20000, MORE = 8000, FULL = 3000, AGAIN = 20000, DUE = 8000, IDLE = 60 * 60;   // IDLE：公开匹配里多少步没有操作就移出
 const clean = (s, n) => [...String(s ?? '').replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, '').trim()].slice(0, n).join('');
 const r3 = (v) => Math.round(v * 1000) / 1000;
 const okLook = (l) => { const o = {}; for (const s of SLOTS) { const v = l?.[s.id]; o[s.id] = ITEMS.some((i) => i.id === v && i.slot === s.id) ? v : ''; } o.mood = MOODS.some((m) => m.id === l?.mood) ? l.mood : MOODS[0].id; return o; };
 const face = (m) => ({ name: clean(m.name, 12), skin: SKINS.some((s) => s.id === m.skin) ? m.skin : 0, look: okLook(m.look) });
 
 export class Room {
-  /** @param {{code:string, rand?:()=>number, changed?:(r:Room)=>void}} o changed：需要持久化的内容变了 */
-  constructor({ code, rand = Math.random, changed = () => {} }) {
+  /** @param {{code:string, rand?:()=>number, changed?:(r:Room)=>void, open?:string}} o changed：需要持久化的内容变了；open：公开匹配的房间，值为模式 */
+  constructor({ code, rand = Math.random, changed = () => {}, open = '' }) {
     this.code = code; this.rand = rand; this.changed = changed; this.members = []; this.opts = { mode: 'team', level: 'normal' }; this.made = false;
     this.match = null; this.bots = null; this.world = null; this.acc = 0; this.last = 0; this.n = 0;
+    this.id = 0; this.open = !!open; this.until = 0; this.now = 0; this.dues = []; if (open) { this.opts.mode = open; this.made = true; }
   }
   get live() { return this.match !== null; }
   get online() { return this.members.filter((m) => m.conn); }
+  // ---------- 公开匹配：没有房主，到时间自动开局，打着的时候别人也能进来顶替电脑 ----------
+  /** 给正要进来的人留一个座位 */
+  expect(now) { this.dues.push(now + DUE); }
+  due(now) { this.dues = this.dues.filter((t) => t > now); return this.dues.length; }
+  _soon(now) { const n = this.online.length; this.until = n === 1 ? now + ALONE : n >= MAX_HUMANS ? now + FULL : Math.max(now + 4000, Math.min(this.until, now + MORE)); }
+  /** 开局前两队人数相差不超过一个：把后来的人挪过去 */
+  _even() { for (;;) { const c = this._sizes(), t = c[0] > c[1] ? 0 : 1; if (Math.abs(c[0] - c[1]) < 2) return; this.members.findLast((m) => m.team === t).team = 1 - t; } }
+  _wait(now) { if (this.online.length) { if (now >= this.until) this.start(now); } else if (this.made && !this.due(now)) this.made = false; }
+  _idle(now) { for (const m of [...this.members]) if (m.conn && m.pid >= 0 && this.n - m.act > IDLE) { const c = m.conn; c.send('{"t":"no","why":"idle"}'); this._drop(m); this.gone(c, now); c.close(4000, 'idle'); if (!this.live) return; } }
 
   // ---------- 进出 ----------
   /** 新连接的第一条消息；成功返回成员，失败时已回复原因并返回 null */
   hello(conn, d, now) {
+    this.now = now;
     const no = (why) => { conn.send(JSON.stringify({ t: 'no', why })); conn.close(4000, why); return null; };
     if (d?.t !== 'hi' || typeof d.key !== 'string' || d.key.length < 8 || d.key.length > 64) return no('bad');
     if (d.v !== SIM_V) return no('version');
@@ -38,12 +52,13 @@ export class Room {
       this.members = this.members.filter((x) => x.conn || this._held(x, now)); if (this.members.length >= MAX_HUMANS) return no('full');
       const [a, b] = this._sizes(); m = { key: d.key, conn: null, team: a <= b ? 0 : 1, pid: -1, left: 0, ...fresh() }; this.members.push(m);
     } else if (m.conn && m.conn !== conn) { const old = m.conn; m.conn = null; old.member = null; old.close(4001, 'moved'); }   // 同一个人重连：顶掉旧连接
-    this.made = true; Object.assign(m, face(d), { conn, left: 0 }, fresh()); conn.member = m;
-    if (this.live) this._join(m); this.tell(); this.changed(this); return m;
+    this.made = true; Object.assign(m, this._face(d), { conn, left: 0 }, fresh()); conn.member = m; this.dues.shift();
+    if (this.live) this._join(m); else if (this.open) this._soon(now); this.tell(); this.changed(this); return m;
   }
+  _face(d) { const f = face(d); if (this.open) f.name = safeName(f.name); return f; }
   /** 外层从休眠中恢复一名成员 */
   restore(conn, a) { const m = { key: a.key, team: a.team ? 1 : 0, pid: -1, left: 0, ...face(a), ...fresh(), conn }; conn.member = m; this.members.push(m); }
-  gone(conn, now) { const m = conn.member; if (!m) return; conn.member = null; if (m.conn !== conn) return; m.conn = null; m.left = now; this._leaveSeat(m); if (!this.live) this._drop(m); this._ended(); this.tell(); this.changed(this); }
+  gone(conn, now) { this.now = now; const m = conn.member; if (!m) return; conn.member = null; if (m.conn !== conn) return; m.conn = null; m.left = now; this._leaveSeat(m); if (!this.live) this._drop(m); this._ended(); this.tell(); this.changed(this); }
   _drop(m) { const i = this.members.indexOf(m); if (i >= 0) this.members.splice(i, 1); }
   _held(m, now) { return this.live && m.pid >= 0 && now - m.left < HOLD * 1000; }
   /** 没有人在线就停下对局，房间作废 */
@@ -53,15 +68,15 @@ export class Room {
 
   // ---------- 消息 ----------
   message(conn, data, now) {
-    const m = conn.member;
+    this.now = now; const m = conn.member;
     if (typeof data !== 'string') { if (m && this.live) this._input(m, data); return; }
     if (data === 'ping') { conn.send('pong'); return; } if (data.length > 1500) return;
     let d; try { d = JSON.parse(data); } catch { return; } if (!d || typeof d !== 'object') return;
     if (!m) { this.hello(conn, d, now); return; }
-    const host = m === this.host;
+    const host = m === this.host && (!this.open || (d.t === 'go' && this.online.length === 1));   // 公开匹配没有房主；只有一个人在等时可以提前开打
     if (d.t === 'set' && host && !this.live) { if (NET_MODES.includes(d.mode)) this.opts.mode = d.mode; if (Object.hasOwn(DIFFICULTY, d.level)) this.opts.level = d.level; }
-    else if (d.t === 'team' && !this.live) m.team = d.team ? 1 : 0;
-    else if (d.t === 'me') { Object.assign(m, face(d)); }
+    else if (d.t === 'team' && !this.live && !this.open) m.team = d.team ? 1 : 0;
+    else if (d.t === 'me') { Object.assign(m, this._face(d)); }
     else if (d.t === 'go' && host && !this.live) { this.start(now); return; }
     else if (d.t === 'emote' && this.live && m.pid >= 0 && now - m.emoteAt > 1200) { m.emoteAt = now; this._cast({ t: 'emote', p: m.pid, mood: m.look.mood }, m); return; }
     else if (d.t === 'bye') { this.gone(conn, now); this._drop(m); this.changed(this); conn.close(1000, 'bye'); return; }
@@ -72,29 +87,29 @@ export class Room {
   /** 房间名单，每人收到的 you 不同 */
   tell() {
     const list = this.members.map((m) => ({ name: m.name, skin: m.skin, look: m.look, team: m.team, on: !!m.conn, pid: m.pid })), host = this.members.indexOf(this.host);
-    this.members.forEach((m, i) => { if (m.conn) m.conn.send(JSON.stringify({ t: 'room', code: this.code, you: i, host, live: this.live, ...this.opts, list })); });
+    this.members.forEach((m, i) => { if (m.conn) m.conn.send(JSON.stringify({ t: 'room', code: this.code, you: i, host, live: this.live, ...(this.open && { open: true, left: Math.max(0, Math.round(this.until - this.now)) }), ...this.opts, list })); });
   }
 
   // ---------- 开局 ----------
   start(now) {
-    const { mode, level } = this.opts, n = MODES[mode].players, solo = mode === 'ffa', seed = (this.rand() * 1e9) | 0, on = this.online; this.members = this.members.filter((m) => m.conn);
+    const { mode, level } = this.opts, n = MODES[mode].players, solo = mode === 'ffa', seed = (this.rand() * 1e9) | 0, on = this.online; this.members = this.members.filter((m) => m.conn); if (this.open) this._even();
     // 真人先入座：组队模式里单数号是 1 队；一队坐满就换到另一队
     const seats = Array(n).fill(null); for (const m of on) { let i = -1; for (let k = 0; k < n && i < 0; k++) if (!seats[k] && (solo || k % 2 === m.team)) i = k; if (i < 0) i = seats.indexOf(null); seats[i] = m; m.pid = i; if (!solo) m.team = i % 2; }
     const pool = (a) => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(this.rand() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }, names = pool(BOT_NAMES.map((_, i) => i)), skins = pool(SKINS.map((s) => s.id));
     this.roster = seats.map((m, i) => ({ name: m ? m.name : '', nick: m ? -1 : names[i], team: solo ? -1 : i % 2, skin: m ? m.skin : skins[i % skins.length], look: m ? m.look : randomLook(this.rand), human: !!m }));
-    this.world ||= new World(LAYOUT);
+    this.world ||= new World(LAYOUT); this.id = (this.id % 250) + 1;
     this.match = new HostMatch({ world: this.world, layout: LAYOUT, mode, seed, roster: this.roster.map((r) => ({ ...r, bot: !r.human })) }); this.bots = new Bots(this.match, level, seed + 1);
     this.acc = 0; this.last = now; this.n = 0; this.overT = 0; this.sig = ''; this.psig = ''; for (const m of this.members) { Object.assign(m, fresh()); this._begin(m); } this.match.drain(); this.tell(); this.changed(this);
   }
   _begin(m) {
     const M = this.match; m.sent = -1;
-    m.conn.send(JSON.stringify({ t: 'begin', pid: m.pid, mode: M.mode, level: this.opts.level, roster: this.roster, at: M.players.map((p) => [p.x, p.y, p.z, p.yaw].map(r3)), props: M.props.filter((q) => q.broken || q.hp < q.max).map((q) => [q.id, q.broken ? 0 : q.hp / q.max]) })); m.conn.send(this._slow(true));
+    m.conn.send(JSON.stringify({ t: 'begin', id: this.id, pid: m.pid, mode: M.mode, level: this.opts.level, roster: this.roster, at: M.players.map((p) => [p.x, p.y, p.z, p.yaw].map(r3)), props: M.props.filter((q) => q.broken || q.hp < q.max).map((q) => [q.id, q.broken ? 0 : q.hp / q.max]) })); m.conn.send(this._slow(true));
   }
   /** 对局进行中加入或重连：回到原来的座位，或顶替人少那队的一名电脑 */
   _join(m) {
     const P = this.match.players, solo = this.match.mode === 'ffa', used = (i) => this.members.some((x) => x !== m && x.pid === i); let i = m.pid;
     if (i < 0) { const c = [0, 1].map((t) => this.members.filter((x) => x !== m && x.pid >= 0 && x.pid % 2 === t).length), t = c[0] <= c[1] ? 0 : 1; const free = P.filter((p) => p.bot && !used(p.id)); i = (free.find((p) => solo || p.team === t) || free[0])?.id ?? -1; }
-    if (i < 0) return; m.pid = i; if (!solo) m.team = P[i].team; this.bots.seat(i, false); P[i].cmd = { ...emptyCmd(), yaw: P[i].yaw, pitch: 0 }; this._seat(i, m); this._begin(m);
+    if (i < 0) return; m.pid = i; if (!solo) m.team = P[i].team; this.bots.seat(i, false); m.act = this.n; P[i].cmd = { ...emptyCmd(), yaw: P[i].yaw, pitch: 0 }; this._seat(i, m); this._begin(m);
   }
   _leaveSeat(m) { if (!this.live || m.pid < 0) return; this.bots.seat(m.pid, true); this._seat(m.pid, m, false); }
   _seat(i, m, human = true) { const r = this.roster[i], p = this.match.players[i]; Object.assign(r, { name: m.name, nick: -1, skin: m.skin, look: m.look, human }); p.name = m.name; p.skin = m.skin; p.look = m.look; this._cast({ t: 'seat', p: i, name: m.name, skin: m.skin, look: m.look, human }, m); }
@@ -102,7 +117,7 @@ export class Room {
 
   // ---------- 操作 ----------
   _input(m, data) {
-    if (data.byteLength > 600 || m.pid < 0) return; const list = readInput(data); if (!list) return;
+    if (data.byteLength > 600 || m.pid < 0) return; const list = readInput(data, this.id); if (!list) return;
     for (const c of list) { if (c.seq <= m.got) continue; m.got = c.seq; m.queue.push(c); }
     while (m.queue.length > KEEP_Q && (m.starve > 0 || m.queue.length > STALE)) { this._skip(m); m.starve = Math.max(0, m.starve - 1); if (m.queue.length <= KEEP_Q) break; }
   }
@@ -110,19 +125,20 @@ export class Room {
   _skip(m) { const a = m.queue.shift(), b = m.queue[0]; for (const k of ['jump', 'upgrade', 'reload']) b[k] ||= a[k]; if (b.slot < 0) b.slot = a.slot; m.ack = a.seq; }
   _feed(m) {
     const p = this.match.players[m.pid], q = m.queue.shift();
-    if (q) { m.ack = q.seq; m.idle = 0; q.lag = Math.min(MAX_LAG, Math.max(0, this.match.time - q.view)) || 0; if (!p.alive) { q.mx = q.mz = 0; q.fire = q.jump = q.collect = q.upgrade = q.reload = q.aim = false; q.slot = -1; } p.cmd = q; return; }
+    if (q) { m.ack = q.seq; m.idle = 0; if (!p.alive || q.mx || q.mz || q.fire || q.jump || q.collect || q.aim || Math.abs(q.yaw - m.yaw) > 0.02 || this.match.state !== 'playing') m.act = this.n; m.yaw = q.yaw; q.lag = Math.min(MAX_LAG, Math.max(0, this.match.time - q.view)) || 0; if (!p.alive) { q.mx = q.mz = 0; q.fire = q.jump = q.collect = q.upgrade = q.reload = q.aim = false; q.slot = -1; } p.cmd = q; return; }
     // 没收到新操作：先照旧走一小会儿，太久就停下
     m.starve = Math.min(20, m.starve + 1); m.idle++; const c = p.cmd; c.slot = -1; if (m.idle > 18) { c.mx = c.mz = 0; c.fire = c.jump = c.collect = c.upgrade = c.reload = c.aim = false; }
   }
 
   // ---------- 主循环：外层大约每 16 毫秒调用一次 ----------
   advance(now) {
-    if (!this.live) return; this.acc += Math.min(0.25, Math.max(0, (now - this.last) / 1000)); this.last = now;
+    this.now = now; if (!this.live) { if (this.open) this._wait(now); if (!this.live) return; } this.acc += Math.min(0.25, Math.max(0, (now - this.last) / 1000)); this.last = now;
     while (this.acc >= TICK && this.live) {
       this.acc -= TICK; const M = this.match; for (const m of this.members) if (m.conn && m.pid >= 0) this._feed(m);
       this.bots.update(TICK); M.step(TICK); this.n++; for (const m of this.members) if (m.conn && m.pid >= 0) M.players[m.pid].cmd.slot = -1;
       this._events(M.drain()); if (this.n % SNAP_EVERY === 0) this._snap(); if (this.n % 6 === 0) this._slowTick();
-      if (M.state === 'over' && (this.overT += TICK) > AFTER) { this.stop(); this.members = this.members.filter((m) => m.conn); this.tell(); this.changed(this); }
+      if (M.state === 'over' && (this.overT += TICK) > AFTER) { this.stop(); this.members = this.members.filter((m) => m.conn); this.until = now + AGAIN; this.tell(); this.changed(this); }
+      if (this.open && this.live && this.n % 60 === 0) this._idle(now);
     }
   }
   _events(list) {
@@ -144,4 +160,4 @@ export class Room {
     if (!st && this.n % 30 === 0) { const s = M.players.map((p) => STAT.map((k) => Math.round(p.stats[k])).join()).join('|'); st = s !== this.sig; this.sig = s; } if (!pk && !st) return; this.psig = a; const s = this._slow(false, st, pk); for (const m of this.members) if (m.conn) m.conn.send(s);
   }
 }
-const fresh = () => ({ queue: [], got: 0, ack: 0, starve: 0, idle: 0, emoteAt: 0 });
+const fresh = () => ({ queue: [], got: 0, ack: 0, starve: 0, idle: 0, emoteAt: 0, act: 0, yaw: 0 });

@@ -10,14 +10,17 @@ import zlib from 'node:zlib';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { Room } from './room.js';
-import { validCode } from '../js/net/proto.js';
+import { Hub } from './hub.js';
+import { validCode, CODE_CHARS, CODE_LEN } from '../js/net/proto.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), PUBLIC = ['index.html', 'manifest.webmanifest', 'manifest.en.webmanifest', 'css', 'js', 'assets', 'icons', 'vendor'];
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.bin': 'application/octet-stream', '.ktx2': 'image/ktx2', '.wasm': 'application/wasm' };
-const MAX_ROOMS = 40, MAX_FRAME = 4096, TEXT = /^(text\/|application\/(json|manifest)|image\/svg)/;
+const MAX_ROOMS = 40, MAX_LOBBY = 600, MAX_FRAME = 4096, TEXT = /^(text\/|application\/(json|manifest)|image\/svg)/;
 
 export function serve({ port = 8080, cert = '', key = '', files = true } = {}) {
   const rooms = new Map(), now = () => performance.now(), zipped = new Map();
+  const newCode = () => { let c; do c = [...crypto.randomBytes(CODE_LEN)].map((v) => CODE_CHARS[v % CODE_CHARS.length]).join(''); while (rooms.has(c)); return c; };
+  const hub = new Hub({ rooms, make: (mode) => { if (rooms.size >= MAX_ROOMS) return null; const r = new Room({ code: newCode(), open: mode }); rooms.set(r.code, r); return r; } });
   /** 文字类文件压缩后再发，首次打开更快；同一版本只压一次 */
   const zip = (k, b) => { let z = zipped.get(k); if (!z) { if (zipped.size > 400) zipped.clear(); zipped.set(k, z = zlib.gzipSync(b)); } return z; };
   const page = (req, res) => {
@@ -35,8 +38,10 @@ export function serve({ port = 8080, cert = '', key = '', files = true } = {}) {
   if (cert) fs.watchFile(cert, { interval: 60000 }, () => { try { /** @type {any} */ (server).setSecureContext({ cert: fs.readFileSync(cert), key: fs.readFileSync(key) }); } catch (e) { console.error('换证书失败', e.message); } });   // 证书续期后不用重启
 
   server.on('upgrade', (req, sock) => {
-    const code = /^\/room\/([0-9A-Z]+)$/.exec(new URL(req.url, 'http://x').pathname)?.[1] || '', k = req.headers['sec-websocket-key']; if (!validCode(code) || !k) { sock.end('HTTP/1.1 400 Bad Request\r\n\r\n'); return; }
-    let r = rooms.get(code); if (!r) { if (rooms.size >= MAX_ROOMS) { sock.end('HTTP/1.1 503 Service Unavailable\r\n\r\n'); return; } rooms.set(code, r = new Room({ code })); }
+    let at = ''; try { at = new URL(req.url, 'http://x').pathname; } catch { /* 按无效地址处理 */ } sock.on('error', () => {});
+    const lobby = at === '/lobby', code = /^\/room\/([0-9A-Z]+)$/.exec(at)?.[1] || '', k = req.headers['sec-websocket-key']; if (!(lobby || validCode(code)) || !k) { sock.end('HTTP/1.1 400 Bad Request\r\n\r\n'); return; }
+    if (lobby && hub.conns.size >= MAX_LOBBY) { sock.end('HTTP/1.1 503 Service Unavailable\r\n\r\n'); return; }
+    let r = lobby ? hub : rooms.get(code); if (!r) { if (rooms.size >= MAX_ROOMS) { sock.end('HTTP/1.1 503 Service Unavailable\r\n\r\n'); return; } rooms.set(code, r = new Room({ code })); }
     sock.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${crypto.createHash('sha1').update(k + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64')}\r\n\r\n`); socket(sock, r);
   });
   /** 最小的 WebSocket 服务端：收发文本与二进制，处理分片、心跳和关闭 */
@@ -56,8 +61,8 @@ export function serve({ port = 8080, cert = '', key = '', files = true } = {}) {
     });
     sock.on('error', () => {}); sock.on('close', end);
   }
-  const timer = setInterval(() => { const t = now(); for (const [c, r] of rooms) { try { r.advance(t); } catch (e) { console.error('对局出错', c, e); r.stop(); r.tell(); } } }, 8), sweep = setInterval(() => { for (const [c, r] of rooms) if (!r.online.length && !r.made) rooms.delete(c); }, 5000);
-  return new Promise((ok) => server.listen(port, () => ok({ server, rooms, port: /** @type {any} */ (server.address()).port, close: () => { clearInterval(timer); clearInterval(sweep); server.close(); server.closeAllConnections?.(); if (cert) fs.unwatchFile(cert); } })));
+  const timer = setInterval(() => { const t = now(); for (const [c, r] of rooms) { try { r.advance(t); } catch (e) { console.error('对局出错', c, e); r.stop(); r.tell(); } } }, 8), sweep = setInterval(() => { for (const [c, r] of rooms) if (!r.online.length && !r.made) rooms.delete(c); }, 5000), news = setInterval(() => hub.tick(now()), 500);
+  return new Promise((ok) => server.listen(port, () => ok({ server, rooms, hub, port: /** @type {any} */ (server.address()).port, close: () => { clearInterval(timer); clearInterval(sweep); clearInterval(news); server.close(); server.closeAllConnections?.(); if (cert) fs.unwatchFile(cert); } })));
 }
 
 /** 80 端口：证书验证文件、转到 https；本机可以问一句现在有没有人在玩（自动更新时用） */

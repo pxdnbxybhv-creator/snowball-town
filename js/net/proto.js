@@ -35,12 +35,13 @@ const tmp = new DataView(new ArrayBuffer(CMD_BYTES));
 export const quant = (c) => { writeCmd(tmp, 0, c); return readCmd(tmp, 0, c); };
 
 /** [1][条数][首条序号 u32][画面时间 f32][操作…]；view 为最后一条操作发出时，屏幕上其他人对应的服务器时间 */
-export function packInput(list, view) {
-  const b = new ArrayBuffer(IN_HEAD + list.length * CMD_BYTES), d = new DataView(b); d.setUint8(0, 1); d.setUint8(1, list.length); d.setUint32(2, list[0].seq); d.setFloat32(6, view);
+/** id：第几局（1–250，开局消息里给出）。上一局还在路上的操作编号更大，不区分的话新一局的操作会全被当成旧的 */
+export function packInput(list, view, id = 1) {
+  const b = new ArrayBuffer(IN_HEAD + list.length * CMD_BYTES), d = new DataView(b); d.setUint8(0, id); d.setUint8(1, list.length); d.setUint32(2, list[0].seq); d.setFloat32(6, view);
   list.forEach((c, i) => writeCmd(d, IN_HEAD + i * CMD_BYTES, c)); return b;
 }
-export function readInput(b) {
-  const d = new DataView(b); if (b.byteLength < IN_HEAD || d.getUint8(0) !== 1) return null; const n = d.getUint8(1), seq = d.getUint32(2), view = d.getFloat32(6); if (!n || n > 30 || b.byteLength !== IN_HEAD + n * CMD_BYTES) return null;
+export function readInput(b, id = 1) {
+  const d = new DataView(b); if (b.byteLength < IN_HEAD || d.getUint8(0) !== id) return null; const n = d.getUint8(1), seq = d.getUint32(2), view = d.getFloat32(6); if (!n || n > 30 || b.byteLength !== IN_HEAD + n * CMD_BYTES) return null;
   return Array.from({ length: n }, (_, i) => { const c = readCmd(d, IN_HEAD + i * CMD_BYTES); c.seq = seq + i; c.view = view - (n - 1 - i) / 60; return c; });
 }
 

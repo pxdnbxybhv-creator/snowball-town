@@ -1,4 +1,5 @@
 // 大厅、玩法说明、设置、暂停、结算、载入页。
+import { buildHub } from './hub.js';
 import { MODES, WEAPONS, DIFFICULTY, TEAMS, XTEAMS, XMAS, SNOW, GRAB, PICKUPS, NIGHTMARE_WINS, nightmareOpen } from '../config.js';
 import { SKINS } from '../data/skins.js';
 import { L, TITLE, lang, nameOf } from '../core/i18n.js';
@@ -11,6 +12,8 @@ import { XICON, XNAME, xRank, xResults, xHelp } from './xmas.js';
 const minutes = (s) => { const m = Math.floor(s / 60), r = s % 60; return r ? L(`${m} 分 ${r} 秒`, `${m}:${String(r).padStart(2, '0')}`) : L(`${m} 分钟`, `${m} min`); };
 /** 字标：默认横排，stack 叠排 */
 const LOGO = (stack) => `assets/ui/logo${L('', '-en')}${stack ? '-stack' : ''}.svg`;
+/** 倒计时数字：at() 给出到点的时刻；元素离开页面后自己停 */
+export function countdown(e, at) { const f = () => put(e, String(Math.max(0, Math.ceil(((at() || 0) - performance.now()) / 1000)))); f(); let seen = false; const t = setInterval(() => { if (e.isConnected) { seen = true; f(); } else if (seen) clearInterval(t); }, 200); return e; }
 export const btn = (cls, label, iconName, onclick, attrs) => h('button', { type: 'button', class: `btn ${cls}`, onclick, ...attrs }, iconName && ico(iconName), h('span', null, label));
 
 // ---------- 载入页：织一条围巾 ----------
@@ -94,7 +97,7 @@ export function buildMenu(ui) {
     h('fieldset', { class: 'tickets' }, h('legend', { class: 'sr' }, L('选择模式', 'Choose a mode')), ticket('ffa', 'ball', L(`${n('ffa').players} 人混战`, `${n('ffa').players}-player brawl`), L(`先击倒 ${n('ffa').target} 人`, `First to ${n('ffa').target} KOs`)), ticket('team', 'deer', L(`${n('team').players / 2} 对 ${n('team').players / 2}`, `${n('team').players / 2} v ${n('team').players / 2}`), L(`先得 ${n('team').target} 分`, `First team to ${n('team').target}`)), ticket('grab', 'gift', L(`${n('grab').players / 2} 对 ${n('grab').players / 2}`, `${n('grab').players / 2} v ${n('grab').players / 2}`), L(`先送到 ${n('grab').target} 件`, `First to ${n('grab').target} gifts`)), ticket('xmas', 'pumpkin', L(`${X.humans} 对 ${X.players - X.humans}`, `${X.humans} v ${X.players - X.humans}`), L('捣蛋鬼来了', 'Tricksters!'), XNAME(), L('限定', 'Limited'))),
     camps, note,
     h('div', { class: 'field' }, h('div', { class: 'lab-line' }, h('span', { class: 'lab' }, L('对手', 'Bots')), about), diff),
-    h('div', { class: 'menu-foot' }, h('div', { class: 'field name' }, h('label', { class: 'lab', for: 'nick' }, L('昵称', 'Nickname')), name), h('div', { class: 'start-row' }, start, ui.hooks.online?.ready && btn('pine mates', L('联机', 'Friends'), 'mates', () => ui.openRoom(), { 'aria-label': L('和朋友联机', 'Play with friends') }))));
+    h('div', { class: 'menu-foot' }, h('div', { class: 'field name' }, h('label', { class: 'lab', for: 'nick' }, L('昵称', 'Nickname')), name), h('div', { class: 'start-row' }, start, ui.hooks.online?.ready && btn('pine mates', L('联机', 'Online'), 'mates', () => ui.openRoom(), { 'aria-label': L('联机对战', 'Play online') }))));
   const skinName = h('b', { class: 'skin-name', 'aria-live': 'polite' }), dots = h('div', { class: 'skin-dots' });
   const setSkin = (i, quiet) => { i = (i + SKINS.length) % SKINS.length; S.skin = i; if (!quiet) { ui.sound('click'); ui.hooks.skin(i); } sync(); };
   SKINS.forEach((s, i) => dots.append(h('button', { type: 'button', class: 'dot', 'aria-label': nameOf(s), title: nameOf(s), style: `--a:${s.jacket};--b:${s.scarf};--c:${s.accent}`, onclick: () => setSkin(i) }, h('i'))));
@@ -108,7 +111,8 @@ export function buildMenu(ui) {
   const other = lang() === 'zh' ? { v: 'en', t: 'EN', full: 'English', tag: 'en' } : { v: 'zh', t: '中文', full: '中文', tag: 'zh-CN' };
   const tongue = hanger('globe', other.t, () => { ui.sound('click'); ui.setLanguage(other.v); }, { class: 'hanger tongue', lang: other.tag, 'aria-label': other.full, title: other.full });
   const hang = h('nav', { class: 'hangers', 'aria-label': L('更多', 'More') }, tongue, hanger('book', L('玩法', 'Help'), () => ui.open('help')), hanger('gear', L('设置', 'Settings'), () => ui.open('settings')), canFull && hanger('full', L('全屏', 'Fullscreen'), () => ui.fullscreen()));
-  const el = h('section', { class: 'screen menu' }, h('h1', { class: 'menu-logo' }, h('picture', null, h('source', { media: '(max-height:560px),(orientation:portrait)', srcset: LOGO(false) }), h('img', { src: LOGO(true), alt: TITLE[lang()] }))), card, ward, hang);
+  const hub = ui.hooks.online?.hub ? buildHub(ui) : null;
+  const el = h('section', { class: `screen menu ${hub ? 'net' : ''}` }, h('h1', { class: 'menu-logo' }, h('picture', null, h('source', { media: '(max-height:560px),(orientation:portrait)', srcset: LOGO(false) }), h('img', { src: LOGO(true), alt: TITLE[lang()] }))), card, ward, hang, hub?.el);
   let wasX, sided;
   function sync() {
     const m = n(S.mode), half = m.players / 2, xmas = S.mode === 'xmas', ghoul = xmas && S.side === 1; el.classList.toggle('is-xmas', xmas); if (xmas !== wasX) { wasX = xmas; ui.view0 = ''; }
@@ -120,7 +124,7 @@ export function buildMenu(ui) {
     fresh(); drawLevels(); put(skinName, nameOf(SKINS[S.skin])); [...dots.children].forEach((d, i) => { d.setAttribute('aria-pressed', i === S.skin); });
   }
   sync();
-  return { el, sync, start, tongue, fresh };
+  return { el, sync, start, tongue, fresh, hub };
 }
 const hanger = (i, t, f, attrs) => h('button', { type: 'button', class: 'hanger', onclick: f, ...attrs }, h('span', { class: 'hanger-tag' }, ico(i), h('span', null, t)));
 
@@ -237,9 +241,10 @@ export function buildResults(ui, { match, won, progress, gained = [] }) {
   const title = team ? (!w ? L('握手言和', 'It’s a draw!') : L(won ? `${w.name}获胜` : `${w.name}赢了`, won ? `${w.en} win!` : `${w.en} win`)) : won ? L('你是雪仗冠军', 'Snowball champion!') : L(`你拿了第 ${place} 名`, `You finished ${ordinal(place)}`);
   const sub = team ? L(`${TEAMS[0].name} ${A} 比 ${B} ${TEAMS[1].name}`, `${TEAMS[0].en} ${A}, ${TEAMS[1].en} ${B}`) : won ? L(`击倒 ${me.stats.ko} 人，全镇第一`, `${plural(me.stats.ko, 'KO')}, best in town`) : L(`冠军是${r[0].name}，击倒 ${r[0].stats.ko} 人`, `${r[0].name} won with ${plural(r[0].stats.ko, 'KO')}`);
   const x = match.x ? xResults(match, ui.hud.x) : null;   // 圣诞特供有自己的标题、称号与能力条
-  const net = !!match.net, again = btn('red big', net ? L('回到房间', 'Back to room') : L('再来一局', 'Play again'), net ? 'home' : 'again', () => { ui.sound('start'); ui.hooks.rematch(); }), home = btn('pine', net ? L('离开', 'Leave') : L('返回大厅', 'Lobby'), net ? null : 'home', () => { ui.sound('close'); ui.hooks.quit(); });
+  const net = !!match.net, open = net && !!ui.hooks.online.room?.open, again = btn('red big', net && !open ? L('回到房间', 'Back to room') : L('再来一局', 'Play again'), net && !open ? 'home' : 'again', () => { ui.sound('start'); ui.hooks.rematch(); }), home = btn('pine', net ? L('离开', 'Leave') : L('返回大厅', 'Lobby'), net ? null : 'home', () => { ui.sound('close'); ui.hooks.quit(); });
   // 噩梦难度：困难获胜后显示进度；刚解锁时盖一枚大印章，并留一个直接开打的入口
   const nm = DIFFICULTY.nightmare, bits = [];
+  if (open) { const t = h('span', { class: 'num' }); bits.push(h('p', { class: 'next-chip', role: 'status' }, L('下一局 ', 'Next match in '), t, L(' 秒后开始', ' s'))); countdown(t, () => ui.hooks.online.room?.at); }   // 公开匹配：不点也会接着打
   if (progress?.unlocked) {
     bits.push(h('button', { type: 'button', class: 'nm-chip open', onclick: () => { ui.settings.difficulty = 'nightmare'; ui.save(); ui.sound('start'); ui.hooks.start({ mode: match.mode, difficulty: 'nightmare', side: ui.settings.side ? 1 : 0 }); } }, ico('nightmare'), h('b', null, L(`${nm.name}难度已解锁`, `${nm.en} unlocked`)), h('span', null, L('去试试', 'Try it'))));
     const pop = h('div', { class: 'nm-pop', role: 'status' }, h('div', { class: 'nm-burst', 'aria-hidden': 'true' }, Array.from({ length: 16 }, (_, i) => h('i', { style: `--a:${i * 22.5}deg;--d:${i % 2 ? 1 : 0.72}` }))), h('div', { class: 'nm-stamp' }, ico('nightmare'), h('b', null, L(`${nm.name}难度已解锁！`, `${nm.en} unlocked!`)), h('small', null, L('他们几乎不会失手', 'They hardly ever miss'))));
