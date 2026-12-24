@@ -20,7 +20,7 @@ export class Reticle {
   update(t, me, view, playing) {
     const w = armOf(me.slot), cam = view.camera, f = innerHeight / 2 / Math.tan((cam.fov * Math.PI) / 360);
     const sd = w.spread + me.bloom + (me.grounded ? 0 : w.spread * 1.5);
-    const alive = me.alive, gap = Math.round(clamp(sd * f, 0, 60) * 2) / 2, enemy = view.aim.enemy >= 0, blocked = view.aim.blocked;
+    const alive = me.alive, gap = Math.round(clamp(sd * f, 0, 60) * 2) / 2, enemy = view.aim.enemy >= 0 || view.aim.foe >= 0, blocked = view.aim.blocked;
     const charge = me.charging ? me.charge : -1, rel = me.reloading > 0 ? Math.max(0, 1 - me.reloading / (w.reload * (me.xs?.perks.r_mag ? 1 / (1 + 0.25 * me.xs.perks.r_mag) : 1))) : -1, up = me.upgrading > 0 ? 1 - me.upgrading / SNOW.upgradeTime : -1;
     const mk = this.mark && t - this.mark.t < 0.34 ? (t - this.mark.t) / 0.34 : -1;
     while (this.hits.length && t - this.hits[0].t > 1.3) this.hits.shift();

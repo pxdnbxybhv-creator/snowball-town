@@ -82,4 +82,4 @@
 用 Read 工具**亲眼看**截图并反复改，直到好看为止。检查 1366×1024（iPad 横屏）、844×390（手机横屏，`touch:true`）、1920×1080。
 
 ## 各模式的细则
-`ffa` 和 `team` 见本文；圣诞特供（`xmas`）见 `docs/XMAS.md`；抢礼物（`grab`）见 `docs/GRAB.md`。按队伍计分用 `match.teams` 判断（团队战和抢礼物都是真），礼包规则只在 `match.grab` 存在时生效。
+`ffa` 和 `team` 见本文；圣诞特供（`xmas`）见 `docs/XMAS.md`；抢礼物（`grab`）见 `docs/GRAB.md`；无尽抵御（`siege`）见 `docs/ENDLESS.md`。按队伍计分用 `match.teams` 判断（团队战和抢礼物都是真），礼包规则只在 `match.grab` 存在时生效。

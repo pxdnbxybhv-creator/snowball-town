@@ -1,4 +1,6 @@
 // 音乐与音效（WebAudio）。全部声音由 synth.js 合成，不含任何录音。
+import { siegeSounds } from './siege.js';
+import { SIEGE_WIN } from '../data/siege.js';
 import { Bank } from './bank.js';
 import { SFX } from './synth.js';
 import { Music } from './music.js';
@@ -118,7 +120,7 @@ export class GameAudio {
   _duck(k, tc = 0.35) { const p = this.duck.gain, t = this.ctx.currentTime; if (this.opt.ctx) return; p.cancelScheduledValues(t); p.setTargetAtTime(k, t, 0.015); p.setTargetAtTime(1, t + 0.09, tc); }
 
   // ---------- 事件 ----------
-  onEvent(ev, match, view) { if (view) this.view = view; if (ev.type === 'end') { const me = match.players[0]; this.won = match.mode !== 'ffa' ? match.winner === me.team : match.winner === me.id; } if (!this.ctx) return; const f = this['on_' + ev.type]; if (f) f.call(this, ev, match, view); }
+  onEvent(ev, match, view) { if (view) this.view = view; if (ev.type === 'end') { const me = match.players[0]; this.won = match.siege ? match.siege.kept >= SIEGE_WIN : match.mode !== 'ffa' ? match.winner === me.team : match.winner === me.id; } if (!this.ctx) return; const f = this['on_' + ev.type]; if (f) f.call(this, ev, match, view); }
   _mine(id) { return this.view && id === this.view.meId; }
   _who(id, m) { const p = m.players[id]; return p; }
 
@@ -206,8 +208,9 @@ export class GameAudio {
     const lob = !match; this._loop('w0', 'wind:0', lob ? 0.1 : 0.15, 1, -0.75); this._loop('w1', 'wind:1', lob ? 0.1 : 0.15, 1, 0.75); this._fire(view); if (!match) { for (const k of this.loops.keys()) if (k !== 'w0' && k !== 'w1' && k !== 'fire') this._loop(k, '', 0); return; }
     const me = view.me; if (match.state === 'countdown' && !this.cd) { this.cd = true; if (match.countdown > 2.2) this.on_countdown(); }
     if (this.waitGo && match.state === 'playing') { this.waitGo = false; this.mus.play(match.x ? 'xmas' : 'match', 0.4); }
+    this.siegeGuns = match.siege?.guns;
     // 战况 → 配器层与速度
-    this.heat = Math.max(0, this.heat - dt * (0.1 + this.heat * 0.16)); const T = match.rules.target, best = match.teams ? Math.max(...match.teamScore) : match.leader >= 0 ? match.players[match.leader].stats.ko : 0, late = match.state === 'playing' && (match.x ? !!match.x.final : match.overtime || match.timeLeft <= 60 || best >= T * 0.88);
+    this.heat = Math.max(0, this.heat - dt * (0.1 + this.heat * 0.16)); const T = match.rules.target, best = match.teams ? Math.max(...match.teamScore) : match.leader >= 0 ? match.players[match.leader].stats.ko : 0, late = match.state === 'playing' && (match.siege ? match.siege.phase === 'fight' && match.siege.tower.hp < match.siege.tower.hpMax * 0.3 : match.x ? !!match.x.final : match.overtime || match.timeLeft <= 60 || best >= T * 0.88);
     if (match.state === 'playing') { this.mus.level(1, late ? 1 : Math.round(smooth(0.12, 0.6, this.heat) * 20) / 20, this.heat > 0.4 ? 0.35 : 1.4); this.mus.level(2, late ? 1 : 0, 0.8); this.mus.tempo = late ? 1.05 : 1; }
     // 最后十秒
     const sec = Math.ceil(match.timeLeft); if (match.state === 'playing' && sec !== this.lastSec) { if (sec <= 10 && sec > 0 && this.lastSec < 99) this._play(sec <= 3 ? 's:clock:1' : 's:clock:0', { g: sec <= 3 ? 0.6 : 0.4, cat: 'me', rate: 1 }); this.lastSec = sec; }
@@ -250,3 +253,5 @@ export class GameAudio {
     if (rk) { P.x = rk.x; P.y = rk.y; P.z = rk.z; const q = this._space(P, 9, 48), l = rd || 1, vr = ((cam.x - rk.x) * rk.vx + (cam.y - rk.y) * rk.vy + (cam.z - rk.z) * rk.vz) / l; if (q) this._loop('rocket', 'rocketfly:0', q.g * 0.6, clamp(1 / (1 - vr / 160), 0.75, 1.35), q.pan, q.lp); } else if (this.loops.has('rocket')) this._loop('rocket', '', 0);
   }
 }
+
+Object.assign(GameAudio.prototype, siegeSounds);   // 无尽抵御

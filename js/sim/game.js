@@ -239,7 +239,7 @@ export class Match {
     this.emit('switch', { p: p.id, slot });
   }
 
-  canUpgrade(p) { return p.alive && p.tier < 3 && p.snow >= WEAPONS[p.tier + 1].cost && !(this.x && !this.x.canUpgrade(p)); }
+  canUpgrade(p) { return !this.siege && p.alive && p.tier < 3 && p.snow >= WEAPONS[p.tier + 1].cost && !(this.x && !this.x.canUpgrade(p)); }
   /** 手上有没有这件武器：0–3 看等级，榴弹炮只有圣诞特供的人类有 */
   hasSlot(p, slot) { if (this.siege) return this.siege.has(p, slot); return slot <= p.tier || (slot === SLOT_NADE && !!this.x && this.x.canUpgrade(p)); }
   /** 弹匣容量（圣诞特供的卡牌会加大） */

@@ -47,6 +47,8 @@ export class Siege {
     p.team = 0; p.tier = 1;
     p.sg = { coins: SIEGE.coins, earned: 0, own: 0b11, lv: 1, core: null, coat: 0, bag: {}, gun: -1, helm: false, itemAt: 0, luck: 0, spark: 0, ko: 0, spent: 0, eHeld: false, fHeld: false, upHeld: false };
   }
+  /** 完整守住了几波 */
+  get kept() { return this.phase === 'build' ? this.wave : this.wave - 1; }
   hpMax(p) { return PLAYER.hp + p.sg.coat * COAT.hp; }
   has(p, slot) { return (p.sg.own & (1 << slot)) !== 0; }
   magOf(p, slot) { return Math.round(armOf(slot).mag * ARM.mag[p.sg.lv - 1]); }

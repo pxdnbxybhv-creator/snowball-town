@@ -2,6 +2,8 @@
 // 逻辑在 js/sim/siege*.js，说明与来由见 docs/ENDLESS.md。每一项都有 name/en（名字）和 desc/den（说明）。
 // 时间单位秒，长度米，雪量与其他模式相同（背包 0–200）。
 
+/** 守住这么多波算赢，用在小结画面和金币结算 */
+export const SIEGE_WIN = 10;
 export const SIEGE = {
   seats: 5,                 // 四座炮塔各一名炮手，加塔中心一名指挥
   first: 45, rest: 50,      // 第一波之前、两波之间的备战秒数；所有人都按了“准备好了”就提前开始
