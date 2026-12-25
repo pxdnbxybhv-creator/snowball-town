@@ -2,11 +2,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Lab } from './netlab.mjs';
-import { MODES } from '../js/config.js';
+import { Room } from '../server/room.js';
+import { MODES, TICK } from '../js/config.js';
 import { emptyCmd } from '../js/sim/game.js';
 import { HUMAN, GHOUL } from '../js/sim/xmas.js';
 import { PICK } from '../js/net/xmas.js';
-import { packInput, readInput, quant, cleanCode, validCode, STAT } from '../js/net/proto.js';
+import { packInput, readInput, quant, cleanCode, validCode, MAX_LAG, SIM_V, STAT } from '../js/net/proto.js';
 
 const pair = (o = {}) => { const lab = new Lab({ rtt: 80, jitter: 20, seed: 3, ...o }), a = lab.add({ name: '小明', create: true, brain: o.brain ?? 'normal' }); lab.run(300); const b = lab.add({ name: 'Bob', brain: o.brain ?? 'normal' }); lab.run(300); return { lab, a, b, room: lab.room }; };
 const begin = (s, mode = 'team', level = 'normal') => { s.a.tell({ t: 'set', mode, level }); s.lab.run(200); s.a.tell({ t: 'go' }); s.lab.run(400); assert.ok(s.room.live, '没有开局'); return s; };
@@ -15,6 +16,35 @@ test('协议：操作编码后读回一致，再编码不变；房间号校验',
   const c = { ...emptyCmd(), mx: 0.3, mz: -0.77, yaw: 2.9, pitch: -0.4, ax: 12.34, ay: 1.5, az: -40.2, fire: true, upgrade: true, slot: 2, seq: 7 }, q = quant({ ...c }), again = quant({ ...q }); assert.deepEqual(again, q); assert.ok(Math.abs(q.yaw - 2.9) < 1e-3 && Math.abs(q.az + 40.2) < 0.01 && q.fire && !q.jump && q.slot === 2);
   const l = readInput(packInput([{ ...q, seq: 7 }, { ...q, seq: 8 }], 5)); assert.equal(l.length, 2); assert.equal(l[1].seq, 8); assert.ok(Math.abs(l[0].view - (5 - 1 / 60)) < 1e-4);
   assert.equal(readInput(new ArrayBuffer(3)), null); assert.equal(readInput(new ArrayBuffer(40)), null); assert.equal(cleanCode(' ab-c2 3xx'), 'ABC23'); assert.ok(validCode('ABC23')); assert.ok(!validCode('ABC10'));
+});
+
+test('输入：整包通过检查才推进序号，重复包只消费一次', () => {
+  const { room, lab, a } = pair(); room.start(lab.t);
+  const m = a.conn.member, cmd = (seq) => ({ ...emptyCmd(), seq }), send = (b) => room.message(a.conn, b, lab.t);
+  for (const view of [NaN, Infinity, -Infinity]) send(packInput([cmd(1)], view));
+  send(packInput([cmd(0xffffffff), cmd(0)], 0));
+  const batch = packInput([cmd(1), cmd(2)], 0);
+  for (const slot of [-2, 32]) { new DataView(batch).setInt8(batch.byteLength - 1, slot); send(batch); }
+  assert.equal(m.got, 0); assert.equal(m.queue.length, 0);
+  const good = packInput([cmd(1), cmd(2)], 0);
+  send(good); send(good); send(packInput([cmd(2), cmd(3)], 0));
+  assert.deepEqual(m.queue.map((q) => q.seq), [1, 2, 3]);
+  room._feed(m); room._feed(m); room._feed(m); send(good);
+  assert.equal(m.ack, 3); assert.equal(m.queue.length, 0);
+});
+
+test('输入：补偿容忍批次抖动，画面时间异常时仍能操作但不能回溯命中', () => {
+  const { room, lab, a } = pair(); room.start(lab.t);
+  const m = a.conn.member, M = room.match, p = M.players[m.pid]; M.time = 10;
+  const lag = (view) => {
+    const cmd = { ...emptyCmd(), seq: m.got + 1, mx: 1 };
+    room.message(a.conn, packInput([cmd], view), lab.t); room._feed(m);
+    assert.equal(p.cmd.seq, cmd.seq); assert.equal(p.cmd.mx, 1); return p.cmd.lag;
+  };
+  assert.equal(lag(8), 0); assert.equal(lag(9.5), MAX_LAG);
+  assert.equal(lag(9.875), 0.125); assert.equal(lag(9.85), 0.125);
+  assert.equal(lag(9.7), 0); assert.equal(lag(12), 0);
+  assert.equal(lag(9.9375), 0.0625, '错误时间不影响下一条正常操作');
 });
 
 test('进房间：版本不符、房间不存在、重名房间、满员都有明确答复；房主离开后换人', () => {
@@ -55,6 +85,51 @@ test('掉线：电脑接手，回来还是原来的座位和战绩；中途加�
   for (const k of [s.a, s.b, c]) k.drop(); s.lab.run(500); assert.equal(s.room.live, false); assert.equal(s.room.made, false); const l = s.lab.add({ name: 'L' }); s.lab.run(300); assert.equal(l.refused, 'gone');
 });
 
+// 用真实房间和虚拟时钟，手动控制座位上的击倒数，区分真人与电脑各自的战绩。
+function scoring() {
+  const room = new Room({ code: 'T', rand: () => 0.5 }); let now = 0;
+  const join = (name, uid = '') => {
+    const c = { uid, send() {}, close(code, why) { this.closed = why; } };
+    room.hello(c, { t: 'hi', v: SIM_V, key: 'player-' + name, name, create: !room.made }, now);
+    return c;
+  };
+  const advance = (secs) => { for (let i = 0; i < secs * 10; i++) room.advance(now += 100); };
+  const a = join('a', '1000001'), b = join('b'); room.start(now); room.bots.update = () => {};
+  const score = (c) => room._scores().find((x) => x.conn === c);
+  const play = (c, cmd) => room.message(c, packInput([{ ...emptyCmd(), ...cmd, seq: c.member.got + 1 }], room.match.time, room.id), now);
+  return { room, a, b, join, advance, score, play, drop: (c) => room.gone(c, now) };
+}
+
+test('计奖：重连保留本人战绩，电脑托管、他人账号、结算等待和下一局不混算', () => {
+  const { room, a, join, advance, score, play, drop } = scoring(), p = room.match.players[a.member.pid];
+  advance(4); play(a, { mx: 1 }); p.stats.ko = 2; advance(1);
+  assert.equal(score(a).active, true); assert.equal(join('a', '1000002').closed, 'bad'); assert.ok(a.member);
+  drop(a); assert.equal(score(a), undefined); assert.equal(p.bot, true);
+  p.stats.ko += 9; advance(10); assert.equal(join('a').closed, 'bad');
+  const back = join('a', '1000001'); assert.equal(back.member.pid, p.id); p.stats.ko += 3; advance(1);
+  assert.equal(score(back).kos, 5); assert.equal(score(back).active, true); assert.ok(Math.abs(score(back).secs - 6) <= TICK);
+  room.match._end(p.team); const before = score(back).secs; advance(1); assert.equal(score(back).secs, before);
+  advance(1); room.start(room.now); assert.equal(score(back).kos, 0); assert.equal(score(back).secs, 0); assert.equal(score(back).active, false);
+});
+
+test('计奖：游客可以登录，登录前和顶替座位前的战绩不发给新账号', () => {
+  const { room, b, join, advance, score, play } = scoring();
+  advance(4); play(b, { jump: true }); room.match.players[b.member.pid].stats.ko = 2; advance(1);
+  const guest = join('b'); assert.equal(score(guest).kos, 2); assert.ok(score(guest).active);
+  const signed = join('b', '1000002'); assert.equal(score(signed).kos, 0); assert.equal(score(signed).secs, 0); assert.equal(score(signed).active, false);
+  for (const p of room.match.players) if (p.bot) p.stats.ko = 8;
+  const late = join('c', '1000003'); advance(1);
+  assert.equal(score(late).kos, 0); assert.ok(Math.abs(score(late).secs - 1) <= TICK);
+});
+
+test('计奖：长期只转镜头、静止和无效选卡不算参战，在场时间仍然累计', () => {
+  const { room, a, b, advance, score, play } = scoring(); advance(4);
+  for (let i = 0; i < 45; i++) { play(a, { yaw: i }); play(b, {}); advance(1); }
+  room.message(a, JSON.stringify({ t: 'pick', c: 'invalid' }), room.now);
+  for (const c of [a, b]) { assert.ok(score(c).secs >= 45); assert.equal(score(c).active, false); }
+  play(a, { fire: true }); advance(1); assert.equal(score(a).active, true);
+});
+
 test('乱发数据不会弄坏房间', () => {
   const s = begin(pair()), r = s.lab.rng, M = s.room.match; const junk = ['', '{', 'null', '[]', '{"t":"go"}', '{"t":"set","mode":{}}', '{"t":"me","name":{"a":1},"skin":"x","look":[1]}', '{"t":"team","team":"9"}', '{"t":"pick","c":"r_ult"}', '{"t":"pick","u":[1]}', 'x'.repeat(5000)];
   for (let i = 0; i < 400; i++) { if (i % 2) s.b.tell(junk[i % junk.length]); else { const b = new Uint8Array(Math.floor(r() * 80)); for (let k = 0; k < b.length; k++) b[k] = r() * 256; b[0] = 1; s.b.tell(b.buffer); const n = 1 + (i % 5), f = new Uint8Array(10 + n * 14).map(() => r() * 256); f[0] = 1; f[1] = n; f.set([0, 0, i >> 8, i & 255], 2); s.b.tell(f.buffer); } s.lab.run(30); }
@@ -74,6 +149,16 @@ for (const [rtt, team, seed] of [[80, 0, 11], [170, 1, 12]]) test(`圣诞特供�
   s.lab.run(480000, () => { if (M.state === 'playing' && ++k % 100 === 0) for (const c of [s.a, s.b]) { const p = c.match.players[0], q = M.players[c.pid]; if (!p.alive || !q.alive) continue; n++; if (Math.hypot(p.x - q.x, p.z - q.z) > 7 * (rtt / 1000 + 0.12) + 1.2) far++; } return s.room.live; }); s.lab.run(800);
   assert.equal(M.state, 'over'); assert.ok(far / n < 0.03, `偏离过大 ${far}/${n}`); for (const c of [s.a, s.b]) { assert.equal(c.match.state, 'over'); assert.equal(c.match.winner, M.winner); same(c, M); assert.ok((c.match.stats.jumps || 0) / M.time < 0.5, `大偏差太多 ${c.match.stats.jumps}`); assert.ok(!c.match.projectiles.some((q) => !Number.isFinite(q.x))); assert.ok(c.events.some((e) => e.type === 'final')); }
   const ults = M.players.filter((p) => p.xs.ult); assert.ok(ults.length <= 1, '大招不止一个'); s.lab.run(300); s.a.tell({ t: 'go' }); s.lab.run(500); assert.ok(s.room.live); assert.equal(s.room.match.x.humans(), 6, '下一局重新分阵营');
+});
+
+test('圣诞特供：仅成功选择当前卡牌才算活跃', () => {
+  const s = begin(pair({ brain: '' }), 'xmas'), M = still(s), A = M.players[s.a.pid], m = s.a.conn.member;
+  s.lab.run(4000); hurt(M, M.players.find((p) => p.team === GHOUL), A);
+  const pick = (c) => s.room.message(s.a.conn, JSON.stringify({ t: 'pick', c }), s.lab.t);
+  const old = m.act, card = A.xs.offer[0]; assert.ok(old < s.room.n);
+  pick('invalid'); assert.equal(m.act, old);
+  pick(card); assert.equal(m.act, s.room.n);
+  const at = m.act; s.lab.run(200); pick(card); assert.equal(m.act, at);
 });
 
 test('圣诞特供：击倒后边打边选，对局不停；选别人的卡、没有的卡都无效；15 秒没选由电脑代选', () => {
