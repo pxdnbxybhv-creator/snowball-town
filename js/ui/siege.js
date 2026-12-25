@@ -83,7 +83,7 @@ export class SiegeHud {
       ...FAC_IDS.map(fac)];
   }
   _guns(s) {
-    return [h('p', { class: 'sg-note' }, L('四边各能装一座炮塔，每座管住身前 120 度，跟着塔身一起转。没人操作时会自动开火，但比你亲自上去打要慢、要偏。', 'One turret fits on each side. Each covers 120 degrees in front of it and turns with the tower. Left alone they fire by themselves, slower and less accurately than you would.')), ...s.guns.map((g, i) => {
+    return [h('p', { class: 'sg-note' }, L('四边各能装一座炮塔，每座管住身前 120 度，跟着塔身一起转。没人操作时会自动开火，威力约为新手的八成。', 'One turret fits on each side. Each covers 120 degrees in front of it and turns with the tower. Left alone they fire by themselves, at about 80% of what a beginner manages.')), ...s.guns.map((g, i) => {
       if (!g.kind) return h('div', { class: 'sg-side' }, h('h3', null, L(`${side(i)}，还空着`, `${side(i)}, empty`)), GUN_IDS.map((id) => this._row(ICON[id], nameOf(GUNS[id]), say(GUNS[id]), ...this._fund(`gun:${i}:${id}`, L('建造', 'Build')))));
       return h('div', { class: 'sg-side' }, h('h3', null, side(i)), this._row(ICON[g.kind], () => L(`${nameOf(GUNS[g.kind] || GUNS.hail)} ${g.lv} 级`, `${nameOf(GUNS[g.kind] || GUNS.hail)} Lv ${g.lv}`), () => (g.lv < GUN.lv.length ? L(`升级后伤害是一级的 ${GUN.lv[g.lv]} 倍`, `Next level hits ${GUN.lv[g.lv]}× as hard as level 1`) : L('已经是最高级了', 'Fully upgraded')), ...this._fund(`up:${i}`, L('升级', 'Upgrade')), this._sell('gun', i)));
     })];
@@ -133,6 +133,8 @@ export class SiegeHud {
       case 'foeHit': if (ev.victim === 0) { const x = ev.x - H.me.x, z = ev.z - H.me.z, l = Math.hypot(x, z) || 1; H.reticle.hurt(-x / l, -z / l, Math.min(1, ev.dmg / 60), t); H.jolt = t; } return true;
       case 'downed': H.feed([who(ev.p), h('span', null, L('倒下了', 'went down'))], mine); if (mine) { H.deadOn = [null, 0, true]; H.E.deadT.replaceChildren(ev.kind >= 0 ? L(`你被${MOBS[ev.kind].name}打倒了`, `A ${MOBS[ev.kind].en} knocked you down`) : L('你倒下了', 'You went down')); put(H.E.deadS, L('一会儿回到塔上，金币和武器都还在', 'You’ll be back on the tower with your coins and weapons')); show(H.E.dead, true); } return true;
       case 'towerHit': this.hitT = t; if (ev.hp < s.tower.hpMax * 0.3 && t - (this.lowT ?? -99) > 20) { this.lowT = t; H.call(L('防御塔快撑不住了！', 'The tower is about to fall!'), 'shield', 'red', 2); } return true;
+      case 'slide': H.call(L('塔檐的积雪滑落，冲开了周围的捣蛋鬼', 'Roof snow swept the tricksters away'), 'flake', '', 2.2); return true;
+      case 'fling': if (t - (this.flingT ?? -99) > 40) { this.flingT = t; H.tell(L('塔角把他们甩出去了！', 'The turning tower flung them off!'), 1.6, 'good'); } return true;
       case 'wave': { this.theme = ev.theme; const T = themeOf(ev.theme); H.call(L(`第 ${ev.n} 波，${T ? T.name : '捣蛋鬼来了'}`, `Wave ${ev.n}: ${T ? T.en : 'here they come'}`), 'snowman', '', 2.4); return true; }
       case 'cleared': H.call(L(`守住了第 ${ev.n} 波，每人得 ${ev.bonus} 金币`, `Wave ${ev.n} held! ${ev.bonus} coins each`), 'coin', 'gold', 2.8); return true;
       case 'fall': H.call(L('防御塔倒下了', 'The tower has fallen'), 'snowman', 'red', 3); return true;
@@ -165,7 +167,7 @@ export function siegeHelp(T) {
   return h('section', { class: 'xhelp ghelp' }, h('h3', null, ico('shield'), nameOf(T)), h('ul', { class: 'facts' },
     li('home', L('守住小镇中央的防御塔，塔倒下这一局就结束。每打退一波，都有一段时间修塔、建造和买东西。', 'Hold the tower in the middle of town. If it falls, the run ends. After every wave there’s time to repair, build and shop.')),
     li('coin', L('打倒捣蛋鬼得金币，各人的钱归各人。按 ', 'Tricksters drop coins, and everyone keeps their own. Press '), key('shop'), L(' 开商店；塔、平台和炮塔可以一起凑钱。', ' for the shop. The tower, platform and turrets can be paid for together.')),
-    li('aim', L('走到炮塔旁按 ', 'Walk up to a turret and press '), key('collect'), L(' 亲自操作。没人操作时它会自动开火，但打得慢一些。', ' to man it. Left alone it fires by itself, only slower.')),
-    li('rotate', L('站到塔中央按 ', 'Stand in the middle of the tower and press '), key('collect'), L(' 指挥：左右移动就能转动整座塔，炮塔和塔上的人都跟着转。每座炮塔只管身前 120 度，捣蛋鬼集中的那一边，要靠指挥把炮塔转过去。', ' to take the wheel. Move left or right to turn the whole tower, turrets, friends and all. Each turret covers only 120 degrees, so bring them round to where the crowd is.')),
+    li('aim', L('走到炮塔旁按 ', 'Walk up to a turret and press '), key('collect'), L(' 亲自操作。没人操作时它会自动开火，但威力约为新手的八成。', ' to man it. Left alone it fires by itself, at about 80% of what a beginner manages.')),
+    li('rotate', L('站到塔中央按 ', 'Stand in the middle of the tower and press '), key('collect'), L(' 指挥：左右移动就能转动整座塔，炮塔和塔上的人都跟着转。每座炮塔只管身前 120 度，捣蛋鬼集中的那一边，要靠指挥把炮塔转过去。转动的塔角还能把挤在塔脚的捣蛋鬼甩出去。', ' to take the wheel. Move left or right to turn the whole tower, turrets, friends and all. Each turret covers only 120 degrees, so bring them round to where the crowd is. The turning corners also fling away anyone crowding the foot of the tower.')),
     li('snowman', L('后面会有会飞的捣蛋鬼和巨人。陷阱和道具搭着用效果更好。', 'Fliers and giants turn up later. Traps and items work best in combination.'))));
 }

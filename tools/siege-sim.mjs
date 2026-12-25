@@ -45,7 +45,7 @@ export function duel(seed, kind, who, lv = 1, secs = 80) {
 
 const avg = (a) => (a.length ? a.reduce((x, y) => x + y, 0) / a.length : 0);
 export function summary(rs) {
-  const w = rs.map((r) => r.wave).sort((a, b) => a - b), src = {}; for (const r of rs) for (const k of ['arm', 'gun', 'auto', 'trap', 'item', 'mix', 'burn']) src[k] = (src[k] || 0) + r.sum[k]; const all = Object.values(src).reduce((a, b) => a + b, 0) || 1; for (const k in src) src[k] = Math.round((src[k] / all) * 100) + '%';
+  const w = rs.map((r) => r.wave).sort((a, b) => a - b), src = {}; for (const r of rs) for (const k of ['arm', 'gun', 'auto', 'trap', 'item', 'mix', 'burn', 'whirl', 'slide']) src[k] = (src[k] || 0) + (r.sum[k] || 0); const all = Object.values(src).reduce((a, b) => a + b, 0) || 1; for (const k in src) src[k] = Math.round((src[k] / all) * 100) + '%';
   const end = {}; for (const r of rs) end[r.theme] = (end[r.theme] || 0) + 1; return { n: rs.length, wave: { min: w[0], mid: w[w.length >> 1], avg: +avg(w).toFixed(1), max: w[w.length - 1] }, minutes: +(avg(rs.map((r) => r.time)) / 60).toFixed(1), down: +avg(rs.map((r) => r.down)).toFixed(1), src, coins: Math.round(avg(rs.map((r) => r.sum.coins))), peak: Math.max(...rs.map((r) => r.peak)), stuck: rs.reduce((a, r) => a + r.stuck, 0), end, faults: rs.flatMap((r) => r.faults).slice(0, 2) };
 }
 
