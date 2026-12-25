@@ -81,8 +81,10 @@ test('上炮塔：E 坐上去、再按离开，坐着不能走；边上的位置
   P[0].cmd.mz = 0; P[0].cmd.collect = true; run(m, 0.1); assert.equal(P[0].sg.gun, -1); assert.equal(S.guns[0].by, -1); S._enter(P[0], { gun: 0 }); fight(S); S.hurt(P[0], 9999, null); run(m, 0.05); assert.equal(P[0].alive, false); assert.equal(S.guns[0].by, -1); const ev = run(m, SIEGE.down(1) + 0.5); assert.ok(P[0].alive && Math.abs(P[0].y - TOWER.y) < 0.3, types(ev).join()); m.dispose();
 });
 
-test('有人操作才打得出全部威力：三种炮塔，托管都明显弱于新手水平的操作', () => {
-  for (const kind of GUN_IDS) for (const lv of [1, 4]) { const f = (who) => (duel(3, kind, who, lv, 40) + duel(4, kind, who, lv, 40)) / 2, auto = f('auto'), easy = f('easy'); assert.ok(auto > 1 && auto < easy * 0.75, `${kind} lv${lv} auto ${auto.toFixed(1)} easy ${easy.toFixed(1)}`); }
+test('托管炮塔的威力约为真人新手的八成，三种炮塔都不会超过新手', () => {
+  const f = (kind, who, lv) => { let s = 0; for (let k = 3; k < 10; k++) s += duel(k, kind, who, lv, 60); return s / 7; }, all = [];
+  for (const kind of GUN_IDS) for (const lv of [1, 4]) { const auto = f(kind, 'auto', lv), easy = f(kind, 'easy', lv), r = auto / easy; all.push(r); assert.ok(r > 0.62 && r < 0.97, `${kind} lv${lv} auto ${auto.toFixed(1)} easy ${easy.toFixed(1)}`); }
+  const avg = all.reduce((a, b) => a + b, 0) / all.length; assert.ok(avg > 0.72 && avg < 0.88, '平均 ' + avg.toFixed(2));
 });
 
 /** 转塔时用：让塔身直接转到某个角度，人和设施照规则跟着走 */

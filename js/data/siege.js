@@ -36,11 +36,11 @@ export const TOWER = {
 };
 
 // ---------- 炮塔（四边各一座） ----------
-// auto：托管时的射速倍率、转速、瞄准误差（弧度）、提前量；真人坐上去是满射速、满转速，自己瞄准
+// auto：托管时的射速倍率。用户定的标准：托管的威力是真人新手的八成（node tools/siege-sim.mjs duel 里 auto 与 easy 之比），改了这里的数字要重新量
 export const GUNS = {
-  hail: { id: 'hail', name: '冰雹机炮', en: 'Hail Gun', desc: '连发冰雹，打得远，最会打飞在天上的', den: 'Rapid hail with long reach. Best against flyers', cost: 120, up: [0, 150, 260, 420], range: 38, speed: 74, gravity: 3, dmg: 13, every: 0.115, spread: 0.012, heat: 0.021, air: true, slot: 7 },
-  mortar: { id: 'mortar', name: '雪球臼炮', en: 'Snow Mortar', desc: '抛出大雪球，一炸一大片；打不着天上的，也打不了脚下的', den: 'Lobs a big snowball that bursts wide. Cannot reach flyers or the tower foot', cost: 150, up: [0, 180, 300, 480], range: 44, min: 6.5, speed: 24, gravity: 22, dmg: 66, splash: 3.4, every: 1.25, spread: 0.008, heat: 0.17, air: false, slot: 8 },
-  beam: { id: 'beam', name: '极光射线', en: 'Aurora Ray', desc: '一道不断的冷光，会在附近几个之间跳，还能冻住他们；射程短', den: 'A steady cold ray that leaps between nearby tricksters and chills them. Short reach', cost: 170, up: [0, 200, 330, 520], range: 25, dmg: 46, every: 0.1, heat: 0.021, air: true, chain: [1, 2, 3, 4], chill: 16, slot: 9 },
+  hail: { id: 'hail', name: '冰雹机炮', en: 'Hail Gun', desc: '连发冰雹，打得远，最会打飞在天上的', den: 'Rapid hail with long reach. Best against flyers', cost: 120, up: [0, 150, 260, 420], auto: 0.58, range: 38, speed: 74, gravity: 3, dmg: 13, every: 0.115, spread: 0.012, heat: 0.021, air: true, slot: 7 },
+  mortar: { id: 'mortar', name: '雪球臼炮', en: 'Snow Mortar', desc: '抛出大雪球，一炸一大片；打不着天上的，也打不了脚下的', den: 'Lobs a big snowball that bursts wide. Cannot reach flyers or the tower foot', cost: 150, up: [0, 180, 300, 480], auto: 1, range: 44, min: 6.5, speed: 24, gravity: 22, dmg: 66, splash: 3.4, every: 1.25, spread: 0.008, heat: 0.17, air: false, slot: 8 },
+  beam: { id: 'beam', name: '极光射线', en: 'Aurora Ray', desc: '一道不断的冷光，会在附近几个之间跳，还能冻住他们；射程短', den: 'A steady cold ray that leaps between nearby tricksters and chills them. Short reach', cost: 170, up: [0, 200, 330, 520], auto: 0.525, range: 25, dmg: 46, every: 0.1, heat: 0.021, air: true, chain: [1, 2, 3, 4], chill: 16, slot: 9 },
 };
 export const GUN_IDS = ['hail', 'mortar', 'beam'];
 export const GUN = {
@@ -48,7 +48,8 @@ export const GUN = {
   arc: Math.PI / 3,                              // 炮口左右能转的半角：每座炮塔管 120 度，其余的方向靠转动塔身
   turn: 5.2, pitch: [-1.42, 1.25],                // 真人炮手的转速、俯仰范围
   man: 1.55,                                     // 有人操作时的伤害倍率：坐上去才发挥得出全部威力
-  auto: { rate: 0.27, turn: 1.7, err: 0.03, lead: 0.7, react: 0.45 },
+  // 托管：伤害倍率、转速、瞄准误差（弧度）、提前量、换目标要多久
+  auto: { dmg: 1.3, turn: 2.2, err: 0.022, lead: 0.85, react: 0.36 },
   helm: 1.25, mark: 1.18,                        // 有人指挥时的转速倍率；打被标记的目标的伤害倍率
   cool: 0.3, over: 2.2,                          // 每秒散热；过热后要停几秒
   up: 0.95, out: 0.35,                           // 炮口离平台的高度、炮塔中心比栏杆往外多少

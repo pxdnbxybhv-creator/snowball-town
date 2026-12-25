@@ -132,7 +132,7 @@ export class Siege {
 
   // ---------- 炮塔 ----------
   range(G) { return G.range * (1 + this.fac('scope')); }
-  gunDmg(g, manned) { return GUNS[g.kind].dmg * GUN.lv[g.lv - 1] * (manned ? GUN.man : 1); }
+  gunDmg(g, manned) { return GUNS[g.kind].dmg * GUN.lv[g.lv - 1] * (manned ? GUN.man : GUN.auto.dmg); }
   /** 打到 (tx,ty,tz) 需要的初速度；臼炮用固定仰角的抛物线 */
   _launch(G, from, tx, ty, tz, out) {
     if (G.id === 'beam') { const x = tx - from.x, y = ty - from.y, z = tz - from.z, l = (Math.hypot(x, y, z) || 1) / 200; out.x = x / l; out.y = y / l; out.z = z / l; return out; }
@@ -153,7 +153,7 @@ export class Siege {
     const q = g.target >= 0 ? this.mobs.get(g.target) : null; if (!q) { g.pitch += (0 - g.pitch) * Math.min(1, 2 * dt); const w = this.mid(g.id); g.yaw = wrapAngle(g.yaw + clamp(wrapAngle(w - g.yaw), -A.turn * 0.5 * dt, A.turn * 0.5 * dt)); return; }
     const d = Math.hypot(q.x - from.x, q.z - from.z), T = G.id === 'beam' ? 0 : G.id === 'mortar' ? 0.9 + d * 0.026 : d / G.speed, k = T * A.lead, v = this._launch(G, from, q.x + q.vx * k + (g.ex || 0) * d, q.y + (G.id === 'mortar' ? 0.2 : q.hh * 0.5) + (g.ey || 0) * d, q.z + q.vz * k - (g.ex || 0) * d, {});
     g.v = Math.hypot(v.x, v.y, v.z); const off = this._turn(g, v, dt, A.turn * (this.helm >= 0 ? GUN.helm : 1)); if (g.heat > 0.85) g.rest = true; if (g.heat < 0.25) g.rest = false;
-    if (off < 0.09 && t >= g.hold && t >= g.over && !g.rest) { g.on = true; this._shoot(g, G, null, A.rate); }
+    if (off < 0.09 && t >= g.hold && t >= g.over && !g.rest) { g.on = true; this._shoot(g, G, null, G.auto); }
   }
   /** 托管时挑目标：先打被标记的，再打离塔近的；每座炮塔只管自己转得到、看得见的 */
   _target(g, G, from) {
