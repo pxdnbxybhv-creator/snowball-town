@@ -14,6 +14,7 @@ import { ITEMS, MOODS, SLOTS } from '../js/data/outfits.js';
 import { randomLook } from '../js/core/progress.js';
 import { SIM_V, MAX_HUMANS, MAX_LAG, NET_MODES, SNAP_EVERY, SEND_EVERY, PREDICTED, PRIVATE, STAT, packSnap, packOwn, readInput } from '../js/net/proto.js';
 import { HostMatch } from './host.js';
+import { MatchReview } from './review.js';
 import { safeName } from './names.js';
 
 const HOLD = 45, STALE = 9, KEEP_Q = 4, AFTER = 1.5;   // 掉线保留席位（秒）；操作积压上限与裁剪后保留的条数；结束后多久停下
@@ -42,9 +43,9 @@ function validOrder(o) {
 }
 
 export class Room {
-  /** @param {{code:string, rand?:()=>number, changed?:(r:Room)=>void, open?:string, done?:(list:any[])=>void}} o changed：需要持久化的内容变了；open：公开匹配的房间，值为模式；done：打完一局后收到每名真人的结果（家园发金币用） */
-  constructor({ code, rand = Math.random, changed = () => {}, open = '', done = () => {} }) {
-    this.code = code; this.rand = rand; this.changed = changed; this.done = done; this.members = []; this.opts = { mode: 'team', level: 'normal' }; this.made = false;
+  /** @param {{code:string, rand?:()=>number, changed?:(r:Room)=>void, open?:string, done?:(list:any[])=>void, report?:(event:any)=>void}} o changed：需要持久化的内容变了；open：公开匹配的房间，值为模式；done：打完一局后收到每名真人的结果（家园发金币用）；report：只供服务端复核 */
+  constructor({ code, rand = Math.random, changed = () => {}, open = '', done = () => {}, report }) {
+    this.report = report; this.code = code; this.rand = rand; this.changed = changed; this.done = done; this.members = []; this.opts = { mode: 'team', level: 'normal' }; this.made = false;
     this.match = null; this.bots = null; this.world = null; this.acc = 0; this.last = 0; this.n = 0;
     this.id = 0; this.open = !!open; this.until = 0; this.now = 0; this.dues = []; if (open) { this.opts.mode = open; this.made = true; }
   }
@@ -103,12 +104,12 @@ export class Room {
     const host = m === this.host && (!this.open || (d.t === 'go' && this.online.length === 1));   // 公开匹配没有房主；只有一个人在等时可以提前开打
     if (d.t === 'set' && host && !this.live) { if (NET_MODES.includes(d.mode)) this._mode(d.mode); if (Object.hasOwn(DIFFICULTY, d.level)) this.opts.level = d.level; }
     else if (d.t === 'team' && !this.live && !this.open && this.opts.mode !== 'siege') m.team = d.team ? 1 : 0;
-    else if (d.t === 'pick') { if (this.live && m.pid >= 0 && this.match.pick(m.pid, d)) this._played(m); return; }
+    else if (d.t === 'pick') { if (this.live && m.pid >= 0 && this.match.pick(m.pid, d)) { this._played(m); this._observe('order', m); } return; }
     else if (d.t === 'sg') {
       const s = this.match?.siege, o = d.o;
       if (!s || m.pid < 0 || !validOrder(o) || !this._quota(m, now)) return;
       if (o.k === 'ready' && s.ready.has(m.pid) === (o.on !== false)) return;
-      if (s.order(m.pid, o) === '') this._played(m);
+      if (s.order(m.pid, o) === '') { this._played(m); this._observe('order', m, o, s.wave); }
       return;
     }
     else if (d.t === 'me') { Object.assign(m, this._face(d)); }
@@ -117,6 +118,11 @@ export class Room {
     else if (d.t === 'bye') { this.gone(conn, now); this._drop(m); this.changed(this); conn.close(1000, 'bye'); return; }
     else return;
     this.tell(); this.changed(this);
+  }
+  // 观察失败仅关闭本局的统计。照常处理输入、广播和结算。
+  _observe(method, ...args) {
+    try { this.review?.[method](...args); }
+    catch { this.review = null; console.error('本局后台复核已停用'); }
   }
   _played(m) { m.act = this.n; m.credit.active = true; }
   /** 无尽抵御里买东西、凑钱的操作：每秒最多十来次，多的不理 */
@@ -138,6 +144,7 @@ export class Room {
     const seats = Array(n).fill(null); for (const m of on) { let i = -1; for (let k = 0; k < n && i < 0; k++) if (!seats[k] && (solo || side[k] === m.team)) i = k; if (i < 0) i = seats.indexOf(null); seats[i] = m; m.pid = i; if (!solo) m.team = side[i]; }
     const pool = (a) => { a = [...a]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(this.rand() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; }, names = pool(BOT_NAMES.map((_, i) => i)), skins = pool(SKINS.map((s) => s.id));
     this.roster = seats.map((m, i) => ({ name: m ? m.name : '', nick: m ? -1 : names[i], team: side[i], skin: m ? m.skin : skins[i % skins.length], look: m ? m.look : randomLook(this.rand), human: !!m }));
+    this.review = new MatchReview(mode, this.report);
     this.world ||= new World(LAYOUT); this.id = (this.id % 250) + 1;
     this.match = new HostMatch({ world: this.world, layout: LAYOUT, mode, seed, rules: mode === 'xmas' || siege ? { level } : undefined, roster: this.roster.map((r) => ({ ...r, bot: !r.human && !siege })) }); if (siege) for (const p of this.match.players) if (!seats[p.id]) this.match.siege.quit(p); this.bots = siege ? { update() {}, seat() {} } : new Bots(this.match, level, seed + 1, { relative: mode === 'xmas' });
     this.acc = 0; this.last = now; this.n = 0; this.overT = 0; this.sig = ''; this.psig = ''; this.xsig = ''; this.gsig = {}; for (const m of this.members) { m.credit = null; Object.assign(m, fresh()); this._begin(m); } this.match.drain(); this.tell(); this.changed(this);
@@ -145,6 +152,7 @@ export class Room {
   _begin(m) {
     // 每次入座从当前击倒数算起。断线保留本局已挣的部分，电脑接管期间的战绩留在计分板。
     const M = this.match; m.credit ||= { ticks: 0, kos: 0, active: false }; m.k0 = M.players[m.pid].stats.ko;
+    this._observe('connect', m, M.players[m.pid]);
     m.sent = -1; m.osig = ''; if (M.x) this.roster.forEach((r, i) => { r.team = M.players[i].team; });   // 有人已经变成捣蛋鬼了
     m.conn.send(JSON.stringify({ t: 'begin', id: this.id, pid: m.pid, time: r3(M.time), mode: M.mode, level: this.opts.level, roster: this.roster, at: M.players.map((p) => [p.x, p.y, p.z, p.yaw].map(r3)), props: M.props.filter((q) => q.broken || q.hp < q.max).map((q) => [q.id, q.broken ? 0 : q.hp / q.max]) })); m.conn.send(this._slow(true));
   }
@@ -163,7 +171,7 @@ export class Room {
   }
   _leaveSeat(m) { if (!this.live || m.pid < 0) return; if (this.match.siege) this.match.siege.quit(this.match.players[m.pid]); this.bots.seat(m.pid, true); this._seat(m.pid, m, false); }
   _seat(i, m, human = true) { const r = this.roster[i], p = this.match.players[i]; Object.assign(r, { name: m.name, nick: -1, skin: m.skin, look: m.look, human }); p.name = m.name; p.skin = m.skin; p.look = m.look; this._cast({ t: 'seat', p: i, name: m.name, skin: m.skin, look: m.look, human }, m); }
-  stop() { if (this.match) this.match.dispose(); this.match = null; this.bots = null; for (const m of this.members) m.pid = -1; }
+  stop() { this.review = null; if (this.match) this.match.dispose(); this.match = null; this.bots = null; for (const m of this.members) m.pid = -1; }
 
   // ---------- 操作 ----------
   _input(m, data) {
@@ -177,6 +185,7 @@ export class Room {
   _skip(m) { const a = m.queue.shift(), b = m.queue[0]; for (const k of this.match.x ? ['jump', 'upgrade', 'reload', 'aim', 'collect'] : this.match.siege ? ['jump', 'upgrade', 'reload', 'collect'] : ['jump', 'upgrade', 'reload']) b[k] ||= a[k]; if (b.slot < 0) b.slot = a.slot; m.ack = a.seq; }
   _feed(m) {
     const p = this.match.players[m.pid], q = m.queue.shift();
+    this._observe('input', this.n, m, this.match, p, q);
     if (q) {
       m.ack = q.seq; m.idle = 0;
       // 等待复活、倒计时和镜头转动可保留公开房座位，但不能单独作为参战依据。
@@ -209,7 +218,7 @@ export class Room {
         if (count) { m.credit.ticks++; m.credit.kos += Math.max(0, p.stats.ko - m.k0); m.k0 = p.stats.ko; }
       }
       this._events(M.drain()); if (M.x) this._own(); if (this.n % SNAP_EVERY === 0) this._snap(); if (this.n % 6 === 0) this._slowTick();
-      if (M.state === 'over' && (this.overT += TICK) > AFTER) { this.done(this._scores()); this.stop(); this.members = this.members.filter((m) => m.conn); this.until = now + AGAIN; this.tell(); this.changed(this); }
+      if (M.state === 'over' && (this.overT += TICK) > AFTER) { this._observe('finish', this.members); this.done(this._scores()); this.stop(); this.members = this.members.filter((m) => m.conn); this.until = now + AGAIN; this.tell(); this.changed(this); }
       if (this.open && this.live && this.n % 60 === 0) this._idle(now);
     }
   }
@@ -222,6 +231,7 @@ export class Room {
     });
   }
   _events(list) {
+    this._observe('events', this.n, this.members, this.match, list);
     const out = []; let end = false;
     for (const e of list) { if (e.type === 'step') continue; for (const k in e) if (typeof e[k] === 'number' && k !== 'q') e[k] = r3(e[k]); if (e.type === 'end') end = true; out.push(e); }
     if (end) this._slowTick(true); if (!out.length) return;
