@@ -73,8 +73,22 @@ export class House {
   left(id) { const M = this.me; if (!M) return 0; const l = this.view?.edit ? this.view.edit.list : M.lay; let n = M.own[id] || 0; for (const o of l) if (o.i === id) n--; return n; }
 
   // ---------- 单机对局的金币 ----------
-  /** 联机对局由服务器自己结算；单机由页面报上去，服务器有每日上限和最短间隔 */
-  async solo({ mode, won, kos }) { this.pay = null; if (!this.ready || !(await this.link.ensure())) return; const r = await this.link.post('solo', { mode, won, kos }); if (r.ok) { this.pay = { k: 'pay', n: r.got, cap: r.cap, at: Date.now() }; this.ui?.paid(this.pay); } }
+  /** 不阻塞开局。开局和结算都绑定到同一局，慢响应不会覆盖下一场的结算栏。 */
+  async beginSolo(match) {
+    if (!(await this.link.ensure()) || this.game.match !== match) return null;
+    const r = await this.link.post('begin', { mode: match.mode }, true);
+    return r.ok ? r.ticket : null;
+  }
+  async solo(match, round) {
+    const ticket = await round;
+    if (!ticket) return;
+    const r = await this.link.post('solo', { mode: match.mode, ticket });
+    if (this.game.match !== match || this.game.state !== 'results') return;
+    if (r.ok) {
+      this.pay = { k: 'pay', n: r.got, cap: r.cap, at: Date.now() };
+      this.ui?.paid(this.pay);
+    } else this.ui?.why(r);
+  }
   update(dt) { const v = this.view; if (!v) return; v.update(dt); this.thumbs.update(); }
   swatch(i) { const s = SKINS[i] || SKINS[0]; return `--a:${s.jacket};--b:${s.scarf}`; }
 }

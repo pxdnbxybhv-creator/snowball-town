@@ -5,6 +5,7 @@ import crypto from 'node:crypto';
 import { ITEM, STARTER, CAPS, HOME_V, ROOM } from '../js/data/furniture.js';
 import { PET, FOOD, CARE, fullness } from '../js/data/pets.js';
 import { dayOf, CHECK, PAY, GAMES, GAME_CAP, GAME_GAP, coinsFor, GIFT, SOCIAL, WORDS, EMOTES } from '../js/data/home.js';
+import { arcadeScore } from '../js/data/arcade.js';
 import { checkLayout, ENTRY } from '../js/home/place.js';
 import { MODES } from '../js/config.js';
 import { face } from './room.js';
@@ -24,7 +25,7 @@ export class Limit {
 export class Home {
   /** @param {{store:any, now?:()=>number}} o */
   constructor({ store, now = Date.now }) {
-    this.store = store; this.now = now; this.recs = store.recs; this.keys = new Map(); this.limit = new Limit(); this.conns = new Map(); this.houses = new Map(); this.grants = new Map(); this.recent = new Map(); this.nid = 0; this.swept = 0;
+    this.store = store; this.now = now; this.recs = store.recs; this.keys = new Map(); this.limit = new Limit(); this.conns = new Map(); this.houses = new Map(); this.grants = new Map(); this.rounds = new Map(); this.nid = 0; this.swept = 0;
     const t = now(), dead = []; for (const r of this.recs.values()) if (r.blank && t - r.seen > BLANK) dead.push(r.u); else this.keys.set(r.h, r); if (dead.length) store.drop(dead);   // 三十天没回来、什么都没做过的空账号不留
   }
   /** 凭证 → 账号；没有就返回 null */
@@ -77,13 +78,33 @@ export class Home {
   }
   async _save(recs, body, token = '', r = null) { const line = r ? { me: this.me(r), ...body } : body; if (!(await this.store.commit(recs))) return { status: 503, body: { ok: false, why: 'save' } }; return { status: 200, body: { ok: true, ...line }, token }; }
 
-  /** 联机对局结束：list 为 [{ uid, won, kos, secs }]。两名以上不同账号才算联机奖励，否则算单机那一份 */
+  /** 联机对局结束：list 为 [{ uid, won, kos, secs, active }]。两名以上不同账号才算联机奖励，否则算单机那一份 */
   matchDone(list) {
-    const l = list.filter((x, i) => x.uid && this.recs.has(x.uid) && list.findIndex((y) => y.uid === x.uid) === i), kind = l.length > 1 ? 'online' : 'solo', recs = [];
-    const say = []; for (const x of l) { if (x.secs < PAY.online.need) continue; const r = this.recs.get(x.uid), n = this._pay(r, kind, x); delete r.blank; recs.push(r); say.push([r, n]); }
+    // 先确认有效参与，再按不同账号数分档。同一账号多开只结算一次。
+    const eligible = new Map();
+    for (const x of list) {
+      if (!this.recs.has(x.uid) || x.active !== true || !Number.isFinite(x.secs) || x.secs < PAY.online.need) continue;
+      if (!eligible.has(x.uid)) eligible.set(x.uid, x);
+    }
+    const kind = eligible.size > 1 ? 'online' : 'solo', recs = [], say = [];
+    for (const [uid, x] of eligible) {
+      const r = this.recs.get(uid), n = this._pay(r, kind, { won: x.won === true, kos: int(x.kos, 0, PAY[kind].kos) });
+      delete r.blank; recs.push(r); say.push([r, n]);
+    }
     if (recs.length) this.store.commit(recs).then((ok) => { if (ok) for (const [r, n] of say) this._tell(r.u, { k: 'pay', n, cap: !n }); });
   }
   _pay(r, kind, x) { const p = PAY[kind], d = this._day(r), n = Math.min(p.cap - (d[kind] || 0), p.play + (x.won ? p.win : 0) + Math.min(p.kos, x.kos) * p.ko); const got = Math.max(0, n); d[kind] = (d[kind] || 0) + got; r.c += got; return got; }
+
+  /** 同一个账号只能有一局待领。凭据只放在内存里，发奖时间和金币一起存档。 */
+  _takeRound(r, ticket, kind, id, t) {
+    const round = this.rounds.get(r.u);
+    if (!round || ticket !== round.ticket || kind !== round.kind || id !== round.id) return null;
+    this.rounds.delete(r.u);  // 同步消费，先于计分和异步写盘
+    return t >= round.start && t < round.expires ? round : null;
+  }
+  _atGame(r, g) {
+    return r.lay.some((o) => ITEM[o.i].game === g) && [...(this.conns.get(r.u) || [])].some((c) => c.house?.uid === r.u);
+  }
 
   // ---------- 在线连接 ----------
   /** 一条 /home 连接接进来；同一账号最多三个页面 */
@@ -129,14 +150,14 @@ export class Home {
   /** 大约每 120 毫秒一次：把动过的人的位置发给同屋的人 */
   tick() {
     for (const H of this.houses.values()) { if (H.folk.size < 2) continue; const l = []; for (const c of H.folk) if (c.moved) { c.moved = false; const b = c.body; l.push([c.id, +b.x.toFixed(2), +b.z.toFixed(2), +b.yaw.toFixed(2), b.s]); } if (l.length) this._cast(H, { t: 'mv', l }); }
-    const t = this.now(); if (t - (this.old || 0) > 60e3) { this.old = t; for (const m of [this.grants, this.knocks || this.grants]) for (const [k, v] of m) if (v < t) m.delete(k); for (const [k, v] of this.recent) if (t - v > 600e3) this.recent.delete(k); }
+    const t = this.now(); if (t - (this.old || 0) > 60e3) { this.old = t; for (const m of [this.grants, this.knocks || this.grants]) for (const [k, v] of m) if (v < t) m.delete(k); for (const [uid, round] of this.rounds) if (t >= round.expires) this.rounds.delete(uid); }
   }
   /** 最近三分钟在屋里走动过的人数：自动更新时别打断他们 */
   busy() { const t = this.now(); let n = 0; for (const H of this.houses.values()) for (const c of H.folk) if (t - c.act < 180e3) n++; return n; }
 
   // ---------- 好友 ----------
   _befriend(a, b) { for (const [x, y] of [[a, b], [b, a]]) { x.inq = x.inq.filter((u) => u !== y.u); x.outq = x.outq.filter((u) => u !== y.u); if (!x.fr.includes(y.u)) x.fr.push(y.u); delete x.no[y.u]; } }
-  _gap(key, ms, t) { if (t - (this.recent.get(key) ?? -1e15) < ms) return false; this.recent.set(key, t); return true; }
+
 }
 
 /** 每个操作：返回字符串表示不行的原因；返回对象表示成功，recs 为改动过的账号（省略时只有自己） */
@@ -163,10 +184,40 @@ const VERBS = {
   },
   pat(r, d) { const p = r.pets.find((x) => x.id === d.id); if (!p) return 'item'; const m = (this._day(r).pat ||= {}); if ((m[p.id] || 0) >= CARE.pats) return { recs: [] }; m[p.id] = (m[p.id] || 0) + 1; p.lv += CARE.patLove; return { up: true }; },
   // —— 金币
-  solo(r, d, t) { if (!has(MODES, d.mode)) return 'item'; if (!this._gap('s' + r.u, PAY.solo.gap, t)) return 'soon'; const got = this._pay(r, 'solo', { won: d.won === true, kos: int(d.kos, 0, 99) }); return { got, cap: !got }; },
+  begin(r, d, t) {
+    const game = Object.hasOwn(d, 'g');
+    if (game === Object.hasOwn(d, 'mode')) return 'item';  // 两种开局只能选一种
+    if (game ? !has(GAMES, d.g) : !has(MODES, d.mode)) return 'item';
+    if (game && !this._atGame(r, d.g)) return 'own';
+    const ticket = crypto.randomBytes(16).toString('hex'), seed = game ? crypto.randomInt(2 ** 32) : undefined;
+    this.rounds.set(r.u, { ticket, seed, kind: game ? 'game' : 'solo', id: game ? d.g : d.mode,
+      start: t, expires: t + (game ? 30 * 60e3 : 6 * 3600e3) });
+    return { recs: [], ticket, seed };
+  },
+  solo(r, d, t) {
+    if (!has(MODES, d.mode)) return 'item';
+    const round = this._takeRound(r, d.ticket, 'solo', d.mode, t);
+    if (!round) return 'round';
+    if (t - round.start < PAY.solo.need * 1000) return 'short';
+    if (t - (r.lastSolo ?? -Infinity) < PAY.solo.gap) return 'soon';
+    // 本地模拟无法证明胜负或击倒数，只有服务器实际模拟的房间才给战绩加成。
+    const got = this._pay(r, 'solo', { won: false, kos: 0 });
+    if (got) r.lastSolo = t;
+    return { got, cap: !got };
+  },
   game(r, d, t) {
-    if (!has(GAMES, d.g) || !Number.isFinite(d.score)) return 'item'; if (!r.lay.some((o) => ITEM[o.i].game === d.g)) return 'own'; const got0 = coinsFor(d.g, d.score); if (!got0) return { recs: [], got: 0 }; if (!this._gap('g' + r.u, GAME_GAP, t)) return 'soon';
-    const y = this._day(r), got = Math.max(0, Math.min(got0, GAME_CAP - (y.game || 0))); y.game = (y.game || 0) + got; r.c += got; return { got, cap: !got };
+    if (!has(GAMES, d.g)) return 'item';
+    const round = this._takeRound(r, d.ticket, 'game', d.g, t);
+    if (!round) return 'round';
+    if (!this._atGame(r, d.g)) return 'own';
+    if (t - (r.lastGame ?? -Infinity) < GAME_GAP) return 'soon';
+    const score = arcadeScore(d.g, round.seed, d.actions, t - round.start);
+    if (!Number.isSafeInteger(score) || score < 0) return 'round';
+    const amount = coinsFor(d.g, score);
+    if (!amount) return { recs: [], got: 0, cap: false };
+    const y = this._day(r), got = Math.max(0, Math.min(amount, GAME_CAP - (y.game || 0)));
+    if (got) { y.game = (y.game || 0) + got; r.c += got; r.lastGame = t; }
+    return { got, cap: !got };
   },
   // —— 好友
   find(r, d, t) {

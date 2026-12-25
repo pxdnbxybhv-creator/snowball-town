@@ -6,11 +6,11 @@ export const dayOf = (now) => Math.floor((now + 8 * HOUR) / (24 * HOUR));
 export const CHECK = [60, 70, 80, 90, 100, 120, 200];
 /**
  * 对局金币。online：两名以上真人的联机局，由服务器结算；solo：单机，或联机但只有自己一个真人。
- * play 打完一局，win 获胜再加，ko 每次击倒（最多算 kos 次），cap 每天上限，need 至少在场多少秒，gap 两次领取至少隔多久
+ * play 参与奖，win 服务器模拟的对局获胜再加，ko 每次击倒（最多算 kos 次），cap 每天上限，need 至少在场多少秒，gap 两次领取至少隔多久
  */
 export const PAY = {
   online: { play: 40, win: 40, ko: 3, kos: 15, cap: 600, need: 45 },
-  solo: { play: 15, win: 15, ko: 1, kos: 10, cap: 200, gap: 60e3 },
+  solo: { play: 15, win: 15, ko: 1, kos: 10, cap: 200, need: 45, gap: 60e3 },
 };
 /** 家具小游戏：coins = 分数 ÷ per，每局最多 max；所有小游戏合计每天 GAME_CAP */
 export const GAME_CAP = 120, GAME_GAP = 12e3;
