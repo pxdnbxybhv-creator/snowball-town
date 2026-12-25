@@ -24,6 +24,7 @@ export class Input {
     this.look = { x: 0, y: 0 };    // 本帧累计视角增量（弧度，未乘瞄准减速）
     this.stick = { x: 0, y: 0 };
     this.slotReq = -1; this.wheel = 0;
+    this.edge = 0;                 // 鼠标没锁定时，停在屏幕左右边缘持续转动：-1（左）到 1（右）
     this.aimToggle = false;
     this.scores = false; /** 滚轮轮换的武器，由 main.js 提供 @type {(p:any)=>number[]} */ this.slots = (p) => Array.from({ length: p.tier + 1 }, (_, i) => i);
     this.pad = { mx: 0, my: 0, lx: 0, ly: 0, b: {} };
@@ -35,25 +36,34 @@ export class Input {
     this._bind();
   }
 
-  setMode(m) { if (m !== this.mode) { this.mode = m; this.onMode(m); } }
+  setMode(m) { if (m !== this.mode) { this.mode = m; if (m !== 'kbm') this._free(); this.onMode(m); } }
 
   enable(on) {
     this.enabled = on;
     this.held.clear(); this.touchHeld.clear(); this.stick.x = this.stick.y = 0; this.look.x = this.look.y = 0; this.slotReq = -1; this.aimToggle = false; this.scores = false;
     this._stickId = this._lookId = undefined; this._knob(0, 0, false);
+    this._free(); this._wantLock = false;
     document.querySelectorAll('[data-act].on').forEach((e) => e.classList.remove('on'));
     if (!on && document.pointerLockElement) document.exitPointerLock();
   }
 
-  lock() {
+  /** 锁定鼠标；锁不上也能转视角（见 mousemove），所以失败不用另外处理 */
+  lock(retry = false) {
     if (this.mode !== 'kbm' || document.pointerLockElement === this.canvas || !this.canvas.requestPointerLock) return;
-    try { const r = this.canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch { /* 不支持时用拖动 */ }
+    if (this._esc) { this._wantLock = true; return; }   // Esc 还按着时锁上，火狐会随即解锁并弹出暂停
+    this._retrying = retry; this._byClick = false;
+    try { const r = this.canvas.requestPointerLock(); if (r && r.catch) r.catch(() => {}); } catch { /* 不支持时直接跟随鼠标 */ }
   }
+
+  /** 忘掉没锁定时记下的鼠标位置，下一次移动重新起算 */
+  _free() { this._mx = this._my = undefined; this.edge = 0; }
 
   _bind() {
     const w = window, c = this.canvas;
+    w.addEventListener('keydown', (e) => { if (e.code === 'Escape') this._esc = true; }, true);
+    w.addEventListener('keyup', (e) => { if (e.code !== 'Escape') return; this._esc = false; if (this._wantLock) { this._wantLock = false; if (this.enabled && !this.free) this.lock(); } }, true);
     w.addEventListener('keydown', (e) => {
-      if (!this.enabled) return;
+      if (!this.enabled || (e.code === 'Escape' && e.defaultPrevented)) return;   // 暂停菜单已经用这次 Esc 返回了游戏
       const tag = /** @type {HTMLElement} */ (e.target)?.tagName; if (tag === 'INPUT' || tag === 'SELECT') return;
       if (e.code === 'Escape' && (this.free || this.placing)) { e.preventDefault(); if (!e.repeat) this.onAct('close'); return; }
       if (this.siege && !e.repeat) { const i = ITEM_KEYS.indexOf(e.code); if (e.code === 'KeyB') this.onAct('shop'); else if (e.code === 'KeyN') this.onAct('ready'); else if (i >= 0) this.onAct('item', ITEM_IDS[i]); }
@@ -67,28 +77,37 @@ export class Input {
       if (e.code === 'Digit5') this.slotReq = SLOT_NADE;
     });
     w.addEventListener('keyup', (e) => { const k = KEYS[e.code]; if (k) this.held.delete(k); });
-    w.addEventListener('blur', () => { this.held.clear(); });
+    w.addEventListener('blur', () => { this.held.clear(); this._free(); this._esc = this._wantLock = false; });
     c.addEventListener('mousedown', (e) => {
       if (!this.enabled || this._recentTouch()) return;
-      this.setMode('kbm'); if (this.free) { this.onAct('close'); return; }   // 点商店外面就关上
-      if (document.pointerLockElement !== c) { this.lock(); this._drag = true; if (c.requestPointerLock && !this._noLock) return; }
+      this._esc = false; this.setMode('kbm'); if (this.free) { this.onAct('close'); return; }   // 点商店外面就关上
+      if (document.pointerLockElement !== c) { this.lock(); this._byClick = true; this._drag = true; if (c.requestPointerLock && !this._noLock) return; }
       if (e.button === 0) { this.held.add('fire'); this.fireTap = true; } if (e.button === 2) this.held.add('aim');
     });
     w.addEventListener('mouseup', (e) => { this._drag = false; if (e.button === 0) this.held.delete('fire'); if (e.button === 2) this.held.delete('aim'); });
     w.addEventListener('mousemove', (e) => {
-      if (!this.enabled || this._recentTouch()) return;
-      if (document.pointerLockElement === c || this._drag) {
-        const k = 0.0021 * this.settings.sens;
-        this.look.x -= clamp(e.movementX, -400, 400) * k; this.look.y -= clamp(e.movementY, -400, 400) * k * (this.settings.invertY ? -1 : 1);
-      }
+      if (!this.enabled || this._recentTouch()) return this._free();
+      if (document.pointerLockElement === c) return this._turn(e.movementX, e.movementY);
+      // 没锁定（浏览器拒绝、不支持，或还没点过画面）：不用按键，鼠标在画面上移动就转视角
+      if (this.free || (e.target !== c && !this._drag)) return this._free();
+      if (this._mx !== undefined) this._turn(e.clientX - this._mx, e.clientY - this._my);
+      this._mx = e.clientX; this._my = e.clientY;
+      const z = Math.max(48, innerWidth * 0.08);
+      this.edge = clamp((e.clientX - (innerWidth - z)) / z, 0, 1) - clamp((z - e.clientX) / z, 0, 1);
     });
+    document.addEventListener('mouseout', (e) => { if (!e.relatedTarget) this._free(); });   // 鼠标移出窗口
     c.addEventListener('contextmenu', (e) => e.preventDefault());
     c.addEventListener('wheel', (e) => { if (this.enabled) { e.preventDefault(); this.wheel += Math.sign(e.deltaY); } }, { passive: false });
     document.addEventListener('pointerlockchange', () => {
-      if (document.pointerLockElement === c) this._locked = true;
+      this._free();
+      if (document.pointerLockElement === c) { this._locked = true; this._noLock = false; }
       else if (this._locked) { this._locked = false; if (this.enabled && this.mode === 'kbm' && !this.free) this.onPause(this.placing ? 'key' : 'unlock'); }
     });
-    document.addEventListener('pointerlockerror', () => { this._noLock = true; });
+    document.addEventListener('pointerlockerror', () => {
+      if (this._byClick) this._noLock = true;   // 点了画面还锁不上：之后的点击照常开火
+      // Chrome 在按 Esc 解锁后约 1 秒内拒绝重新锁定（点“继续”太快就会碰上）：点击的授权还在，过一会儿补锁一次
+      if (!this._retrying && navigator.userActivation?.isActive) setTimeout(() => { if (this.enabled && !this.free) this.lock(true); }, 1300);
+    });
     document.addEventListener('visibilitychange', () => { if (document.hidden && this.enabled) this.onPause('hidden'); });
 
     // 触屏与 Apple Pencil：用 Pointer 事件（部分 iOS Safari 的 TouchList 不可遍历，不能依赖 touch 事件）
@@ -102,6 +121,12 @@ export class Input {
       const act = this._act(e.target); if (!act) return;
       e.preventDefault(); this._press('m', act); w.addEventListener('mouseup', () => this._release('m'), { once: true });
     });
+  }
+
+  /** 鼠标移动了这么多像素 */
+  _turn(dx, dy) {
+    const k = 0.0021 * this.settings.sens;
+    this.look.x -= clamp(dx, -400, 400) * k; this.look.y -= clamp(dy, -400, 400) * k * (this.settings.invertY ? -1 : 1);
   }
 
   _recentTouch() { return performance.now() - (this._lastTouch || -1e9) < 700; }
@@ -208,6 +233,7 @@ export class Input {
   poll(dt, player) {
     if (!this.enabled) return { mx: 0, mz: 0, fire: false, aim: false, jump: false, collect: false, reload: false, upgrade: false, slot: -1 };
     this._pollPad(dt);
+    if (this.edge && !this.free && document.pointerLockElement !== this.canvas) this.look.x -= this.edge * 2.4 * this.settings.sens * dt;
     let mx = this.stick.x + this.pad.mx, mz = -this.stick.y - this.pad.my;
     if (this.held.has('r')) mx += 1; if (this.held.has('l')) mx -= 1; if (this.held.has('f')) mz += 1; if (this.held.has('b')) mz -= 1;
     const l = Math.hypot(mx, mz); if (l > 1) { mx /= l; mz /= l; }

@@ -26,6 +26,7 @@ export class UI {
     addEventListener('resize', () => this._resize()); addEventListener('orientationchange', () => setTimeout(() => this._resize(), 260));
     addEventListener('keydown', (e) => this._key(e)); addEventListener('keyup', (e) => this.stack[this.stack.length - 1]?.ctl?.up?.(e)); addEventListener('pointerdown', () => root.classList.remove('padnav', 'keynav'), true);
     document.addEventListener('pointerlockerror', () => { this.lockFails = (this.lockFails || 0) + 1; if (this.lockFails > 2) this.noLockHint = true; });
+    document.addEventListener('pointerlockchange', () => { if (document.pointerLockElement) { this.lockFails = 0; this.noLockHint = false; } });   // 锁上过就说明只是一时被拒
     this.view0 = ''; this.shift = { x: 0, y: 0, z: 1 };
     document.fonts?.addEventListener?.('loadingdone', () => { this.view0 = ''; });   // 字体到位后面板高度会变，重算画面平移
   }
