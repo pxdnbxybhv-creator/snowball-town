@@ -3,7 +3,7 @@
 import * as THREE from 'three';
 import { clamp, damp, dampAngle, lerp, smooth, wrapAngle, TAU } from '../core/util.js';
 import { glowMesh, setLean } from '../map/dynamic.js';
-import { TOWER, GUN, MOB, TRAPS, SIDES, MOBS } from '../data/siege.js';
+import { TOWER, towerAt, GUN, MOB, TRAPS, SIDES, MOBS } from '../data/siege.js';
 import { ACT } from '../sim/siegemob.js';
 import { makePalette } from './char/material.js';
 import { B } from './char/rig.js';
@@ -127,7 +127,7 @@ export class SiegeView {
     if (!this.g || match !== this.match) return; const s = match.siege, T = s.tower, t = (this.time += dt), H = this.many; this._gi = 0; this.rib.userData.k = 0;
     // 塔身：整座一起转；脚下的轨道不动
     const turn = s.rturn ?? s.turn, was = this.turn; this.turn = turn; this.body.rotation.y = turn; this._sn = Math.sin(turn); this._cs = Math.cos(turn); this.rate = dt > 0 ? damp(this.rate || 0, wrapAngle(turn - was) / dt, 10, dt) : this.rate || 0;
-    const key = `${T.lv}:${s.half}`; if (key !== this.towerKey) { this.towerKey = key; const g = G.towerGeo(T.lv, s.half), r = G.trackGeo(s.half); if (this.tower) { this.tower.geometry.dispose(); this.tower.geometry = g; this.track.geometry.dispose(); this.track.geometry = r; } else { this.tower = this.one(g); this.body.add(this.tower); this.track = this.one(r); this.track.castShadow = false; this.g.add(this.track); } }
+    const tl = Math.min(T.lv, TOWER.hp.length), key = `${tl}:${s.half}`; if (key !== this.towerKey) { this.towerKey = key; const g = G.towerGeo(tl, s.half), r = G.trackGeo(s.half); if (this.tower) { this.tower.geometry.dispose(); this.tower.geometry = g; this.track.geometry.dispose(); this.track.geometry = r; } else { this.tower = this.one(g); this.body.add(this.tower); this.track = this.one(r); this.track.castShadow = false; this.g.add(this.track); } }
     for (let i = 0; i < 4; i++) { this._gun(i, s, match, dt); this._fac(i, s); }
     // 指挥位：立柱站在指挥的人面前，没人时朝着塔身的正面；塔身转多快，手轮就滚多快
     const hp = s.helm >= 0 ? match.players[s.helm] : null; this.helmYaw = dampAngle(this.helmYaw, hp ? (hp.ryaw ?? hp.yaw) - turn : 0, 12, dt); this.helm.rotation.y = this.helmYaw; this.roll = wrapAngle(this.roll + this.rate * dt * 5); this.wheel.rotation.set(Math.PI / 2 - 0.35, 0, 0); this.wheel.rotateY(this.roll); this._ring(0, TOWER.y + 0.05, 0, 1.05, [0.95, 0.62, 0.2], hp ? 0.9 : 0.35);
@@ -151,7 +151,7 @@ export class SiegeView {
   _pivot(i, s) { const D = SIDES[i], h = s.half + GUN.out, q = this._out(D.x * h, D.z * h), o = this._pv || (this._pv = {}); o.x = q.x; o.y = TOWER.y + GUN.up; o.z = q.z; return o; }
 
   _gun(i, s, match, dt) {
-    const g = s.guns[i], v = this.guns[i], open = i < TOWER.guns[s.tower.lv - 1], key = g.kind ? `${g.kind}${g.lv}` : open ? 'spot' : '', D = SIDES[i];
+    const g = s.guns[i], v = this.guns[i], open = i < towerAt(TOWER.guns, s.tower.lv), key = g.kind ? `${g.kind}${g.lv}` : open ? 'spot' : '', D = SIDES[i];
     if (v.key !== key) {
       for (const m of v.geo) { m.removeFromParent(); m.geometry.dispose(); } v.geo = []; if (v.yaw) v.yaw.removeFromParent(); v.yaw = v.barrel = v.base = null; const first = v.key !== null; v.key = key; v.popT = first ? 0 : 9;
       if (key) { v.base = this.one(g.kind ? G.gunBaseGeo(g.lv) : G.gunSpotGeo()); v.base.rotation.y = D.yaw; v.geo.push(v.base); this.body.add(v.base); }

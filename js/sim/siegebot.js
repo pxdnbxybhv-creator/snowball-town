@@ -2,7 +2,7 @@
 // 复用 bots.js 的 Brain 存放难度与随机数，自己决定：备战时买什么、打起来站哪里、瞄准谁。
 import { PLAYER, WEAPONS } from '../config.js';
 import { clamp, wrapAngle } from '../core/util.js';
-import { GUNS, GUN_IDS, GUN, ARMS, ARM, COAT, CORE_IDS, TRAPS, ITEMS, TOWER, SIDES, themeOf } from '../data/siege.js';
+import { GUNS, GUN_IDS, GUN, ARMS, ARM, COAT, CORE_IDS, TRAPS, ITEMS, TOWER, towerAt, SIDES, themeOf } from '../data/siege.js';
 import { Flow } from './siegeflow.js';
 
 const EYE = PLAYER.eye;
@@ -22,8 +22,10 @@ export function siegeBrain(b, dt, t) {
   aim(b, G, S, p, c, dt, t); if (p.sg.helm || (p.sg.gun >= 0 && S.helm < 0 && O.steer !== false)) steer(b, G, S, p, c, t);
 }
 
-/** 转塔：挑一个让炮塔照顾到最多捣蛋鬼的角度。在指挥时四座炮塔都算，自己坐在炮塔上时只算自己这座 */
+/** 转塔：塔脚下围了几个人就一直转，用塔角把他们甩出去；平时挑一个让炮塔照顾到最多捣蛋鬼的角度。在指挥时四座炮塔都算，自己坐在炮塔上时只算自己这座 */
 function steer(b, G, S, p, c, t) {
+  if (t >= (G.whT || 0)) { G.whT = t + 0.5; let k = 0; for (const q of S.mobs.list) if (!q.T.boss && !q.T.air && q.state === 'go' && S.wall(q.x, q.z) < 2.8) k++; G.whirl = k >= (b.sk.think > 0.5 ? 4 : 2) ? G.whirl || (b.rng() < 0.5 ? 1 : -1) : 0; }
+  if (G.whirl) { c.mx = G.whirl; return; }
   if (t >= (G.stT || 0)) {
     G.stT = t + 0.5 + b.rng() * 0.3; let best = 0, bs = -1; const L = S.mobs.list, guns = S.guns.filter((g) => g.kind && (p.sg.helm || g.id === p.sg.gun));
     for (let i = 0; i < 24; i++) {
@@ -91,7 +93,7 @@ function build(b, G, S, p, t, O) {
   const n = S.guns.filter((g) => g.kind).length, want = Math.min(4, 1 + Math.floor(w / 2)); for (const g of S.guns) { if (!g.kind) { if (n < want + 1) { const id = O.kind || GUN_IDS[(g.id * 2 + (b.ai.seed || 0)) % 3], id2 = n === 0 ? O.kind || 'hail' : id; shared((n < want ? 95 : 40) + (faces(S, g.id) ? 12 : 0), `gun:${g.id}:${id2}`, 'gun'); } } else shared(58 - g.lv * 8 + w * 1.5 + (faces(S, g.id) ? 4 : 0), `up:${g.id}`, 'up'); }
   shared(50 + (w - T.lv * 2.6) * 9, 'lv', 'lv'); shared(38 + (w - T.ext * 4 - 3) * 6, 'ext', 'ext');
   if (T.ext > 0) { const L = ['bell', 'maker', 'flag', 'bench', 'scope', 'stove']; for (let i = 0; i < TOWER.slots[T.ext]; i++) { const f = S.facs[i]; if (f) shared(36 + w * 1.6 - f.lv * 8, 'facup:' + i, 'fac'); else { const id = L.find((x) => !S.facs.some((q) => q && q.kind === x)); if (id) shared(56, `fac:${i}:${id}`, 'fac'); } } }
-  if (can('arm')) { for (const s of [2, 3]) if (!S.has(p, s)) add(s === 2 ? 70 : 30 + w * 2, ARMS[s].cost, { k: 'arm', slot: s }); if (p.sg.lv < TOWER.arms[T.lv - 1]) add(62 - p.sg.lv * 6 + w * 1.6, ARM.up[p.sg.lv], { k: 'armlv' }); if (!p.sg.core) add(44 + w, 120, { k: 'core', id: CORE_IDS[p.id % 3] }); if (p.sg.coat < COAT.cost.length) add(18 + w * 1.2 - p.sg.coat * 8, COAT.cost[p.sg.coat], { k: 'coat' }); }
+  if (can('arm')) { for (const s of [2, 3]) if (!S.has(p, s)) add(s === 2 ? 70 : 30 + w * 2, ARMS[s].cost, { k: 'arm', slot: s }); if (p.sg.lv < towerAt(TOWER.arms, T.lv)) add(62 - p.sg.lv * 6 + w * 1.6, ARM.up[p.sg.lv], { k: 'armlv' }); if (!p.sg.core) add(44 + w, 120, { k: 'core', id: CORE_IDS[p.id % 3] }); if (p.sg.coat < COAT.cost.length) add(18 + w * 1.2 - p.sg.coat * 8, COAT.cost[p.sg.coat], { k: 'coat' }); }
   if (can('trap') && S.traps.length < S.trapMax() && th) { const id = pickTrap(b, S, th), at = trapSpot(b, S, id, dirs); if (at) add((O.trap || 70) + w - S.traps.length * 5, TRAPS[id].cost, { k: 'trap', id, x: at.x, z: at.z }); }
   if (can('item')) for (const id of ['kit', 'chime', 'cocoa', 'works']) if ((p.sg.bag[id] || 0) < 1) add(26 + w * 1.4 + (id === 'kit' ? 6 : 0), ITEMS[id].cost, { k: 'item', id });
   W.sort((a, q) => q.v - a.v); let did = false; const save = left > 14 && !S.ready.has(p.id) && W.length && W[0].cost > c && W[0].v > 80 ? 0 : 1; for (const o of W) { if (o.cost > c) { if (!save) break; continue; } if (o.v < 12) break; if (S.order(p.id, o.o) === '') did = true; break; }

@@ -5,7 +5,7 @@ import { L, nameOf } from '../core/i18n.js';
 import './icons-home.js';
 import { h, ico, put, cls, sty, show, fmtTime, key } from './dom.js';
 import { WEAPON_ICON } from './icons.js';
-import { SIEGE, TOWER, GUNS, GUN_IDS, GUN, FACS, FAC_IDS, ARMS, ARM, CORES, CORE_IDS, COAT, TRAPS, TRAP_IDS, ITEMS, ITEM_IDS, BAG_MAX, MOBS, SIDES, themeOf } from '../data/siege.js';
+import { SIEGE, TOWER, towerAt, GUNS, GUN_IDS, GUN, FACS, FAC_IDS, ARMS, ARM, CORES, CORE_IDS, COAT, TRAPS, TRAP_IDS, ITEMS, ITEM_IDS, BAG_MAX, MOBS, SIDES, themeOf } from '../data/siege.js';
 
 const ICON = { hail: 'flake', mortar: 'nade', beam: 'sun', stove: 'flame', maker: 'flake', bench: 'gear', flag: 'medal', bell: 'gift', scope: 'aim', frost: 'flake', syrup: 'cocoa', ember: 'flame', lights: 'star', snowman: 'snowman', spring: 'jump', wall: 'shield', cocoa: 'cocoa', flask: 'ball', chime: 'flake', works: 'rocket', kit: 'gear', sock: 'gift', spark: 'star' };
 const say = (x) => L(x.desc, x.den), side = (i) => L(`${SIDES[i].name}侧`, SIDES[i].en), pct = (v) => `${Math.round(v * 100)}%`;
@@ -78,7 +78,7 @@ export class SiegeHud {
     };
     return [
       this._row('heart', L('修补防御塔', 'Repair the tower'), () => L(`现在 ${Math.ceil(T.hp)}，最多 ${T.hpMax}`, `${Math.ceil(T.hp)} of ${T.hpMax} health`), this._buy(L('修一些', 'Patch up'), fix(false), { k: 'fix' }), this._buy(L('尽量修满', 'Repair all'), fix(true), { k: 'fix', all: true }, true)),
-      this._row('upgrade', () => L(`防御塔 ${T.lv} 级`, `Tower level ${T.lv}`), () => (T.lv < TOWER.hp.length ? L(`下一级：塔更结实，回雪每秒 ${TOWER.snow[T.lv]}，陷阱最多 ${s.trapMax() + TOWER.traps[T.lv] - TOWER.traps[T.lv - 1]} 个，炮塔和武器能升得更高`, `Next: tougher walls, ${TOWER.snow[T.lv]} snow a second, up to ${s.trapMax() + TOWER.traps[T.lv] - TOWER.traps[T.lv - 1]} traps, higher turret and weapon levels`) : L('已经是最高级了', 'Fully upgraded')), ...this._fund('lv', L('升级', 'Upgrade'))),
+      this._row('upgrade', () => L(`防御塔 ${T.lv} 级`, `Tower level ${T.lv}`), () => (T.lv < TOWER.hp.length ? L(`下一级：塔更结实，回雪每秒 ${TOWER.snow[T.lv]}，陷阱最多 ${s.trapMax() + TOWER.traps[T.lv] - TOWER.traps[T.lv - 1]} 个，炮塔和武器能升得更高`, `Next: tougher walls, ${TOWER.snow[T.lv]} snow a second, up to ${s.trapMax() + TOWER.traps[T.lv] - TOWER.traps[T.lv - 1]} traps, higher turret and weapon levels`) : L('再升一级：塔更结实，所有炮塔和武器的伤害再多一成，没有上限', 'Next: tougher walls and a tenth more damage for every turret and weapon. No limit')), ...this._fund('lv', L('升级', 'Upgrade'))),
       this._row('home', () => L(`平台扩建 ${T.ext} 次`, `Platform extended ${T.ext}×`), () => L(`现在能放 ${TOWER.slots[T.ext]} 件设施，扩建后站得更开，塔血也更多`, `Room for ${TOWER.slots[T.ext]} facilities. Extending adds space and health`), ...this._fund('ext', L('扩建', 'Extend'))),
       ...FAC_IDS.map(fac)];
   }
@@ -91,7 +91,7 @@ export class SiegeHud {
   _arms(s, T, me) {
     const S = me.sg, own = (ok) => (ok ? { ok: false, why: 'dup' } : null);
     return [
-      this._row('upgrade', () => L(`武器 ${S.lv} 级`, `Weapon level ${S.lv}`), () => (S.lv < ARM.lv.length ? L(`下一级：所有武器伤害 ${ARM.lv[S.lv]} 倍，弹匣也更大`, `Next: all weapons hit ${ARM.lv[S.lv]}× as hard, with bigger magazines`) : L('已经是最高级了', 'Fully upgraded')), this._buy(L('升级', 'Upgrade'), () => (S.lv >= ARM.lv.length ? { ok: false, why: 'max' } : S.lv >= TOWER.arms[s.tower.lv - 1] ? { ok: false, why: 'tower' } : { ok: true, cost: ARM.up[S.lv] }), { k: 'armlv' })),
+      this._row('upgrade', () => L(`武器 ${S.lv} 级`, `Weapon level ${S.lv}`), () => (S.lv < ARM.lv.length ? L(`下一级：所有武器伤害 ${ARM.lv[S.lv]} 倍，弹匣也更大`, `Next: all weapons hit ${ARM.lv[S.lv]}× as hard, with bigger magazines`) : L('已经是最高级了', 'Fully upgraded')), this._buy(L('升级', 'Upgrade'), () => (S.lv >= ARM.lv.length ? { ok: false, why: 'max' } : S.lv >= towerAt(TOWER.arms, s.tower.lv) ? { ok: false, why: 'tower' } : { ok: true, cost: ARM.up[S.lv] }), { k: 'armlv' })),
       ...Object.keys(ARMS).map(Number).filter((i) => ARMS[i].cost > 0).map((i) => this._row(WEAPON_ICON[i] || 'nade', nameOf(armOf(i)), L('买下就一直是你的，倒下也不会丢', 'Yours to keep, even when you’re knocked down'), this._buy(L('购买', 'Buy'), () => own(s.has(me, i)) || { ok: true, cost: ARMS[i].cost }, { k: 'arm', slot: i }))),
       ...CORE_IDS.map((id) => this._row(ICON[id], nameOf(CORES[id]), say(CORES[id]), this._buy(L('装上', 'Fit'), () => own(S.core === id) || { ok: true, cost: CORES[id].cost }, { k: 'core', id }))),
       this._row('shield', () => L(`厚外套 ${S.coat} 件`, `Thick coat ×${S.coat}`), L(`体温上限每件加 ${COAT.hp}`, `+${COAT.hp} warmth each`), this._buy(L('购买', 'Buy'), () => (S.coat >= COAT.cost.length ? { ok: false, why: 'max' } : { ok: true, cost: COAT.cost[S.coat] }), { k: 'coat' }))];

@@ -5,7 +5,7 @@ import { TICK } from '../js/config.js';
 import { World } from '../js/sim/world.js';
 import { Match } from '../js/sim/game.js';
 import { LAYOUT } from '../js/map/layout.js';
-import { SIEGE, TOWER, GUNS, GUN_IDS, GUN, FACS, FAC_IDS, CORES, TRAPS, TRAP_IDS, ITEMS, ITEM_IDS, MOBS, KIND, MOB, MIX, THEMES, BOSS_THEMES, ARMS, themeOf, budget } from '../js/data/siege.js';
+import { SIEGE, TOWER, towerHp, towerCost, towerDmg, GUNS, GUN_IDS, GUN, FACS, FAC_IDS, CORES, TRAPS, TRAP_IDS, ITEMS, ITEM_IDS, MOBS, KIND, MOB, MIX, THEMES, BOSS_THEMES, ARMS, themeOf, budget } from '../js/data/siege.js';
 import { Flow, side } from '../js/sim/siegeflow.js';
 import { plan } from '../js/sim/siegewave.js';
 import { mulberry } from '../js/core/util.js';
@@ -184,6 +184,28 @@ test('主题、设施、炮塔都有中英文名字与说明', () => {
   for (const t of [...Object.values(THEMES), ...Object.values(BOSS_THEMES), ...MOBS]) assert.ok(t.name && t.en); for (const t of [...Object.values(GUNS), ...Object.values(FACS), ...Object.values(CORES), ...Object.values(ITEMS)]) assert.ok(t.name && t.en && t.desc && t.den); assert.ok(themeOf('giant') && themeOf('mix'));
 });
 
+test('转动的塔角把塔脚的捣蛋鬼甩出去：离得远的、停着不转时都不受影响，巨人甩不动', () => {
+  const { m, S, P } = setup(1), p = P[0]; fight(S, 5); helm(m, S, p); const r = S.sweep + 0.5, at = (a) => [Math.sin(a) * r, Math.cos(a) * r], near = mob(S, 'imp', ...at(-Math.PI / 4 + 0.35), 5000), far = mob(S, 'imp', 0, r + 4, 5000), big = mob(S, 'giant', ...at(Math.PI / 4 - 0.35), 9e4);
+  for (const q of [near, far, big]) q.stun = m.time + 9; let ev = run(m, 0.5); assert.ok(!ev.some((e) => e.type === 'fling')); near.stun = far.stun = m.time + 9; const d0 = Math.hypot(near.x, near.z); p.cmd.mx = -1; ev = run(m, 1.1); p.cmd.mx = 0;
+  const f = ev.filter((e) => e.type === 'fling'); assert.deepEqual([...new Set(f.map((e) => e.id))], [near.id], types(ev).join()); assert.ok(near.hp < 5000); run(m, 0.9); assert.ok(Math.hypot(near.x, near.z) > d0 + 2.5, '甩出去 ' + (Math.hypot(near.x, near.z) - d0).toFixed(1)); assert.ok(Math.hypot(far.x, far.z) < r + 5 && S.sum.whirl > 0); m.dispose();
+});
+
+test('塔的耐久在一波里掉到六成、三成五、一成五时积雪各滑落一次，把塔脚的人冲开并冻住；守住一波塔会修好一部分', () => {
+  const { m, S } = setup(1), T = S.tower; fight(S, 5); S.slid = 0; const q = mob(S, 'shield', 0, -S.half - 2, 5000), far = mob(S, 'shield', 0, -S.half - 14, 5000); S.damage(T.hpMax * 0.3, 0, 2, -4); assert.ok(!types(run(m, 0.1)).includes('slide'));
+  S.damage(T.hpMax * 0.15, 0, 2, -4); assert.equal(types(run(m, 0.1)).filter((k) => k === 'slide').length, 1); assert.ok(q.frozen > m.time + 2 && q.hp < 5000 && far.hp === 5000 && far.frozen === 0); run(m, 1); assert.ok(Math.hypot(q.x, q.z) > S.half + 3.5);
+  S.damage(1, 0, 2, -4); assert.ok(!types(run(m, 0.1)).includes('slide'), '同一档只有一次'); S.damage(T.hpMax * 0.22, 0, 2, -4); assert.ok(types(run(m, 0.1)).includes('slide')); S.damage(T.hpMax * 0.2, 0, 2, -4); assert.ok(types(run(m, 0.1)).includes('slide')); assert.equal(S.slid, 3);
+  const hp = T.hp, lost = T.hpMax - hp; for (const o of [...S.mobs.list]) S.mobs.hurt(o, 1e6, { by: 0, src: 'arm', x: 0, y: 0, z: 0 }); S.queue = []; assert.ok(types(run(m, 0.2)).includes('cleared')); assert.ok(Math.abs(T.hp - hp - lost * SIEGE.mend) < 2); m.dispose();
+});
+
+test('塔的等级没有上限：六级以后每升一级，耐久、价格和所有伤害都再多一些', () => {
+  const { m, S, P } = setup(1); S.tower.lv = 6; S._cap(); const hp = S.tower.hpMax, dm = S.gunDmg({ kind: 'hail', lv: 4 }, true), hand = S.dmgMul(P[0]), price = S.quote('lv').cost; assert.ok(price > TOWER.up[5]); rich(S); for (let i = 0; i < 5; i++) assert.equal(S.order(0, { k: 'fund', key: 'lv' }), '');
+  assert.equal(S.tower.lv, 11); assert.equal(S.tower.hpMax, Math.round(hp + 5 * TOWER.more.hp)); assert.ok(Math.abs(S.gunDmg({ kind: 'hail', lv: 4 }, true) / dm - 1.5) < 1e-9 && Math.abs(S.dmgMul(P[0]) / hand - 1.5) < 1e-9); assert.ok(S.quote('lv').cost > price * 1.9 && S.quote('lv').ok); assert.equal(towerHp(3), TOWER.hp[2]); assert.equal(towerCost(4), TOWER.up[3]); assert.equal(towerDmg(6), 1); assert.ok(S.trapMax() >= TOWER.traps[5]); run(m, 1); m.dispose();
+});
+
+test('不卡玩家：新手水平的人单人守塔，也能守过第 20 波', () => {
+  for (const s of [3, 21]) { const r = playOne(s, 1, 'easy', {}, 'normal', 21); assert.deepEqual(r.faults, []); assert.ok(r.wave >= 20, `种子 ${s} 只到第 ${r.wave} 波`); }
+});
+
 test('电脑守塔能打完整局：不报错、不卡关，同一种子结果相同；人多也打得起来', () => {
-  const a = playOne(11, 1, 'normal'), b = playOne(11, 1, 'normal'), c = playOne(12, 4, 'normal', { helm: 4 }, 'normal', 12); const s = summary([a, c]); assert.deepEqual(s.faults, []); assert.equal(s.stuck, 0); assert.equal(a.wave, b.wave); assert.equal(a.time, b.time); assert.ok(a.wave >= 2 && a.time < 2400); assert.ok(c.wave >= 2);
+  const a = playOne(11, 1, 'normal', {}, 'normal', 14), b = playOne(11, 1, 'normal', {}, 'normal', 14), c = playOne(12, 4, 'normal', { helm: 4 }, 'normal', 12); const s = summary([a, c]); assert.deepEqual(s.faults, []); assert.equal(s.stuck, 0); assert.equal(a.wave, b.wave); assert.equal(a.time, b.time); assert.ok(a.wave >= 2 && a.time < 2400); assert.ok(c.wave >= 2);
 });

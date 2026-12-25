@@ -27,7 +27,7 @@ export class Mobs {
       hp, hpMax: hp, dmg: T.dmg * (1 + MOB.dmgUp * (w - 1)) * (boss ? 1 : 1 + (S.tough - 1) * 0.5) * S.level.dmg, r: MOB.radius * z, hh: MOB.height * z, headY: MOB.head * z,
       node: pt.node ?? -1, lane: T.id === 'giant' ? this.flow.wide : this.flow.lanes[(rng() * this.flow.lanes.length) | 0], side: sideId, off: rng.range(-0.75, 0.75), stand: 1.75 + rng() * 0.75,
       state: T.air ? 'fly' : 'go', t: 0, cool: rng.range(0.2, 0.9), act: T.air ? ACT.fly : 0, actAt: -9, next: 0, stuck: 0, sx: pt.x, sz: pt.z, st: 0, ghost: 0,
-      chill: 0, frozen: 0, burn: 0, burnBy: -1, burnK: 1, sticky: 0, slow: 1, slowT: 0, stun: 0, buff: 0, rage: 1, hurtAt: -9, mixAt: -9, stag: 0, by: new Map(), born: m.time, hist: null, hi: 0, stepAcc: 0,
+      chill: 0, frozen: 0, burn: 0, burnBy: -1, burnK: 1, sticky: 0, slow: 1, slowT: 0, stun: 0, toss: 0, whirl: 0, buff: 0, rage: 1, hurtAt: -9, mixAt: -9, stag: 0, by: new Map(), born: m.time, hist: null, hi: 0, stepAcc: 0,
     };
     while (this.list.some((o) => o.id === q.id)) q.id = this.nid = (this.nid % 250) + 1;
     if (T.air && !at) { q.y = 12 + rng() * 3; q.ang = Math.atan2(q.x, q.z); q.spin = rng() < 0.5 ? -1 : 1; q.t = rng.range(2.5, 4.5); if (T.id === 'ship') { q.r = 1.7; q.hh = 3.2; q.headY = 9; q.y = 13; q.next = 5; q.drop = 9; } if (T.id === 'balloon') { q.hh = 3.6; q.y = 11; } }
@@ -42,7 +42,7 @@ export class Mobs {
     for (let i = L.length - 1; i >= 0; i--) {
       const q = L[i]; q.px = q.x; q.py = q.y; q.pz = q.z; if (this.s.dturn && (q.state === 'climb' || q.state === 'top')) this.s.carry(q, this.s.dturn);   // 攀在墙上、站在塔上的跟着塔身一起转
       this._status(q, dt); if (!q.alive) { L.splice(L.indexOf(q), 1); continue; }
-      if (q.frozen > t || q.stun > t) { q.vx = q.vz = 0; q.act = q.frozen > t ? q.act : ACT.stun; if (!q.T.air && q.state !== 'climb') this._fall(q, dt); } else (q.T.air ? this._air : q.T.boss ? this._giant : this._walk).call(this, q, dt);
+      if (q.toss > t) { q.act = ACT.stun; this.m.world.move(q, dt, PLAYER.radius, PLAYER.height, PLAYER.step, PLAYER.gravity); if (q.grounded && q.toss < t + 0.6) q.toss = 0; } else if (q.frozen > t || q.stun > t) { q.vx = q.vz = 0; q.act = q.frozen > t ? q.act : ACT.stun; if (!q.T.air && q.state !== 'climb') this._fall(q, dt); } else (q.T.air ? this._air : q.T.boss ? this._giant : this._walk).call(this, q, dt);
       if (!q.alive) { const k = L.indexOf(q); if (k >= 0) L.splice(k, 1); }
       if (q.hist) { q.hi = (q.hi + 1) % q.hist.length; const h = q.hist[q.hi]; h.x = q.x; h.y = q.y; h.z = q.z; }
     }
@@ -50,6 +50,9 @@ export class Mobs {
   }
 
   _fall(q, dt) { if (q.T.boss) return; q.vx *= 0.8; q.vz *= 0.8; this.m.world.move(q, dt, PLAYER.radius, PLAYER.height, PLAYER.step, PLAYER.gravity); }
+
+  /** 甩出去：向外 out、顺着塔转的方向 side、向上 up；落地后晕一会儿 */
+  hurl(q, out, side, up, stun) { const t = this.m.time, d = Math.hypot(q.x, q.z) || 1, x = q.x / d, z = q.z / d; q.vx = x * out + z * side; q.vz = z * out - x * side; q.vy = up; q.grounded = false; q.node = -1; q.wind = 0; q.t = 0; q.toss = t + 0.9; q.stun = Math.max(q.stun, t + 0.3 + stun); }
 
   _status(q, dt) {
     const t = this.m.time;

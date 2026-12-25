@@ -14,24 +14,37 @@ export const SIEGE = {
   alive: 24,                // 场上同时最多几个捣蛋鬼，其余排队
   most: 46, mostUp: 9,      // 一波最多来多少个、每多一名真人再加几个；份量用不完时改为更结实、金币也更多，不靠数量淹没
   down: (w) => Math.min(16, 5 + w * 0.5),   // 倒下后多少秒回到塔上
-  share: 0.45, crowd: 0.55, bossCrowd: 0.55, // 每多一名真人：共建价格、捣蛋鬼数量、巨人血量各多这么多
+  share: 0.45, crowd: 0.38, bossCrowd: 0.45, // 每多一名真人：共建价格、捣蛋鬼数量、巨人血量各多这么多
+  load: [5, 2.3, 0.17],     // 每波的份量：常数、每波多多少、按平方再多多少
+  mend: 0.45,               // 守住一波后，塔自己修好损失的几成
   step: 50,                 // 联机时共建，一次投这么多
   rush: 75,                 // 最后几个捣蛋鬼拖得太久就加速冲过来
 };
+
+/** 塔的等级没有上限：1–6 级照表来，再往上每级固定加一些 */
+export const towerAt = (list, lv) => list[Math.min(lv, list.length) - 1];
+export const towerHp = (lv) => towerAt(TOWER.hp, lv) + TOWER.more.hp * Math.max(0, lv - TOWER.hp.length);
+export const towerCost = (lv) => (lv <= TOWER.up.length ? TOWER.up[lv - 1] : TOWER.up[TOWER.up.length - 1] * TOWER.more.cost ** (lv - TOWER.up.length));
+export const towerDmg = (lv) => 1 + TOWER.more.dmg * Math.max(0, lv - TOWER.hp.length);
 
 export const TOWER = {
   y: 4.6, rail: 0.95,                            // 平台高度、栏杆高度
   half: [3.4, 4.1, 4.8, 5.4],                    // 平台半边长：第 0–3 次扩建
   slots: [0, 2, 4, 4],                           // 扩建后能放几件设施（在四个角上）
-  hp: [800, 1050, 1350, 1700, 2100, 2600],        // 1–6 级的塔的最大耐久
+  hp: [800, 1050, 1350, 1700, 2100, 2600],        // 1–6 级的塔的最大耐久。6 级以后没有上限，见 more
   extHp: 0.08,                                   // 每次扩建再加这么多耐久上限
   snow: [6, 9, 12, 15, 18, 22],                  // 站在塔上每秒自动恢复的雪
   traps: [5, 7, 9, 11, 13, 15],                  // 陷阱数量上限（联机时每多一人再加 2）
   arms: [2, 3, 4, 5, 5, 5],                      // 个人武器最高能升到几级
   guns: [2, 2, 3, 4, 4, 4],                      // 炮塔最高能升到几级
   up: [0, 220, 380, 600, 900, 1300],             // 升到该级的价格
+  more: { hp: 320, dmg: 0.1, cost: 1.16 },       // 6 级以后每升一级：耐久多多少、炮塔和武器的伤害多几成、价格是上一级的几倍
   ext: [0, 160, 320, 520],                       // 扩建的价格
   fix: 1.1,                                      // 修塔：每 1 点耐久多少金币的倒数，即 1 金币修这么多
+  // 转动的塔角把够得着的捣蛋鬼甩出去：转多快才算、比塔角多够多远、伤害、甩出去的速度（向外、顺着转动、向上）、晕多久、同一个多久才能再甩一次
+  fling: { min: 0.3, reach: 1.2, dmg: 14, out: 8.5, side: 3.5, up: 5.2, stun: 1, every: 3.2 },
+  // 塔檐积雪：这一波里耐久第一次掉到这些比例时，积雪滑落，把塔脚周围的捣蛋鬼冲开并冻住
+  slide: { at: [0.6, 0.35, 0.15], r: 8, dmg: 45, out: 9, up: 5, freeze: 2.6 },
   spin: { max: 0.95, acc: 2.4, crew: 0.5 },      // 整座塔转动：最快每秒多少弧度、起步和停下的快慢；没人指挥时炮手也能转，但只有这么多倍的速度
 };
 
@@ -134,8 +147,8 @@ export const MOBS = [
 export const KIND = Object.fromEntries(MOBS.map((m, i) => [m.id, i]));
 export const MOB = {
   radius: 0.4, height: 1.62, head: 1.12,         // 身体与头的高度，乘 size
-  hpUp: 0.06, hpLate: 0.011, late: 9,           // 每波血量增加；第 late 波以后按平方再加
-  dmgUp: 0.035,                                  // 每波伤害增加
+  hpUp: 0.055, hpLate: 0.016, late: 14,          // 每波血量增加；第 late 波以后按平方再加
+  dmgUp: 0.03,                                   // 每波伤害增加
   bossUp: 0.35,                                  // 每多一次巨人波，血量再乘 1 + 这么多
   chase: 7,                                      // 塔下的人离得这么近就追过去
   drum: { speed: 1.3, guard: 0.75, heal: 3 },    // 鼓声里跑得更快、更耐打、慢慢回血
@@ -146,7 +159,7 @@ export const MOB = {
 
 // ---------- 波次 ----------
 /** 这一波的预算：决定来多少、来什么 */
-export const budget = (w) => 5 + w * 2.3 + w * w * 0.2;
+export const budget = (w) => SIEGE.load[0] + w * SIEGE.load[1] + w * w * SIEGE.load[2];
 /** 每波的主题。mix：各种捣蛋鬼的比重；dirs：从几个方向来 */
 export const THEMES = {
   mix: { name: '混编来袭', en: 'Mixed Raid', from: 1, dirs: 2, mix: { imp: 5, runner: 2, thrower: 2, climber: 1, shield: 1 } },
