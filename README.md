@@ -10,6 +10,7 @@ A free 3D snowball fight in a Christmas town. It runs in the browser on phones, 
 - **Gather** snow from the ground or from snow piles, then **upgrade**: Snow Pistol, Snow Rifle, Snow Rocket. Snow is also your ammo, so spend it wisely.
 - **Free-for-all** with 8 players or **Team Battle** 5 v 5. The other players are bots with four difficulty levels. Win three matches on Hard to unlock Nightmare.
 - **Christmas Special**: pick a side. Six humans hold out with snow guns against four pumpkin-headed tricksters with scythes. Every trickster you down lets you choose an upgrade from five branches, but they come back tougher, and two hits turn you into one of them. As a trickster you pick one of three team ultimates (Stampede, Ghost Fog, Pumpkin Call) that grows each time you go down. The last human standing gets the Star Cannon and must survive 60 seconds. Humans also carry a **Grenade Launcher** (fifth slot): the grenade lands where you aim, goes off 1.5 seconds after firing, and knocks tricksters away more than it hurts them.
+- **Endless Defence**: tricksters are storming the town and you hold a tower in its centre. Survive wave after wave, then spend the coins you earn on repairs, up to four turrets, weapon upgrades, traps and items. Giants and flyers join in later.
 - Switch to the **high view** at any time (key V, the view button, or clicking the right stick) to look down from above and see what is behind you.
 - Rocket and grenade launchers **fire when you let go**: hold to aim and turn, release to shoot. You can turn this off in Settings.
 - Finish matches to earn 17 **achievements**, each unlocking a piece of clothing you can mix and match in the wardrobe. Pick a face and show it off with the emote button.
@@ -27,6 +28,7 @@ A free 3D snowball fight in a Christmas town. It runs in the browser on phones, 
 - **个人战**：8 人混战，先击倒 12 人获胜，限时 5 分钟
 - **团队战**：驯鹿队对雪人队，5 对 5，先得 45 分获胜，限时 6 分钟
 - **抢礼物**：5 对 5，把从天而降的大礼包扛回自己的基地，先送到 12 件获胜，限时 5 分钟。扛着时走得慢、不能开火，挨打会脱手，按开火键可以放下
+- **无尽抵御**：守住小镇中央的防御塔，一波接一波没有尽头。用击退捣蛋鬼赚来的金币修塔、建炮塔（最多四座）、升级武器、摆陷阱、买道具；往后会来巨人和会飞的捣蛋鬼。单人可玩，联机最多 8 人一起守，金币各领各的，塔一起升级
 - 其他玩家由 AI 扮演，有轻松、普通、困难、噩梦四档；在困难难度赢三场解锁噩梦
 - **圣诞特供**：先选阵营，6 名人类用雪球武器对抗 4 个戴南瓜头、拿镰刀的捣蛋鬼。每击倒一个捣蛋鬼就从五个分支里选一次能力，但它们会带着更多血量回来；人类挨两下就会变成捣蛋鬼。变成捣蛋鬼后从三个全队大招里选一个（南瓜狂奔、幽灵迷雾、南瓜集结），每倒下一次就升一级。最后一名人类得到圣诞星炮，撑过 60 秒就赢。人类还带着一把**榴弹炮**（第五格）：落在准星处，出膛 1.5 秒后爆炸，主要用来把捣蛋鬼推开，伤害不高
 - **高位视角**：随时可以切换到从高处往下看，身后的情况也看得见
@@ -81,7 +83,7 @@ python3 -m http.server 8000
 - `js/sim/`：对战模拟，不依赖画面，可在 Node 里运行
 - `js/map/` 小镇，`js/render/` 画面与角色，`js/ui/` 界面，`js/audio/` 声音，`js/control/` 操作
 - `docs/CONTRACT.md`：模块之间的接口约定
-- `node --test tools/test.mjs tools/xmas.test.mjs tools/grab.test.mjs`：规则测试
+- `node --test tools/test.mjs tools/xmas.test.mjs tools/grab.test.mjs tools/siege.test.mjs`：规则测试
 - `node --test tools/net.test.mjs tools/hub.test.mjs`：联机测试；好友联机的结构与部署见 `docs/ONLINE.md`
 - `node --test tools/home.test.mjs`：家园与好友的测试；规则、接口与上线步骤见 `docs/HOME.md`
 - `node tools/sim.mjs`：批量模拟，检验数值平衡

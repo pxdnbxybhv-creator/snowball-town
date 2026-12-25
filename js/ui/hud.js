@@ -1,6 +1,7 @@
 // 对战 HUD：体温、雪量与升级目标、武器栏、比分、播报、提示、计分板、触屏按钮。
 import { WEAPONS, SNOW, PLAYER, PICKUPS, TEAMS, SLOT_NADE, armOf } from '../config.js';
 import { XHud } from './xmas.js';
+import { SiegeHud } from './siege.js';
 import { saveSettings } from '../core/settings.js';
 import { L, nameOf } from '../core/i18n.js';
 import { h, ico, key, put, cls, sty, show, seticon, fmtTime, inputMode, ordinal } from './dom.js';
@@ -16,7 +17,7 @@ const STREAK = { 3: ['三连击倒', 'Three in a row!'], 4: ['四连击倒', 'Fo
 
 export class Hud {
   constructor(ui) {
-    this.ui = ui; this.settings = ui.settings; this.t = 0; this.slow = 0; this.x = new XHud(this);   // 圣诞特供的部分在 x 里，其他模式不启用
+    this.ui = ui; this.settings = ui.settings; this.t = 0; this.slow = 0; this.x = new XHud(this); this.sg = new SiegeHud(this);   // 圣诞特供的部分在 x 里，其他模式不启用
     this.build(); this.resize();
   }
 
@@ -73,7 +74,7 @@ export class Hud {
 
     this.el = h('section', { class: 'hud', 'aria-label': L('对战界面', 'Match') }, this.world, E.touch, E.map, h('div', { class: 'top' }, E.score, E.steps, E.call, E.turn, E.link = h('div', { class: 'turn link', role: 'status' }, ico('globe'), L('网络断了，正在重连…', 'Connection lost. Reconnecting…'))), E.feed, E.pause, E.vitals, E.arms, E.prompts, E.count, E.dead, E.board);
     for (const k of ['blocked', 'up', 'upping', 'hint', 'count', 'dead', 'board', 'steps', 'call', 'turn', 'link']) show(E[k], false);
-    this.x.build();
+    this.x.build(); this.sg.build();
   }
   _buff(i, t) { const n = h('b', { class: 'num' }), l = h('span', null, t), e = h('div', { class: 'buff' }, ico(i), l, n); show(e, false); return { e, n, t: l }; }
 
@@ -89,21 +90,21 @@ export class Hud {
     this._haul(me.parcel >= 0);
     // 新手引导
     this.step = this.settings.seenHelp ? -1 : 0; this.hits0 = Infinity; this.stepT = 0; show(E.steps, false); this.stepSig = '';
-    this.slow = 1; this.x.bind(match); if (this.x.on) this.step = -1; put(E.guard.t, this.x.on ? L('碰不到你', 'Untouchable') : L('重生保护', 'Spawn shield'));
+    this.slow = 1; this.x.bind(match); if (this.x.on) this.step = -1; this.sg.bind(match); put(E.guard.t, this.x.on ? L('碰不到你', 'Untouchable') : L('重生保护', 'Spawn shield'));
   }
 
   /** 对局中切换语言：新界面接手旧界面的进度（引导步、名牌视线、倒下倒计时等） */
   adopt(old) {
     if (!old.match) return; this.t = old.t; this.bind(old.match, old.layout);
     for (const k of ['step', 'hits0', 'stepT', 'goT', 'jolt', 'leadWas', 'lastCollect', 'turnT', 'aiming']) if (old[k] !== undefined) this[k] = old[k];
-    this.x.adopt(old.x);
+    this.x.adopt(old.x); if (this.sg.on) this.sg.adopt(old.sg);
     for (const k of ['seen', 'dealt']) for (const [a, b] of old.plates[k]) this.plates[k].set(a, b);
     if (old.deadOn) { if (this.x.on) this.x.dead(...old.deadOn, old.match); else this._dead(...old.deadOn); }
   }
 
   /** 联机：断线提示；有人进出 */
   link(off) { show(this.E.link, off); }
-  seat(p, human) { this.feed([this._name(p), h('span', null, human ? L('加入了', 'joined') : L('离开了，电脑接手', 'left. A bot takes over'))]); }
+  seat(p, human) { this.feed([this._name(p), h('span', null, human ? L('加入了', 'joined') : this.match.siege ? L('离开了', 'left') : L('离开了，电脑接手', 'left. A bot takes over'))]); }
 
   // ---------- 播报 ----------
   call(text, iconName, tone = '', secs = 1.9) { if (this.calls.length > 3) { const i = this.calls.findIndex((c) => !c.item); if (i >= 0) this.calls.splice(i, 1); } this.calls.push({ text, iconName, tone, secs }); }
@@ -116,7 +117,7 @@ export class Hud {
   feed(nodes, mine) { const li = h('li', { class: mine ? 'mine' : '' }, nodes); this.E.feed.append(li); while (this.E.feed.children.length > 5) this.E.feed.firstChild.remove(); setTimeout(() => li.remove(), 5200); }
 
   onEvent(ev, match, view) {
-    const me = this.me; if (!me) return; const t = this.t, P = match.players; if (this.x.on && this.x.event(ev, match)) return;
+    const me = this.me; if (!me) return; const t = this.t, P = match.players; if (this.x.on && this.x.event(ev, match)) return; if (this.sg.on && this.sg.event(ev, match)) return;
     switch (ev.type) {
       case 'shoot': case 'throw': if (ev.p !== 0) this.plates.seen.set(ev.p, t); break;
       case 'hit':
@@ -151,7 +152,7 @@ export class Hud {
         if (left > 0 && left <= 2) this.call(L(`${who.name}还差 ${left} 件`, `${who.en}: ${left} to go`), TEAM_ICON[ev.team], own ? 'gold' : 'hot');
         break;
       }
-      case 'end': this._learned(); this.step = -1; show(this.E.steps, false); this.call(match.teams ? (ev.winner < 0 ? L('平局', 'It’s a draw') : L(`${TEAMS[ev.winner].name}获胜`, `${TEAMS[ev.winner].en} win!`)) : ev.winner === 0 ? L('你赢了', 'You win!') : L(`${P[ev.winner].name} 赢了`, `${P[ev.winner].name} wins`), 'crown', ev.winner === (match.teams ? me.team : 0) ? 'hot' : '', 4); break;
+      case 'end': this._learned(); this.step = -1; show(this.E.steps, false); if (match.siege) { const n = match.siege.kept; this.call(L(`防御塔被攻破了，守住了 ${n} 波`, `The tower fell. Waves held: ${n}`), 'crown', 'hot', 4); break; } this.call(match.teams ? (ev.winner < 0 ? L('平局', 'It’s a draw') : L(`${TEAMS[ev.winner].name}获胜`, `${TEAMS[ev.winner].en} win!`)) : ev.winner === 0 ? L('你赢了', 'You win!') : L(`${P[ev.winner].name} 赢了`, `${P[ev.winner].name} wins`), 'crown', ev.winner === (match.teams ? me.team : 0) ? 'hot' : '', 4); break;
       case 'collectStart': if (ev.p === 0) this.lastCollect = t; break;
       case 'collectFail': if (ev.p === 0) this.tell(ev.reason === 'full' ? this._full() : L('这里没有雪，去雪地或雪堆', 'No snow here. Try open snow or a pile'), 1.8, 'warn'); break;
       case 'needSnow': if (ev.p === 0) this.tell([L('还差 ', 'You need '), h('b', { class: 'num' }, Math.ceil(ev.need)), L(` 份雪才能升级成${WEAPONS[me.tier + 1].name}`, ` more snow for the ${WEAPONS[me.tier + 1].en}`)], 1.8, 'warn'); break;
@@ -188,7 +189,7 @@ export class Hud {
     show(E.blocked, view.aim.blocked && me.alive);
     const A = view.aim, ox = Math.round(A.sx * this.W) / 2, oy = Math.round(-A.sy * this.H) / 2, off = ox || oy ? `translate(${ox}px, ${oy}px)` : ''; sty(this.reticle.cv, 'transform', off); sty(E.blocked, 'translate', off ? `${ox}px ${oy}px` : '');   // 高位视角的准星不在正中
     cls(E.tView, 'lit', !!this.settings.highView);
-    this.aiming = view.ads > 0.5; if (this.x.on) this.x.frame(t, me, match); else this._bars(t, me, match);
+    this.aiming = view.ads > 0.5; if (this.x.on) this.x.frame(t, me, match); else this._bars(t, me, match); if (this.sg.on) this.sg.frame(t, me);
     if (E.count._v || match.state === 'countdown' || t - (this.goT ?? -9) < 1.1) this._count(t, match);
     if (this.deadOn) put(E.deadN, Math.max(1, Math.ceil(me.respawnAt - match.time)));
     // 播报队列
@@ -201,15 +202,15 @@ export class Hud {
 
   _bars(t, me, match) {
     const E = this.E, hp = Math.ceil(me.hp), low = me.alive && me.hp < 35;
-    put(E.hpN, hp); sty(E.hpFill, 'transform', `translateX(${(-(1 - me.hp / PLAYER.hp) * 100).toFixed(1)}%)`); sty(E.shield, 'transform', `scaleX(${(me.shield / PICKUPS.gift.shield).toFixed(3)})`);
+    put(E.hpN, hp); sty(E.hpFill, 'transform', `translateX(${(-(1 - me.hp / (match.siege ? match.siege.hpMax(me) : PLAYER.hp)) * 100).toFixed(1)}%)`); sty(E.shield, 'transform', `scaleX(${(me.shield / PICKUPS.gift.shield).toFixed(3)})`);
     cls(E.hp, 'low', low); cls(E.hp, 'jolt', t - (this.jolt ?? -9) < 0.18);
-    const v = me.snow / SNOW.max, next = me.tier < 3 ? WEAPONS[me.tier + 1] : null; put(E.snowN, Math.floor(me.snow)); sty(E.snowFill, 'transform', `translateX(${(-(1 - v) * 100).toFixed(1)}%)`);
+    const v = me.snow / SNOW.max, next = me.tier < 3 && !match.siege ? WEAPONS[me.tier + 1] : null; put(E.snowN, Math.floor(me.snow)); sty(E.snowFill, 'transform', `translateX(${(-(1 - v) * 100).toFixed(1)}%)`);
     const can = match.canUpgrade(me); cls(E.snow, 'ready', can); cls(E.snow, 'taking', me.collecting); cls(E.tUp, 'ready', can); cls(E.tCol, 'busy', me.collecting); cls(E.tAim, 'lit', this.aiming);
-    if (next) { sty(E.flag, 'left', `${((next.cost / SNOW.max) * 100).toFixed(2)}%`); cls(E.flag, 'flip', next.cost > SNOW.max * 0.8); seticon(E.flagIco, WEAPON_ICON[me.tier + 1]); put(E.goalA, can ? L('可以升级成', 'Ready for the') : L('再收', '')); put(E.goalN, can ? '' : Math.max(1, Math.ceil(next.cost - me.snow))); put(E.goalB, can ? nameOf(next) : L(`升级${next.name}`, `more for the ${next.en}`)); } else { put(E.goalA, L('最高级，雪留作弹药', 'Maxed out. Snow is ammo now')); put(E.goalN, ''); put(E.goalB, ''); }
+    if (next) { sty(E.flag, 'left', `${((next.cost / SNOW.max) * 100).toFixed(2)}%`); cls(E.flag, 'flip', next.cost > SNOW.max * 0.8); seticon(E.flagIco, WEAPON_ICON[me.tier + 1]); put(E.goalA, can ? L('可以升级成', 'Ready for the') : L('再收', '')); put(E.goalN, can ? '' : Math.max(1, Math.ceil(next.cost - me.snow))); put(E.goalB, can ? nameOf(next) : L(`升级${next.name}`, `more for the ${next.en}`)); } else { put(E.goalA, match.siege ? L('站在塔上会慢慢回雪', 'Snow refills on the tower') : L('最高级，雪留作弹药', 'Maxed out. Snow is ammo now')); put(E.goalN, ''); put(E.goalB, ''); }
     show(E.flag, !!next);
     // 武器
     const w = armOf(me.slot);
-    for (const s of E.slots) { const i = s.i, own = match.hasSlot(me, i); if (i === SLOT_NADE) show(s.e, own); cls(s.e, 'own', own); cls(s.e, 'cur', i === me.slot); cls(s.e, 'soon', i === me.tier + 1); cls(s.e, 'empty', i > 0 && own && me.mag[i] === 0); put(s.am, i > 0 && own ? me.mag[i] : ''); }
+    for (const s of E.slots) { const i = s.i, own = match.hasSlot(me, i); if (i === SLOT_NADE) show(s.e, own); cls(s.e, 'own', own); cls(s.e, 'cur', i === me.slot); cls(s.e, 'soon', !match.siege && i === me.tier + 1); cls(s.e, 'empty', i > 0 && own && me.mag[i] === 0); put(s.am, i > 0 && own ? me.mag[i] : ''); }
     put(E.wname, nameOf(w)); put(E.mag, me.slot ? me.mag[me.slot] : L('不限', 'Unlimited')); put(E.magMax, me.slot ? `/${match.magOf(me, me.slot)}` : ''); show(E.resBox, me.slot > 0); if (me.slot) put(E.res, Math.floor(me.snow / w.snowPerRound));
     cls(E.ammo, 'hand', !me.slot); cls(E.ammo, 'dry', me.slot > 0 && me.mag[me.slot] <= match.magOf(me, me.slot) * 0.2 && !me.reloading); const rel = me.reloading > 0; cls(E.ammo, 'loading', rel); cls(E.tRel, 'busy', rel); if (rel) sty(E.relBar, 'transform', `scaleX(${Math.max(0, 1 - me.reloading / (w.reload * (match.x ? match.x.reloadMul(me) : 1))).toFixed(2)})`);
     const up = me.upgrading > 0; show(E.upping, up); if (up) sty(E.upBar, 'transform', `scaleX(${(1 - me.upgrading / SNOW.upgradeTime).toFixed(2)})`);
@@ -226,7 +227,7 @@ export class Hud {
     const E = this.E, team = match.teams, T = match.rules.target;
     if (match.grab) this._haul(me.parcel >= 0);
     put(E.time, fmtTime(match.timeLeft)); cls(E.score, 'late', match.timeLeft <= 30 || match.overtime);
-    if (this.x.on) this.x.score(me, match); else { let a, b;
+    if (this.sg.on) this.sg.slow(me, match); else if (this.x.on) this.x.score(me, match); else { let a, b;
     if (team) { a = match.teamScore[me.team]; b = match.teamScore[1 - me.team]; } else {
       const r = match.ranking(), i = r.indexOf(me), o = r[0] === me ? r[1] : r[0]; a = me.stats.ko; b = o.stats.ko; put(E.mine.s, L(`你第 ${i + 1}`, `You’re ${ordinal(i + 1)}`)); put(E.theirs.s, o.name); cls(E.score, 'first', i === 0 && a > 0); seticon(E.mine.i, i === 0 && a > 0 ? 'crown' : 'star'); seticon(E.theirs.i, i === 0 && a > 0 ? 'star' : 'crown');
     }
@@ -250,7 +251,7 @@ export class Hud {
 
   _hint(t, me, match, view, playing) {
     const E = this.E, m = inputMode(); let sig = '', tone = '', make = null;
-    if (this.note && t < this.note.until) { if (this.noteOn !== this.note) { this.noteOn = this.note; this.hintSig = ''; } sig = 'note'; tone = this.note.tone; const n = this.note.node; make = () => (Array.isArray(n) ? n : [n]); } else if (!me.alive || !playing) sig = ''; else if (m === 'kbm' && !document.pointerLockElement && !this.ui.noLockHint) { sig = 'lock'; make = () => [ico('mouseL'), L('点一下画面，用鼠标转视角', 'Click to look around with the mouse')]; } else if (me.collecting) { const pile = me.collectPile >= 0; sig = `c${pile}`; make = () => [ico('collect'), pile ? L('正在铲雪堆，很快', 'Digging into the pile. Nice and quick') : L('正在收雪，雪堆会更快', 'Gathering snow. Piles are quicker')]; } else if (me.upgrading > 0) sig = ''; else if (this.x.on && this.x.role !== 'human') { const x = this.x.hint(t, me, match); if (x) [sig, make, tone] = x; } else if (me.parcel >= 0) { sig = 'haul'; make = () => [ico('gift'), L('扛回自己的基地，按 ', 'Carry it to your base. Press '), key('fire'), L(' 可以放下', ' to put it down')]; } else if (me.hp < 35 && !this.x.on) { sig = 'cold'; tone = 'warn'; make = () => [L('体温太低，去篝火或喝热可可', 'You’re freezing! Find a fire or hot cocoa')]; } else if (me.snow < SNOW.max && this.step !== 0) {
+    if (this.note && t < this.note.until) { if (this.noteOn !== this.note) { this.noteOn = this.note; this.hintSig = ''; } sig = 'note'; tone = this.note.tone; const n = this.note.node; make = () => (Array.isArray(n) ? n : [n]); } else if (!me.alive || !playing) sig = ''; else if (this.sg.on || this.sg.put) sig = ''; else if (m === 'kbm' && !document.pointerLockElement && !this.ui.noLockHint) { sig = 'lock'; make = () => [ico('mouseL'), L('点一下画面，用鼠标转视角', 'Click to look around with the mouse')]; } else if (me.collecting) { const pile = me.collectPile >= 0; sig = `c${pile}`; make = () => [ico('collect'), pile ? L('正在铲雪堆，很快', 'Digging into the pile. Nice and quick') : L('正在收雪，雪堆会更快', 'Gathering snow. Piles are quicker')]; } else if (me.upgrading > 0) sig = ''; else if (this.x.on && this.x.role !== 'human') { const x = this.x.hint(t, me, match); if (x) [sig, make, tone] = x; } else if (me.parcel >= 0) { sig = 'haul'; make = () => [ico('gift'), L('扛回自己的基地，按 ', 'Carry it to your base. Press '), key('fire'), L(' 可以放下', ' to put it down')]; } else if (me.hp < 35 && !this.x.on) { sig = 'cold'; tone = 'warn'; make = () => [L('体温太低，去篝火或喝热可可', 'You’re freezing! Find a fire or hot cocoa')]; } else if (me.snow < SNOW.max && this.step !== 0) {
       const src = match.collectSource(me), calm = match.time - me.hurtAt > 3 && match.time - (me.shotAt ?? -9) > 2.5;
       if (src && src.pile) { sig = 'pile'; make = () => [L('按住 ', 'Hold '), key('collect'), L(' 铲雪堆', ' to dig into the pile')]; } else if (src && calm && me.tier < 3 && !match.canUpgrade(me) && t - this.lastCollect > 5) { sig = 'ground'; make = () => [L('按住 ', 'Hold '), key('collect'), L(' 收雪', ' to gather snow')]; }
     }

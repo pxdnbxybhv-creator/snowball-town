@@ -5,6 +5,7 @@ import { clamp, lerp, lerpAngle } from '../core/util.js';
 import { Match, segCyl } from '../sim/game.js';
 import { SEND_EVERY, STAT, applyOwn, mine, packInput, quant, readSnap, remap, shotRng } from './proto.js';
 import { FUSE, NetXmas, isNade } from './xmas.js';
+import { NetSiege } from './siege.js';
 
 const MY_ID = 1e6;                         // 本机预测的弹体编号从这里开始，不和服务器的撞
 const LOCAL_POP = [true, true, true];      // 徒手、手枪、步枪打在墙上可以先出效果；火箭弹等服务器
@@ -24,6 +25,7 @@ export class NetMatch extends Match {
   emit(type, data) { if (this.quiet) return; super.emit(type, data); }
   _noise() {}
   _xmas() { return new NetXmas(this); }
+  _siege() { return new NetSiege(this); }
 
   // ---------- 收 ----------
   onSnap(buf) {
@@ -31,7 +33,7 @@ export class NetMatch extends Match {
     // 服务器时钟：取延迟最小的样本，慢慢放松以适应时钟漂移；late 为最近的抖动
     const o = s.time - now; this.off = this.off === null ? o : Math.max(this.off - 0.0004, o); const L = this.off - o; this.late = Math.max(L, this.late * 0.992);
     if (s.p.length) { const [a, b] = [s.p[0], s.p[this.net.pid]]; s.p[0] = b; s.p[this.net.pid] = a; }
-    this._crowd(s); this.snaps.push(s); if (this.snaps.length > 40) this.snaps.shift();
+    if (s.sg && this.siege) this.siege.snap(s.sg); this._crowd(s); this.snaps.push(s); if (this.snaps.length > 40) this.snaps.shift();
     this.state = this.state === 'over' ? 'over' : s.state === 'over' ? this.state : s.state; this.overtime = s.overtime; this.timeLeft = s.timeLeft; this.countdown = s.countdown; this.teamScore = s.score; this.leader = this.teams || s.leader < 0 ? s.leader : this.map(s.leader);
     s.piles.forEach((k, i) => { if (this.piles[i]) this.piles[i].amount = k * this.piles[i].max; }); if (s.own) this._reconcile(s.own, s.p[0]);
   }
@@ -43,13 +45,13 @@ export class NetMatch extends Match {
   _slow(d) {
     if (d.s) d.s.forEach((v, i) => { const p = this.players[this.map(i)]; if (!p) return; STAT.forEach((k, j) => { p.stats[k] = v[j]; }); p.streak = v[STAT.length]; });
     if (d.k) this.pickups = d.k.map(([id, kind, x, y, z, a, amount]) => ({ id, kind, x, y, z, active: !!a, amount, at: 0, spot: id < 10000 }));
-    if (d.g && this.grab) this.grab.parcels = d.g.map(([id, x, y, z, by]) => ({ id, x, y, z, by: by < 0 ? -1 : this.map(by), home: false, at: 0, freeAt: 0, lock: -1 })); if (d.x && this.x) this.x.slow(d.x);
+    if (d.g && this.grab) this.grab.parcels = d.g.map(([id, x, y, z, by]) => ({ id, x, y, z, by: by < 0 ? -1 : this.map(by), home: false, at: 0, freeAt: 0, lock: -1 })); if (d.x && this.x) this.x.slow(d.x); if (d.sg && this.siege) this.siege.slow(d.sg, d.now);
   }
 
   /** 从服务器确认的状态出发，把还没确认的操作重算一遍；和刚才预测的位置之差慢慢抹平 */
   _reconcile(w, u) {
     const me = this.players[0], T = this.time, live = me.cmd, was = me.alive && this.stats.snaps > 1, ox = me.x, oy = me.y, oz = me.z, step = me.stepAcc; while (this.pending.length && this.pending[0].seq <= w.ack) this.pending.shift();
-    this.time = T - this.pending.length * TICK; applyOwn(me, w, this.time); if (w.xs) this.x.restore(me, w.xs, u.xs, this.time); if (this.grab) me.parcel = this._parcel(me.parcel); me.px = me.x; me.py = me.y; me.pz = me.z;
+    this.time = T - this.pending.length * TICK; applyOwn(me, w, this.time); if (this.siege) this.siege.align(me); if (w.xs) this.x.restore(me, w.xs, u.xs, this.time); if (this.grab) me.parcel = this._parcel(me.parcel); me.px = me.x; me.py = me.y; me.pz = me.z;
     if (me.alive) { this.quiet = true; let k = 0; for (const c of this.pending) { me.cmd = c; this.time += TICK; this._own(me, TICK, ++k * TICK); } this.quiet = false; } this.time = T; me.cmd = live; me.stepAcc = step;
     const E = this.err; if (!was || !me.alive) { E.x = E.y = E.z = 0; } else { E.x += ox - me.x; E.y += oy - me.y; E.z += oz - me.z; const l = Math.hypot(E.x, E.y, E.z); this.stats.maxErr = Math.max(this.stats.maxErr, l); if (l > 0.02) this.stats.fixes++; if (l > 0.35) this.stats.jumps = (this.stats.jumps || 0) + 1; if (l > 2.5) E.x = E.y = E.z = 0; }
     // 服务器那边积压的操作太少就走快一点，太多就慢一点
@@ -73,7 +75,7 @@ export class NetMatch extends Match {
   /** 本人走一步：完整的单机规则，再加上被别人挤开 */
   _own(me, dt, lead) {
     const st = me.stats; me.stats = this.scrap; me.px = me.x; me.py = me.y; me.pz = me.z; this._player(me, dt); me.stats = st; if (this.x) this.x.landPounce(me); const r = PLAYER.radius * 2;
-    const t = Math.min(0.3, lead), N = this.near; if (N) for (let i = 1; i < N.length; i++) { const o = N[i]; if (!o.alive || Math.abs(o.y - me.y) > PLAYER.height) continue; const dx = me.x - o.x - o.vx * t, dz = me.z - o.z - o.vz * t, d = Math.hypot(dx, dz); if (d < r && d > 1e-3) { const q = (r - d) * 0.25 / d; me.x += dx * q; me.z += dz * q; } }
+    const t = Math.min(0.3, lead), N = this.near; if (N && !this.siege) for (let i = 1; i < N.length; i++) { const o = N[i]; if (!o.alive || Math.abs(o.y - me.y) > PLAYER.height) continue; const dx = me.x - o.x - o.vx * t, dz = me.z - o.z - o.vz * t, d = Math.hypot(dx, dz); if (d < r && d > 1e-3) { const q = (r - d) * 0.25 / d; me.x += dx * q; me.z += dz * q; } }
   }
   _fire(p, w, charge) {
     const list = this.projectiles, rng = this.rng, made = this.projectiles = []; this.rng = shotRng(this.net.pid, p.cmd.seq); super._fire(p, w, charge); this.rng = rng; this.projectiles = list; if (this.quiet) return;
@@ -86,6 +88,7 @@ export class NetMatch extends Match {
       const q = L[i]; if (!q.mine) continue; q.px = q.x; q.py = q.y; q.pz = q.z; if (q.rest) { if (this.time > q.until) L.splice(i, 1); continue; } if (isNade(q)) { this._toss(q, i, dt); continue; }
       const dx = q.vx * dt, dy = q.vy * dt - 0.5 * q.g * dt * dt, dz = q.vz * dt, l = Math.hypot(dx, dy, dz) || 1e-6, ux = dx / l, uy = dy / l, uz = dz / l; q.vy -= q.g * dt; const h = this.world.raycast(q.x, q.y, q.z, ux, uy, uz, l, { shot: true }); let t = h ? h.t / l : 1, body = false;
       if (!armOf(q.slot).pierce) for (const v of this.players) if (v.alive && this.isEnemy(this.players[0], v)) { const k = segCyl(q.x, q.y, q.z, dx, dy, dz, v.x, v.y, v.z, PLAYER.radius + q.r + 0.04, PLAYER.height + q.r); if (k >= 0 && k < t) { t = k; body = true; } }
+      if (this.siege) { const k = this.siege.mobs.sweep(q.x, q.y, q.z, dx, dy, dz, q.r + 0.04, 0); if (k && k.t < t) { t = k.t; body = true; } }
       q.x += dx * t; q.y += dy * t; q.z += dz * t; if (!body && !h) { if (this.time - q.born > 5) L.splice(i, 1); continue; }
       const c = h?.collider;
       if (!body && LOCAL_POP[q.slot] && c?.prop === undefined) { q.done = true; L.splice(i, 1); this.emit('impact', { id: q.id, owner: 0, slot: q.slot, x: q.x, y: q.y, z: q.z, nx: h.nx, ny: h.ny, nz: h.nz, dx: ux, dy: uy, dz: uz, mat: c ? c.mat || 'wood' : this.world.surfaceAt(q.x, q.z), target: -1, charge: q.charge }); }
@@ -97,6 +100,7 @@ export class NetMatch extends Match {
   _toss(q, i, dt) {
     const w = armOf(q.slot), age = this.time - q.born; if (age > FUSE + 0.6) { this.projectiles.splice(i, 1); return; } if (age > FUSE) return;
     if (!q.rest && !q.bump) for (const v of this.players) if (v.alive && this.isEnemy(this.players[0], v) && segCyl(q.x, q.y, q.z, q.vx * dt, q.vy * dt, q.vz * dt, v.x, v.y, v.z, PLAYER.radius + q.r, PLAYER.height + q.r) >= 0) { q.bump = true; q.vx *= -0.12; q.vz *= -0.12; q.vy = Math.min(q.vy, 0); this.emit('bounce', { id: q.id, x: q.x, y: q.y, z: q.z, v: 5, mat: 'player' }); break; }
+    if (!q.rest && !q.bump && this.siege?.mobs.sweep(q.x, q.y, q.z, q.vx * dt, q.vy * dt, q.vz * dt, q.r, 0)) { q.bump = true; q.vx *= -0.12; q.vz *= -0.12; q.vy = Math.min(q.vy, 0); this.emit('bounce', { id: q.id, x: q.x, y: q.y, z: q.z, v: 5, mat: 'player' }); }
     const hit = this._roll(q, w, dt); if (hit > 2) this.emit('bounce', { id: q.id, x: q.x, y: q.y, z: q.z, v: hit, mat: 'snow' });
   }
   /** 别人的弹体：从事件给出的起点和速度开始 */
@@ -121,7 +125,7 @@ export class NetMatch extends Match {
       p.parcel = this.grab ? this._parcel(u.parcel) : -1; p.protectUntil = u.guard ? T + 0.2 : 0; p.speedUntil = u.fast ? T + 0.2 : 0; if (!p.alive && u.wait > 0) p.respawnAt = T + u.wait; p.px = p.x; p.py = p.y; p.pz = p.z; if (u.xs) { this.x.see(p, u.xs); this.x.spin(p, u.xs, rt - a.time); }
       if (p.alive && p.grounded) { p.stepAcc += Math.min(1, Math.hypot(p.x - x0, p.z - z0)); if (p.stepAcc > 1.55) { p.stepAcc = 0; super.emit('step', { p: i, surface: this.world.surfaceAt(p.x, p.z) }); } }
     }
-    const me = this.players[0]; me.snowed = a.p[0].snowed; if (a.p[0].xs) this.x.spin(me, a.p[0].xs, rt - a.time);
+    if (a.sg && b.sg) this.siege.show(a.sg, b.sg, k, b.time - a.time); const me = this.players[0]; me.snowed = a.p[0].snowed; if (a.p[0].xs) this.x.spin(me, a.p[0].xs, rt - a.time);
     if (this.grab) for (const q of this.grab.parcels) if (q.by >= 0) { const p = this.players[q.by]; q.x = p.x; q.y = p.y; q.z = p.z; }
     // 别人的弹体：起点和初速度已知，直接算此刻在哪
     for (let i = this.projectiles.length - 1; i >= 0; i--) { const q = this.projectiles[i]; if (q.mine) continue; const t = rt - q.t0; if (t > (q.sim ? FUSE + 0.6 : 5)) { this.projectiles.splice(i, 1); continue; } if (q.sim) this._bowl(q, Math.min(t, FUSE)); else this._at(q, t); q.born = T - t - (1 - alpha) * TICK; }
@@ -135,7 +139,7 @@ export class NetMatch extends Match {
   _events() {
     if (!this.inbox.length) return; const keep = [], P = this.players;
     for (const e of this.inbox) {
-      if (e.at > this.rt && !mine(e)) { keep.push(e); continue; } e.t = this.time; if (this.x && !this.x.event(e)) continue;
+      if (e.at > this.rt && !mine(e)) { keep.push(e); continue; } e.t = this.time; if (this.x && !this.x.event(e)) continue; if (this.siege) this.siege.event(e);
       switch (e.type) {
         case 'shoot': case 'throw': {
           const all = [[e.id, e.vx, e.vy, e.vz], ...(e.more || [])], own = e.p === 0 && this.shots.get(e.q);
@@ -143,8 +147,8 @@ export class NetMatch extends Match {
           for (const [id, vx, vy, vz] of all) this.ghost(e, id, e.slot, vx, vy, vz, e.charge); break;
         }
         case 'impact': {
-          const own = e.owner === 0 && this.links.get(e.id); if (e.target >= 0 && armOf(e.slot).pierce) { if (own) e.id = own.id; break; }   // 穿透：弹体接着飞
-          if (own) { this.links.delete(e.id); const i = this.projectiles.indexOf(own); if (i >= 0) this.projectiles.splice(i, 1); if (own.done && e.target < 0) continue; e.id = own.id; } else { const i = this.projectiles.findIndex((q) => q.id === e.id); if (i >= 0) this.projectiles.splice(i, 1); } break;
+          const own = e.owner === 0 && this.links.get(e.id); if (e.target >= 0 && armOf(e.slot)?.pierce) { if (own) e.id = own.id; break; }   // 穿透：弹体接着飞
+          if (own) { this.links.delete(e.id); const i = this.projectiles.indexOf(own); if (i >= 0) this.projectiles.splice(i, 1); if (own.done && e.target < 0 && !(e.mob >= 0)) continue; e.id = own.id; } else { const i = this.projectiles.findIndex((q) => q.id === e.id); if (i >= 0) this.projectiles.splice(i, 1); } break;
         }
         case 'explode': if (e.n >= 0) { const q = this.links.get(e.n), i = this.projectiles.findIndex((k) => (q ? k === q : k.id === e.n)); if (i >= 0) this.projectiles.splice(i, 1); this.links.delete(e.n); } break;
         case 'bounce': {   // 本人的榴弹自己演过了；只有撞到人这件事以服务器为准

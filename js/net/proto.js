@@ -2,13 +2,14 @@
 import { SNOW } from '../config.js';
 import { mulberry } from '../core/util.js';
 import { X_BYTES, X_OWN, packX, packXOwn, readX, readXOwn } from './xmas.js';
+import { packSiege, readSiege, siegeBytes } from './siege.js';
 export { SIM_V } from './version.js';
 
 export const MAX_HUMANS = 8;              // 一个房间最多几名真人
 export const SEND_EVERY = 3;              // 客户端每几个模拟步发一次操作
 export const SNAP_EVERY = 2;              // 服务器每几个模拟步发一次快照
 export const MAX_LAG = 0.3;               // 命中判定最多按多久以前的画面算（秒）
-export const NET_MODES = ['ffa', 'team', 'grab', 'xmas'];
+export const NET_MODES = ['ffa', 'team', 'grab', 'xmas', 'siege'];
 export const CODE_CHARS = '23456789ABCDEFGHJKMNPQRSTUVWXYZ', CODE_LEN = 5;   // 不含容易看错的 0 O 1 I L
 export const cleanCode = (s) => String(s || '').toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, CODE_LEN);
 export const validCode = (s) => s.length === CODE_LEN && [...s].every((c) => CODE_CHARS.includes(c));
@@ -52,10 +53,10 @@ export const shotRng = (pid, seq) => mulberry((pid * 7919 + seq * 104729) >>> 0)
 // ---------- 快照 ----------
 const STATES = ['countdown', 'playing', 'over'], P_BYTES = 23, HEAD = 20;
 const FLAGS = ['alive', 'grounded', 'charging', 'collecting', 'nearFire'];
-/** 所有人都一样的部分；圣诞特供在后面多一段（js/net/xmas.js） */
+/** 所有人都一样的部分；圣诞特供在后面多一段（js/net/xmas.js），无尽抵御也是（js/net/siege.js） */
 export function packSnap(m) {
-  const n = m.players.length, k = m.piles.length, b = new Uint8Array(HEAD + n * P_BYTES + k + (m.x ? n * X_BYTES : 0)), d = new DataView(b.buffer), t = m.time;
-  d.setUint8(0, 2); d.setUint8(1, STATES.indexOf(m.state) | (m.overtime ? 4 : 0) | (m.x ? 8 : 0)); d.setFloat32(2, t); d.setFloat32(6, m.timeLeft); d.setFloat32(10, m.countdown); d.setUint8(14, m.teamScore[0]); d.setUint8(15, m.teamScore[1]); d.setInt8(16, m.leader); d.setUint8(17, n); d.setUint8(18, k);
+  const n = m.players.length, k = m.piles.length, b = new Uint8Array(HEAD + n * P_BYTES + k + (m.x ? n * X_BYTES : 0) + (m.siege ? siegeBytes(m) : 0)), d = new DataView(b.buffer), t = m.time;
+  d.setUint8(0, 2); d.setUint8(1, STATES.indexOf(m.state) | (m.overtime ? 4 : 0) | (m.x ? 8 : 0) | (m.siege ? 16 : 0)); d.setFloat32(2, t); d.setFloat32(6, m.timeLeft); d.setFloat32(10, m.countdown); d.setUint8(14, m.teamScore[0]); d.setUint8(15, m.teamScore[1]); d.setInt8(16, m.leader); d.setUint8(17, n); d.setUint8(18, k);
   let o = HEAD;
   for (const p of m.players) {
     d.setInt16(o, i16(p.x, 300)); d.setInt16(o + 2, i16(p.y, 300)); d.setInt16(o + 4, i16(p.z, 300)); d.setInt16(o + 6, i16(wrap(p.yaw) / PI, 32767)); d.setInt8(o + 8, Math.round(cl(p.pitch, -1.5, 1.5) * 80));
@@ -63,7 +64,7 @@ export function packSnap(m) {
     d.setUint8(o + 10, p.slot | (p.tier << 4)); d.setUint8(o + 11, p.hp > 0 ? Math.max(1, u8(p.hp)) : 0); d.setUint8(o + 12, u8(p.shield)); d.setUint8(o + 13, u8(p.snow)); d.setUint8(o + 14, u8(p.charge * 255)); d.setUint8(o + 15, u8(p.upgrading / SNOW.upgradeTime * 255)); d.setUint8(o + 16, u8(p.reloading * 50)); d.setUint8(o + 17, u8(p.snowed * 255));
     d.setUint8(o + 18, p.parcel >= 0 ? p.parcel % 255 : 255); d.setInt8(o + 19, p.collectPile); d.setUint8(o + 20, p.alive ? 0 : u8((p.respawnAt - t) * 40)); d.setInt16(o + 21, i16(p.vy, 300)); o += P_BYTES;
   }
-  for (const s of m.piles) d.setUint8(o++, u8(s.amount / s.max * 255)); if (m.x) packX(d, o, m); return b;
+  for (const s of m.piles) d.setUint8(o++, u8(s.amount / s.max * 255)); if (m.x) packX(d, o, m); if (m.siege) packSiege(d, o, m); return b;
 }
 
 /** 本人的完整状态：预测要从这里重新推算，精度比别人高 */
@@ -83,6 +84,7 @@ export function readSnap(buf) {
     for (let j = 0; j < FLAGS.length; j++) q[FLAGS[j]] = !!(f & (1 << j)); if (q.parcel === 255) q.parcel = -1; s.p.push(q);
   }
   for (let i = 0; i < k; i++) s.piles.push(d.getUint8(o++) / 255); const xmas = !!(st & 8); if (xmas) for (const q of s.p) { q.xs = readX(d, o); o += X_BYTES; }
+  if (st & 16) { s.sg = readSiege(d, o); o = s.sg.end; }
   if (d.byteLength >= o + OWN) {
     const w = s.own = { ack: d.getUint32(o), queue: d.getUint8(o + 4), rel: {}, mag: [] }; o += 5; for (const e of EXACT) { w[e] = d.getFloat32(o); o += 4; } for (const e of REL) { w.rel[e] = d.getFloat32(o); o += 4; }
     const f = d.getUint8(o++); for (let i = 0; i < 8; i++) w[BITS[i]] = !!(f & (1 << i)); w.slot = d.getUint8(o++); w.tier = d.getUint8(o++); w.dryFrom = d.getUint8(o++); w.parcel = d.getUint8(o++); if (w.parcel === 255) w.parcel = -1; w.collectPile = d.getInt8(o++); for (let i = 0; i < MAGS; i++) w.mag.push(d.getUint8(o++)); if (xmas) w.xs = readXOwn(d, o);
@@ -96,7 +98,7 @@ export function applyOwn(p, w, now) { for (const k of EXACT) p[k] = w[k]; for (c
 /** 这些事件本机已经预测过，服务器不用再告诉本人 */
 export const PREDICTED = new Set(['jump', 'land', 'step', 'upgradeStart', 'upgrade', 'needSnow', 'collectStart', 'collectStop', 'collectFail', 'reloadStart', 'reloadEnd', 'switch', 'dry', 'swing', 'pounce', 'perkOffer']);
 /** 只有本人关心的事件 */
-export const PRIVATE = new Set(['needSnow', 'collectFail', 'dry', 'pickupFull', 'reloadEnd', 'perkOffer']);
+export const PRIVATE = new Set(['needSnow', 'collectFail', 'dry', 'pickupFull', 'reloadEnd', 'perkOffer', 'deny']);
 const WHO = ['p', 'victim', 'attacker', 'owner', 'by', 'assist', 'target'];
 /** 事件里的玩家编号换成本机编号（本人永远是 0 号） */
 export function remap(e, map, solo) { for (const k of WHO) if (typeof e[k] === 'number' && e[k] >= 0) e[k] = map(e[k]); if (solo) { if (e.type === 'lead' && e.who >= 0) e.who = map(e.who); if (e.type === 'end' && e.winner >= 0) e.winner = map(e.winner); } return e; }

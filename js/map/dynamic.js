@@ -11,7 +11,9 @@ const { cos, sin, PI, max, min, abs, round } = Math;
 
 const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), P = new THREE.Vector3(), SC = new THREE.Vector3(), EU = new THREE.Euler(), AXY = new THREE.Vector3(0, 1, 0);
 let LEAN = false;
-const kit = (fn, seed = 3) => { const S = { m: new Mesher('dyn', 1500, 4000), f: new Mesher('dynf', 16, 16), rng: mulberry(seed), q: 1, smoke: [] }; S.m.lean = S.m.noFine = LEAN; fn(S.m, S); return S.m.geometry(); };
+/** 低画质时其他文件里的模型也用精简网格 */
+export const setLean = (v) => { LEAN = v; };
+export const kit = (fn, seed = 3) => { const S = { m: new Mesher('dyn', 1500, 4000), f: new Mesher('dynf', 16, 16), rng: mulberry(seed), q: 1, smoke: [] }; S.m.lean = S.m.noFine = LEAN; fn(S.m, S); return S.m.geometry(); };
 /** 果冻式出现：0→1 */
 const pop = (t) => (t >= 1 ? 1 : 1 - Math.exp(-5.5 * t) * cos(9 * t));
 
@@ -39,7 +41,7 @@ const wallGeo = (st) => kit((m, S) => {
   if (st) { m.mat('smooth', '#5e7ba6'); for (let i = 0; i < st * 4; i++) for (const s of [1, -1]) { let x = (G() - 0.5) * 2.3, y = 0.2 + G() * 0.7; for (let q = 0; q < 3; q++) { const nx = x + (G() - 0.5) * 0.24, ny = y - 0.07 - G() * 0.1; m.beam(x, y, s * (d / 2 - 0.004 - st * 0.012), nx, ny, s * (d / 2 - 0.004 - st * 0.012), 0.018 - q * 0.004, 0.012, 0); x = nx; y = ny; } } m.snow(); for (let i = 0; i < 7 * st; i++) { m.sphere((G() - 0.5) * 2.8, 0.03, (G() < 0.5 ? 1 : -1) * (0.42 + G() * 0.16), 0.05 + G() * 0.06, 6, 0.8); } }
   if (st < 2) m.snow().snowPad(0, h - 0.06, 0, w - 0.08 - st * 0.7, d - 0.12, 0.07, { ov: 0, dr: 0.03, step: 0.5 }); m.snow().snowPad(0, 0, 0, w, d + 0.34, 0.14, { ov: 0, dr: 0.04, step: 0.5 });
 }, 11 + st);
-const manGeo = (st) => kit((m, S) => {
+export const manGeo = (st) => kit((m, S) => {
   const G = S.rng; m.detail(0).snow();
   if (st === 3) { m.lathe(0, 0, 0, [[0.62, -0.05], [0.56, 0.08], [0.36, 0.2], [0, 0.25]], 14, { smooth: -1, wob: 0.12 }); for (let i = 0; i < 6; i++) m.sphere((G() - 0.5) * 1.1, 0.06, (G() - 0.5) * 1.1, 0.09 + G() * 0.09, 7, 0.8); m.push(0.3, 0.22, 0.12, 0.6, 1.1, 0.4); hat(m); m.pop(); m.mat('smooth', '#f07a1c', { e: 0.1 }); m.along(-0.3, 0.16, 0.2, -0.12, 0.22, 0.34); m.cyl(0, 0, 0, 0.035, 0.006, 0.24, 7, 0); m.pop(); return; }
   const bl = (y, r, sq) => m.sphere(0, y, 0, r, 16, sq); m.lathe(0, 0, 0, [[0.5, -0.05], [0.44, 0.05]], 14); bl(0.4, 0.5, 0.88); const tx = st === 2 ? 0.05 : 0; m.push(tx * 0.4, 0, 0); bl(0.95, 0.365, 0.92); m.pop(); m.push(tx, 1.36, 0, 0, st === 2 ? 0.16 : 0, -st * 0.07); m.sphere(0, 0, 0, 0.262, 14);
@@ -53,7 +55,7 @@ function hat(m) { m.mat('cloth', '#1f242c'); m.lathe(0, 0, 0, [[0.27, 0], [0.275
 // ---------- 着色器：火焰 / 烟 / 光晕 ----------
 const NOISE = /* glsl */`float h21(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);} float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x),f.y);} float fb(vec2 p){return vn(p)*.55+vn(p*2.1+7.)*.3+vn(p*4.3+3.)*.15;}`;
 const quad = (n) => { const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-0.5, 0, 0, 0.5, 0, 0, 0.5, 1, 0, -0.5, 1, 0]), 3)); g.setIndex([0, 1, 2, 0, 2, 3]); g.instanceCount = n; return g; };
-function fireMesh(list) {
+export function fireMesh(list) {
   const n = list.length * 3, g = quad(n), a = new Float32Array(n * 4), b = new Float32Array(n * 2); list.forEach((f, i) => { for (let k = 0; k < 3; k++) { const o = (i * 3 + k), an = k * 2.1; a.set([f[0] + cos(an) * f[3] * 0.16 * (k ? 1 : 0), f[1] - 0.06, f[2] + sin(an) * f[3] * 0.16 * (k ? 1 : 0), f[3] * (k ? 0.72 : 1)], o * 4); b.set([i * 3.7 + k * 1.9, k], o * 2); } });
   g.setAttribute('iPos', new THREE.InstancedBufferAttribute(a, 4)); g.setAttribute('iSeed', new THREE.InstancedBufferAttribute(b, 2));
   const mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, uniforms: { uT: { value: 0 } }, vertexShader: `attribute vec4 iPos; attribute vec2 iSeed; varying vec2 vU; varying float vS; void main(){ vU=vec2(position.x+.5,position.y); vS=iSeed.x; vec3 c=iPos.xyz, d=cameraPosition-c; vec2 r=normalize(vec2(d.z,-d.x)+1e-4); vec3 p=c+vec3(r.x,0.,r.y)*position.x*iPos.w*1.15; p.y+=position.y*iPos.w*1.55; gl_Position=projectionMatrix*viewMatrix*vec4(p,1.); }`,
@@ -69,7 +71,7 @@ function smokeMesh(list, per) {
 }
 /** 加色光效，按实例选样式（iCol.a）：0 柔光团 1 地面圆环 2 竖直光柱。圆环的亮线正好落在 iPos.w 处 */
 const PILLAR = 2.9;
-function glowMesh(n) {
+export function glowMesh(n) {
   const g = quad(n), pos = new Float32Array(n * 4), col = new Float32Array(n * 4); g.setAttribute('iPos', new THREE.InstancedBufferAttribute(pos, 4).setUsage(THREE.DynamicDrawUsage)); g.setAttribute('iCol', new THREE.InstancedBufferAttribute(col, 4).setUsage(THREE.DynamicDrawUsage));
   const mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3, uniforms: { uT: { value: 0 } }, vertexShader: `attribute vec4 iPos; attribute vec4 iCol; varying vec2 vU; varying vec3 vC; varying float vK; varying float vS; void main(){ vC=iCol.rgb; vK=iCol.a; vS=iPos.x*3.1+iPos.z*1.7; vU=vec2(position.x,position.y-.5)*2.; vec3 p;
       if(iCol.a>1.5){ vec3 d=cameraPosition-iPos.xyz; float l=length(d.xz); vec2 r=vec2(d.z,-d.x)/max(l,1e-3); float w=iPos.w*(1.+.02*min(l,40.)); p=iPos.xyz+vec3(r.x,0.,r.y)*position.x*2.*w; p.y+=position.y*${PILLAR.toFixed(1)}; vU.y=position.y; vC*=smoothstep(.9,2.6,l)*(1.+.045*min(l,32.)); }
@@ -83,7 +85,7 @@ function glowMesh(n) {
   const m = new THREE.Mesh(g, mat); m.frustumCulled = false; m.renderOrder = 7; m.userData = { pos, col, n }; return m;
 }
 /** 全镇小灯泡：朝向相机的小圆片，HDR 灯芯 + 柔和光晕；远处不小于一个像素并相应减暗，避免闪烁 */
-function bulbMesh(list) {
+export function bulbMesh(list) {
   const n = list.length, g = quad(n), a = new Float32Array(n * 4), b = new Float32Array(n * 4), c = new THREE.Color(); list.forEach((q, i) => { a.set([q[0], q[1], q[2], q[3]], i * 4); c.set(q[4]); b.set([c.r * q[5], c.g * q[5], c.b * q[5], q[6]], i * 4); });
   g.setAttribute('iPos', new THREE.InstancedBufferAttribute(a, 4)); g.setAttribute('iCol', new THREE.InstancedBufferAttribute(b, 4));
   const mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, uniforms: { uT: { value: 0 }, uH: { value: 720 } }, vertexShader: `uniform float uT,uH; attribute vec4 iPos; attribute vec4 iCol; varying vec2 vU; varying vec3 vC; varying float vS; ${FOG_GLSL} void main(){ vec3 d=iPos.xyz-cameraPosition; float l=length(d), px=iPos.w*projectionMatrix[1][1]*uH*.5/l, k=max(1.,1.15/px), R=iPos.w*k; vS=mix(4.2,2.6,smoothstep(2.,1.,px)); vU=vec2(position.x,position.y-.5)*2.*vS; float tw=.72+.28*sin(uT*(1.1+2.6*iCol.a)+iCol.a*190.); vC=iCol.rgb*tw/(k*k)*(1.-.85*townFogAmount(d,.0062)); vec3 r=vec3(viewMatrix[0][0],viewMatrix[1][0],viewMatrix[2][0]),u=vec3(viewMatrix[0][1],viewMatrix[1][1],viewMatrix[2][1]); vec3 p=iPos.xyz-d/l*min(l*.4,iPos.w*2.2+.03)+(r*position.x+u*(position.y-.5))*2.*vS*R; gl_Position=projectionMatrix*viewMatrix*vec4(p,1.); }`,

@@ -1,4 +1,5 @@
 // 大厅、玩法说明、设置、暂停、结算、载入页。
+import { siegeTable, siegeResults, siegeHelp } from './siege.js';
 import { buildHub } from './hub.js';
 import { MODES, WEAPONS, DIFFICULTY, TEAMS, XTEAMS, XMAS, SNOW, GRAB, PICKUPS, NIGHTMARE_WINS, nightmareOpen } from '../config.js';
 import { SKINS } from '../data/skins.js';
@@ -94,7 +95,7 @@ export function buildMenu(ui) {
   const max = L(8, 12), name = h('input', { type: 'text', id: 'nick', maxlength: max, value: S.name, placeholder: L('起个名字', 'Pick a name'), autocomplete: 'off', spellcheck: 'false', enterkeyhint: 'done', 'aria-label': L('昵称', 'Nickname'), oninput: () => { S.name = [...name.value.trim()].slice(0, max).join(''); ui.save(); }, onkeydown: (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); name.blur(); } } });
   const start = btn('red big start', L('开始打雪仗', 'Start the fight'), null, () => { ui.sound('start'); ui.hooks.start({ mode: S.mode, difficulty: level(), side: S.side ? 1 : 0 }); });
   const card = h('div', { class: 'menu-card sheet snowy' },
-    h('fieldset', { class: 'tickets' }, h('legend', { class: 'sr' }, L('选择模式', 'Choose a mode')), ticket('ffa', 'ball', L(`${n('ffa').players} 人混战`, `${n('ffa').players}-player brawl`), L(`先击倒 ${n('ffa').target} 人`, `First to ${n('ffa').target} KOs`)), ticket('team', 'deer', L(`${n('team').players / 2} 对 ${n('team').players / 2}`, `${n('team').players / 2} v ${n('team').players / 2}`), L(`先得 ${n('team').target} 分`, `First team to ${n('team').target}`)), ticket('grab', 'gift', L(`${n('grab').players / 2} 对 ${n('grab').players / 2}`, `${n('grab').players / 2} v ${n('grab').players / 2}`), L(`先送到 ${n('grab').target} 件`, `First to ${n('grab').target} gifts`)), ticket('xmas', 'pumpkin', L(`${X.humans} 对 ${X.players - X.humans}`, `${X.humans} v ${X.players - X.humans}`), L('捣蛋鬼来了', 'Tricksters!'), XNAME(), L('限定', 'Limited'))),
+    h('fieldset', { class: 'tickets' }, h('legend', { class: 'sr' }, L('选择模式', 'Choose a mode')), ticket('ffa', 'ball', L(`${n('ffa').players} 人混战`, `${n('ffa').players}-player brawl`), L(`先击倒 ${n('ffa').target} 人`, `First to ${n('ffa').target} KOs`)), ticket('team', 'deer', L(`${n('team').players / 2} 对 ${n('team').players / 2}`, `${n('team').players / 2} v ${n('team').players / 2}`), L(`先得 ${n('team').target} 分`, `First team to ${n('team').target}`)), ticket('grab', 'gift', L(`${n('grab').players / 2} 对 ${n('grab').players / 2}`, `${n('grab').players / 2} v ${n('grab').players / 2}`), L(`先送到 ${n('grab').target} 件`, `First to ${n('grab').target} gifts`)), ticket('xmas', 'pumpkin', L(`${X.humans} 对 ${X.players - X.humans}`, `${X.humans} v ${X.players - X.humans}`), L('捣蛋鬼来了', 'Tricksters!'), XNAME(), L('限定', 'Limited')), ticket('siege', 'shield', L('单人或合作', 'Solo or co-op'), L('守住防御塔', 'Hold the tower'))),
     camps, note,
     h('div', { class: 'field' }, h('div', { class: 'lab-line' }, h('span', { class: 'lab' }, L('对手', 'Bots')), about), diff),
     h('div', { class: 'menu-foot' }, h('div', { class: 'field name' }, h('label', { class: 'lab', for: 'nick' }, L('昵称', 'Nickname')), name), h('div', { class: 'start-row' }, start, ui.hooks.online?.ready && btn('pine mates', L('联机', 'Online'), 'mates', () => ui.openRoom(), { 'aria-label': L('联机对战', 'Play online') }))),
@@ -120,7 +121,7 @@ export function buildMenu(ui) {
   function sync() {
     const m = n(S.mode), half = m.players / 2, xmas = S.mode === 'xmas', ghoul = xmas && S.side === 1; el.classList.toggle('is-xmas', xmas); if (xmas !== wasX) { wasX = xmas; ui.view0 = ''; }
     if (sided !== undefined && sided !== ghoul) ui.hooks.side?.(ghoul); sided = ghoul;
-    put(note, xmas ? (ghoul ? L('砍中两下就让人类入伙。开局选一个全队大招，越倒下越强。', 'Two slashes turn a human. Pick a team ultimate that grows each time you fall.') : L(`打倒捣蛋鬼选能力，挨 ${XMAS.hearts} 下就会变成他们。`, `Drop tricksters for perks. ${XMAS.hearts} hits and you join them.`)) : S.mode === 'grab'
+    put(note, S.mode === 'siege' ? L('守住小镇中央的防御塔，捣蛋鬼一波比一波多。打倒他们赚金币，修塔、装炮塔、布陷阱。', 'Hold the tower in the middle of town as the waves grow. Earn coins, repair, add turrets and lay traps.') : xmas ? (ghoul ? L('砍中两下就让人类入伙。开局选一个全队大招，越倒下越强。', 'Two slashes turn a human. Pick a team ultimate that grows each time you fall.') : L(`打倒捣蛋鬼选能力，挨 ${XMAS.hearts} 下就会变成他们。`, `Drop tricksters for perks. ${XMAS.hearts} hits and you join them.`)) : S.mode === 'grab'
       ? L('把大礼包扛回自己的基地。扛着走得慢，不能开火，挨打会掉。', 'Carry the big gifts to your base. You’re slow, you can’t fire, and hits make you drop them.') : S.mode === 'team'
       ? L(`${TEAMS[0].name}对${TEAMS[1].name}，每队 ${half} 人。${minutes(m.time)}到了就比总分。`, `${TEAMS[0].en} vs ${TEAMS[1].en}. Top score in ${minutes(m.time)} wins.`)
       : L(`人人都是对手。${minutes(m.time)}到了，击倒最多的人赢。`, `No friends here. Most KOs in ${minutes(m.time)} wins.`));
@@ -150,8 +151,8 @@ const SCENES = () => [
 export function buildHelp(ui) {
   const pics = SCENES(), card = (i, t, ...d) => h('li', { class: 'how' }, h('div', { class: 'how-pic', html: `<svg viewBox="0 0 260 140" aria-hidden="true">${pics[i]}</svg>` }), h('h3', null, h('i', null, i + 1), t), h('p', null, d));
   const row = (act, t) => h('li', null, key(act), h('span', null, t));
-  const mode = ui.hud.match && ui.screen !== 'menu' ? ui.hud.match.mode : ui.settings.mode, special = xHelp(), first = mode === 'xmas', haul = grabHelp(), gFirst = mode === 'grab';
-  return dialog('help', L('怎么玩', 'How to play'), () => ui.close('help'), first && special, gFirst && haul,
+  const mode = ui.hud.match && ui.screen !== 'menu' ? ui.hud.match.mode : ui.settings.mode, special = xHelp(), first = mode === 'xmas', haul = grabHelp(), gFirst = mode === 'grab', hold = siegeHelp(MODES.siege), sFirst = mode === 'siege';
+  return dialog('help', L('怎么玩', 'How to play'), () => ui.close('help'), first && special, gFirst && haul, sFirst && hold,
     h('ol', { class: 'hows' },
       card(0, L('收雪', 'Gather snow'), L('站在雪地上按住 ', 'Stand on snow and hold '), key('collect'), L('。雪堆比雪地快得多，石板路上没有雪。', '. Piles fill you up much faster than open ground. Stone paths have none.')),
       card(1, L('升级', 'Upgrade'), L('雪攒够了按 ', 'Got enough snow? Press '), key('upgrade'), L('，徒手升手枪，再升步枪、火箭筒。', '. Bare hands become a pistol, then a rifle, then a rocket launcher.')),
@@ -161,7 +162,7 @@ export function buildHelp(ui) {
       h('li', null, ico('ball'), L(`雪也是弹药：手枪、步枪一发 1 份，火箭筒一发 ${WEAPONS[3].snowPerRound} 份。徒手捏雪球不花雪。`, `Snow is ammo too: 1 per pistol or rifle shot, ${WEAPONS[3].snowPerRound} per rocket. Throwing by hand is free.`)),
       h('li', null, ico('gift'), L('道具走过去自动拾取，不用按键。礼物里可能是雪、加速或护盾。', 'Walk over an item to pick it up, no button needed. Gifts hold snow, a speed boost or a shield.')),
       h('li', null, ico('cocoa'), L(`热可可回 ${PICKUPS.cocoa.heal} 点体温，体温满了就变成护盾。篝火旁会慢慢回暖。`, `Hot cocoa gives back ${PICKUPS.cocoa.heal} warmth, or a shield if you’re already toasty. Campfires warm you up bit by bit.`)),
-      h('li', null, ico('snowman'), L('倒下后掉一级武器，留下一个雪包，几秒后重新上场。', 'Get knocked out and you lose a weapon level and drop a bag of snow. You’re back in a few seconds.'))), !gFirst && haul, !first && special);
+      h('li', null, ico('snowman'), L('倒下后掉一级武器，留下一个雪包，几秒后重新上场。', 'Get knocked out and you lose a weapon level and drop a bag of snow. You’re back in a few seconds.'))), !gFirst && haul, !sFirst && hold, !first && special);
 }
 /** 抢礼物的玩法说明；规则见 docs/GRAB.md */
 function grabHelp() {
@@ -210,6 +211,7 @@ export function buildPause(ui) {
 
 // ---------- 结算 ----------
 export function rankTable(match, cap, xh, board = true) {
+  if (match.siege) return siegeTable(match, cap);
   if (match.x) return xRank(match, xh, board);
   const team = match.teams, all = match.ranking(), haul = !!match.grab;   // 抢礼物：看送达和拦下，不看助攻和命中
   const head = () => h('tr', null, (haul ? L(['名次', '玩家', '送达', '拦下', '击倒', '倒下', '伤害'], ['Rank', 'Player', 'Gifts', 'Stops', 'KOs', 'Downs', 'Damage']) : L(['名次', '玩家', '击倒', '助攻', '倒下', '伤害', '命中'], ['Rank', 'Player', 'KOs', 'Assists', 'Downs', 'Damage', 'Hit %'])).map((t, i) => h('th', { scope: 'col', class: i === 1 ? 'who' : i > 4 ? 'opt' : '' }, i === 0 ? h('span', { class: 'sr' }, t) : t)));
@@ -238,12 +240,12 @@ export function honours(match) {
   for (const mine of [true, false]) for (const [i, t, b, f] of list) if (out.length < 4 && !used.has(b.p.id) && (b.p.id === 0) === mine) { used.add(b.p.id); out.push({ icon: i, title: t, name: b.p.name, me: b.p.id === 0, value: f(b.v) }); }
   return out.slice(0, 3);
 }
-export function buildResults(ui, { match, won, progress, gained = [] }) {
+export function buildResults(ui, { match, won, progress, record, best, gained = [] }) {
   const team = match.teams, r = match.ranking(), place = r.findIndex((p) => p.id === 0) + 1, me = match.players[0];
   const w = team && match.winner >= 0 ? TEAMS[match.winner] : null, [A, B] = match.teamScore || [];
   const title = team ? (!w ? L('握手言和', 'It’s a draw!') : L(won ? `${w.name}获胜` : `${w.name}赢了`, won ? `${w.en} win!` : `${w.en} win`)) : won ? L('你是雪仗冠军', 'Snowball champion!') : L(`你拿了第 ${place} 名`, `You finished ${ordinal(place)}`);
   const sub = team ? L(`${TEAMS[0].name} ${A} 比 ${B} ${TEAMS[1].name}`, `${TEAMS[0].en} ${A}, ${TEAMS[1].en} ${B}`) : won ? L(`击倒 ${me.stats.ko} 人，全镇第一`, `${plural(me.stats.ko, 'KO')}, best in town`) : L(`冠军是${r[0].name}，击倒 ${r[0].stats.ko} 人`, `${r[0].name} won with ${plural(r[0].stats.ko, 'KO')}`);
-  const x = match.x ? xResults(match, ui.hud.x) : null;   // 圣诞特供有自己的标题、称号与能力条
+  const x = match.siege ? siegeResults(match, record, best) : match.x ? xResults(match, ui.hud.x) : null;   // 圣诞特供有自己的标题、称号与能力条
   const net = !!match.net, open = net && !!ui.hooks.online.room?.open, again = btn('red big', net && !open ? L('回到房间', 'Back to room') : L('再来一局', 'Play again'), net && !open ? 'home' : 'again', () => { ui.sound('start'); ui.hooks.rematch(); }), home = btn('pine', net ? L('离开', 'Leave') : L('返回大厅', 'Lobby'), net ? null : 'home', () => { ui.sound('close'); ui.hooks.quit(); });
   // 噩梦难度：困难获胜后显示进度；刚解锁时盖一枚大印章，并留一个直接开打的入口
   const nm = DIFFICULTY.nightmare, bits = [];
@@ -259,7 +261,7 @@ export function buildResults(ui, { match, won, progress, gained = [] }) {
     h('span', { class: 'gain-pics', 'aria-hidden': 'true' }, got.slice(0, 4).map((i) => h('span', { class: 'wico', html: wear(i.id) }))),
     h('p', null, h('b', null, L('解锁了 ', 'Unlocked ')), got.length > 2 ? L(`${got.length} 件服装`, `${got.length} new outfits`) : got.map(nameOf).join(L('、', ' and '))),
     h('button', { type: 'button', onclick: () => ui.toCloset(got[0].slot) }, L('去衣柜看看', 'Try it on')));
-  const el = h('section', { class: `screen results ${won ? 'won' : 'lost'} ${team || x ? 'is-team' : ''} ${x ? 'is-xmas' : ''} ${progress ? 'has-nm' : ''}` },
+  const el = h('section', { class: `screen results ${won ? 'won' : 'lost'} ${team || x ? 'is-team' : ''} ${match.x ? 'is-xmas' : ''} ${progress ? 'has-nm' : ''}` },
     h('header', { class: 'res-title' }, h('div', { class: 'ribbon' }, ico(x ? x.icon : won ? 'crown' : 'snowman'), h('h2', null, x ? x.title : title)), h('p', null, x ? x.sub : sub), bits[0]),
     h('ul', { class: 'honours' }, (x ? x.honours : honours(match)).map((o, i) => h('li', { class: o.me ? 'me' : '', style: `--i:${i}` }, ico(o.icon), h('b', null, o.title), h('span', null, o.name), h('small', null, o.value)))),
     h('div', { class: 'sheet snowy res-sheet' }, h('div', { class: 'res-tables' }, rankTable(match, L('完整排名', 'Full standings'), ui.hud.x, false)), x && x.perks, gain, coins, h('div', { class: 'res-btns' }, again, home)), bits[1]);

@@ -4,6 +4,7 @@ import { TICK, PLAYER, WEAPONS, SNOW, PICKUPS, MODES, OVERTIME, COUNTDOWN, XMAS,
 import { clamp, mulberry } from '../core/util.js';
 import { Xmas } from './xmas.js';
 import { Grab } from './grab.js';
+import { Siege } from './siege.js';
 
 export const emptyCmd = () => ({
   mx: 0, mz: 0,            // 相对视角的移动：mx 右为正，mz 前为正，长度 ≤ 1
@@ -16,7 +17,7 @@ export const emptyCmd = () => ({
 
 export class Match {
   /**
-   * @param {{world:any, layout:any, mode:'ffa'|'team'|'grab'|'xmas', roster:any[], rules?:any, seed?:number}} o
+   * @param {{world:any, layout:any, mode:'ffa'|'team'|'grab'|'xmas'|'siege', roster:any[], rules?:any, seed?:number}} o
    * roster: [{ name, team, bot, skin }]，下标即玩家 id；个人战 team 传 -1；圣诞特供 0 人类 1 捣蛋鬼
    */
   constructor({ world, layout, mode, roster, rules = {}, seed = 1 }) {
@@ -38,7 +39,9 @@ export class Match {
     this._pid = 0;
     this.x = mode === 'xmas' ? this._xmas() : null;   // 圣诞特供的规则，见 js/sim/xmas.js
     this.grab = mode === 'grab' ? new Grab(this) : null;   // 抢礼物的规则，见 js/sim/grab.js
+    this.siege = mode === 'siege' ? this._siege() : null;   // 无尽抵御的规则，见 js/sim/siege.js
     this.players = roster.map((r, i) => this._makePlayer(i, r));
+    if (this.siege) for (const p of this.players) this.siege.init(p);
     if (this.x) for (const p of this.players) this.x.init(p);
     this.piles = (layout.piles || []).map((p, i) => ({ id: i, x: p.x, z: p.z, r: p.r, max: p.amount ?? 120, amount: p.amount ?? 120 }));
     this.pickups = (layout.pickupSpots || []).map((p, i) => ({ id: i, kind: p.kind, x: p.x, y: world.floorAt(p.x, p.z, 0.3, (p.y ?? world.heightAt(p.x, p.z)) + 0.6), z: p.z, active: true, at: 0, spot: true }));
@@ -51,7 +54,7 @@ export class Match {
   }
 
   /** 释放动态碰撞体（重新开局前调用） */
-  dispose() { for (const p of this.props) if (!p.broken) this.world.remove(p.collider); this.props = []; }
+  dispose() { for (const p of this.props) if (!p.broken) this.world.remove(p.collider); this.props = []; if (this.siege) this.siege.dispose(); }
 
   emit(type, data) { data.type = type; data.t = this.time; this.events.push(data); }
   drain() { const e = this.events; this.events = []; return e; }
@@ -80,6 +83,7 @@ export class Match {
   isEnemy(a, b) { return a.id !== b.id && (a.team < 0 || a.team !== b.team); }
 
   _xmas() { return new Xmas(this); }      // 联机镜像换成不裁决胜负的版本（js/net/xmas.js）
+  _siege() { return new Siege(this); }    // 联机镜像同样换成只显示的版本（js/net/siege.js）
   _moved() {}                             // 重生后又被挪到别处；联机服务器据此更正发出去的位置
 
   /** 玩家在 lag 秒之前的位置；只有联机服务器记录历史（server/host.js），单机永远是现在 */
@@ -94,7 +98,7 @@ export class Match {
       const now = Math.ceil(this.countdown);
       if (now !== before && now > 0) this.emit('countdown', { n: now });
       if (this.countdown <= 0) { this.state = 'playing'; this.emit('start', {}); }
-    } else if (this.state === 'playing') {
+    } else if (this.state === 'playing' && !this.siege) {
       const before = this.timeLeft;
       this.timeLeft -= dt;
       for (const w of [60, 30, 10]) if (!this.overtime && before > w && this.timeLeft <= w) this.emit('timeWarn', { left: w });
@@ -106,7 +110,7 @@ export class Match {
       else if (this.state === 'playing' && this.time >= p.respawnAt) this._spawn(p);
     }
     this._separate();
-    this._projectiles(dt);
+    if (this.siege) { this.siege.fly(dt); this.siege.tick(dt); } else this._projectiles(dt);
     if (this.x) this.x.tick(dt);
     if (this.grab) this.grab.tick();
     this._items(dt);
@@ -137,6 +141,7 @@ export class Match {
     if (this.x && this.x.drive(p, dt)) { /* 飞扑中 */ } else if (el <= acc) { p.vx = tx; p.vz = tz; } else { p.vx += (ex / el) * acc; p.vz += (ez / el) * acc; }
     if (!frozen && c.jump && !p.jumpHeld && p.grounded) { p.vy = PLAYER.jump; p.grounded = false; this._stopCollect(p); this.emit('jump', { p: p.id }); }
     p.jumpHeld = c.jump;
+    if (this.siege && !frozen) this.siege.pre(p, c, dt);
     this.world.move(p, dt, PLAYER.radius, PLAYER.height, PLAYER.step, PLAYER.gravity);
     const gy = this.world.heightAt(p.x, p.z); if (p.y < gy) p.y = gy; // 起跳或被炸飞时冲上坡，不允许钻进坡里
     if (p.landed > 3) this.emit('land', { p: p.id, v: p.landed });
@@ -148,7 +153,8 @@ export class Match {
     // 回暖
     p.nearFire = false;
     for (const f of this.layout.fires || []) if (Math.hypot(f.x - p.x, f.z - p.z) < f.r) p.nearFire = true;
-    if (p.hp < PLAYER.hp && !this.x) {   // 圣诞特供不回暖
+    if (this.siege) this.siege.mend(p, dt);
+    else if (p.hp < PLAYER.hp && !this.x) {   // 圣诞特供不回暖
       let h = p.nearFire ? PICKUPS.fireHeal : 0;
       if (this.time - p.hurtAt > PLAYER.regenDelay) h += PLAYER.regen;
       p.hp = Math.min(PLAYER.hp, p.hp + h * dt);
@@ -156,6 +162,7 @@ export class Match {
     if (frozen) { p.charging = false; p.charge = 0; return; }
     if (this.x && this.x.act(p, c, dt)) return;   // 捣蛋鬼：挥砍与飞扑
     if (this.grab && this.grab.act(p, c)) return;   // 扛着礼包：只能走、跳和放下
+    if (this.siege && this.siege.act(p, c, dt)) return;   // 在炮塔上或在指挥
 
     // 切换武器
     if (c.slot >= 0 && c.slot !== p.slot && this.hasSlot(p, c.slot)) { p.dryFrom = 0; this._switch(p, c.slot); w = armOf(p.slot); }
@@ -177,7 +184,7 @@ export class Match {
 
     // 收集：站在雪地或雪堆旁按住
     const was = p.collecting; p.collecting = false; p.collectPile = -1;
-    if (c.collect && p.grounded && !c.fire && !p.charging) { // 正在蓄力时先把手里的扔出去
+    if (c.collect && p.grounded && !c.fire && !p.charging && !(this.siege && this.siege.on(p))) { // 正在蓄力时先把手里的扔出去
       const src = this.collectSource(p);
       if (src && p.snow < SNOW.max) {
         p.collecting = true; p.reloading = 0; p.charging = false; p.charge = 0;
@@ -210,7 +217,7 @@ export class Match {
       if (p.snow >= w.snowPerRound) { p.reloading = w.reload * (this.x ? this.x.reloadMul(p) : 1); this.emit('reloadStart', { p: p.id, slot: p.slot }); }
       else if (p.mag[p.slot] === 0) {
         this.emit('dry', { p: p.id });
-        let best = 0; for (let i = p.tier; i > 0; i--) if (p.mag[i] > 0 || p.snow >= WEAPONS[i].snowPerRound) { best = i; break; }
+        let best = 0; for (let i = p.tier; i > 0; i--) if ((!this.siege || this.hasSlot(p, i)) && (p.mag[i] > 0 || p.snow >= WEAPONS[i].snowPerRound)) { best = i; break; }
         if (best !== p.slot) { if (best === 0) p.dryFrom = p.slot; this._switch(p, best); w = armOf(p.slot); }
       }
     }
@@ -232,11 +239,11 @@ export class Match {
     this.emit('switch', { p: p.id, slot });
   }
 
-  canUpgrade(p) { return p.alive && p.tier < 3 && p.snow >= WEAPONS[p.tier + 1].cost && !(this.x && !this.x.canUpgrade(p)); }
+  canUpgrade(p) { return !this.siege && p.alive && p.tier < 3 && p.snow >= WEAPONS[p.tier + 1].cost && !(this.x && !this.x.canUpgrade(p)); }
   /** 手上有没有这件武器：0–3 看等级，榴弹炮只有圣诞特供的人类有 */
-  hasSlot(p, slot) { return slot <= p.tier || (slot === SLOT_NADE && !!this.x && this.x.canUpgrade(p)); }
+  hasSlot(p, slot) { if (this.siege) return this.siege.has(p, slot); return slot <= p.tier || (slot === SLOT_NADE && !!this.x && this.x.canUpgrade(p)); }
   /** 弹匣容量（圣诞特供的卡牌会加大） */
-  magOf(p, slot) { return this.x ? this.x.magOf(p, slot) : armOf(slot).mag; }
+  magOf(p, slot) { if (this.siege) return this.siege.magOf(p, slot); return this.x ? this.x.magOf(p, slot) : armOf(slot).mag; }
 
   /** 当前位置能否收集雪；返回 {pile} / {} / null */
   collectSource(p) {
@@ -323,7 +330,7 @@ export class Match {
     p.bloom = Math.min(w.bloom * 9, p.bloom + w.bloom);
     p.stats.shots++; p.shotAt = this.time; p.protectUntil = 0;
     this._noise(p.id, p.x, p.z, w.noise);
-    const dmg = (w.dmgMax ? w.dmg + (w.dmgMax - w.dmg) * charge : w.dmg) * (this.x ? this.x.dmgMul(p) : 1);
+    const dmg = (w.dmgMax ? w.dmg + (w.dmgMax - w.dmg) * charge : w.dmg) * (this.x ? this.x.dmgMul(p) : this.siege ? this.siege.dmgMul(p) : 1);
     const q = { id: this._pid++, owner: p.id, slot: p.slot, x: m.x, y: m.y, z: m.z, px: m.x, py: m.y, pz: m.z, vx: v.x, vy: v.y, vz: v.z, g: w.gravity, r: w.radius * (1 + charge * 0.5), born: this.time, dmg, charge };
     this.projectiles.push(q);
     if (this.x) this.x.onFire(p, q, w, v);
@@ -380,6 +387,7 @@ export class Match {
   }
 
   _explode(q, w, o, direct, wall, ux, uy, uz) {
+    if (this.siege) return this.siege.splash(q, w, null, wall);
     this.emit('explode', { x: q.x, y: q.y, z: q.z, r: w.splashRadius, owner: q.owner, kind: w.kind });
     this._noise(q.owner, q.x, q.z, w.noise);
     // 爆心沿命中面法线退开一点，避免遮挡判定从墙体内部开始
@@ -502,6 +510,7 @@ export class Match {
   ranking() { if (this.grab) { const G = this.grab; return [...this.players].sort((a, b) => G.points(b) - G.points(a) || b.stats.gifts - a.stats.gifts || a.stats.down - b.stats.down || a.id - b.id); } return [...this.players].sort((a, b) => b.stats.ko - a.stats.ko || a.stats.down - b.stats.down || b.stats.dmg - a.stats.dmg || a.id - b.id); }
 
   _spawn(p, first = false) {
+    if (this.siege) return this._rise(p, first);
     const sp = this.layout.spawns; let best = sp[0], bs = -Infinity;
     for (const s of sp) {
       let score = this.rng() * 6, near = 99, mate = 99;
@@ -534,8 +543,16 @@ export class Match {
     if (this.x) this.x.onSpawn(p, first);
     this.emit('spawn', { p: p.id, first });
   }
+  /** 无尽抵御：总是回到塔上 */
+  _rise(p, first) {
+    this.siege.place(p); p.vx = p.vy = p.vz = 0; p.grounded = true; p.pitch = 0;
+    const c = p.cmd; c.yaw = p.yaw; c.pitch = 0; c.mx = c.mz = 0; c.fire = c.jump = c.collect = c.reload = c.upgrade = c.aim = false; c.slot = -1; c.ax = p.x - Math.sin(p.yaw) * 20; c.ay = p.y; c.az = p.z - Math.cos(p.yaw) * 20;
+    p.shield = 0; p.alive = true; p.snowed = 0; p.hurtAt = -99; p.speedUntil = 0; p.protectUntil = this.time + (first ? 0 : PLAYER.protect); p.dmgFrom.clear(); p.killer = -1; p.cool = 0; p.bloom = 0; p.dryFrom = 0; p.stepAcc = 0;
+    this.siege.onSpawn(p, first); this.emit('spawn', { p: p.id, first });
+  }
 
   _separate() {
+    if (this.siege) return;   // 无尽抵御里都是自己人，塔顶又小：互相不挡路
     const r = PLAYER.radius * 2;
     for (let i = 0; i < this.players.length; i++) for (let j = i + 1; j < this.players.length; j++) {
       const a = this.players[i], b = this.players[j];

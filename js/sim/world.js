@@ -45,6 +45,8 @@ export class World {
     return c;
   }
 
+  /** 挪动或转动一个已经放进来的碰撞体 */
+  shift(c, x, z, yaw) { this.remove(c); c.x = x; c.z = z; if (c.type === 'box') c.yaw = yaw; return this.add(c); }
   remove(c) {
     const i = this.colliders.indexOf(c);
     if (i < 0) return;

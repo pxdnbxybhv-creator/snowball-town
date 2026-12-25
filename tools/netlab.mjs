@@ -35,14 +35,14 @@ export class Client {
   tell(d) { const c = this.conn; if (!c) return; const x = d instanceof ArrayBuffer ? d : typeof d === 'string' ? d : JSON.stringify(d); this.lab.post(this.up, () => this.lab.room.message(c, x, this.lab.t)); }
   recv(d) {
     if (typeof d !== 'string') { this.match?.onSnap(d); return; } const o = JSON.parse(d); this.log.push(o.t);
-    if (o.t === 'room') this.info = o; else if (o.t === 'no') this.refused = o.why; else if (o.t === 'begin') this.begin(o); else if (o.t === 'seat') { const p = this.match?.players[this.match.map(o.p)]; if (p) { p.name = o.name; p.seat = o.human; p.bot = !o.human; } } else this.match?.onMsg(o);
+    if (o.t === 'room') this.info = o; else if (o.t === 'no') this.refused = o.why; else if (o.t === 'begin') this.begin(o); else if (o.t === 'seat') { const p = this.match?.players[this.match.map(o.p)]; if (p) { p.name = o.name; p.seat = o.human; p.bot = !o.human && !this.match.siege; if (this.match.siege) p.gone = !o.human; } } else this.match?.onMsg(o);
   }
   /** 圣诞特供：卡一出来就随手选一张 */
   pick(m) { if (m.x.ultOfferFor(0)) m.x.chooseUlt(0, this.lab.rng() * 3 | 0); if (m.x.offerFor(0)) m.x.choose(0, 0); if (m.players[0].team === 1 && m.x.ultReady(m.players[0]) && m.seq % 60 === 0) m.players[0].cmd.collect = true; }
   begin(o) {
     if (this.match) this.match.dispose(); const r = o.roster.map((q) => ({ ...q, name: q.name || 'bot' + q.nick, bot: !q.human })); [r[0], r[o.pid]] = [r[o.pid], r[0]]; this.world ||= new World(LAYOUT); this.pid = o.pid;
-    this.match = new NetMatch({ world: this.world, layout: LAYOUT, mode: o.mode, roster: r, seed: 1, rules: o.mode === 'xmas' ? { level: o.level } : undefined }, { pid: o.pid, id: o.id, time: o.time, send: (b) => this.tell(b), tell: (d) => this.tell(d), clock: () => this.lab.t }); for (const [id, k] of o.props) this.match.setProp(id, k); this.match.place(o.at); this.events = []; this.acc = 0;
-    const real = this.match.players.map((p) => !p.bot); for (const p of this.match.players) p.bot = p.id === 0 && !!this.brain; this.ai = this.brain ? new Bots(this.match, this.brain, 5) : null; for (const p of this.match.players) p.bot = p.id > 0 && !real[p.id];
+    this.match = new NetMatch({ world: this.world, layout: LAYOUT, mode: o.mode, roster: r, seed: 1, rules: o.mode === 'xmas' || o.mode === 'siege' ? { level: o.level } : undefined }, { pid: o.pid, id: o.id, time: o.time, send: (b) => this.tell(b), tell: (d) => this.tell(d), clock: () => this.lab.t }); for (const [id, k] of o.props) this.match.setProp(id, k); this.match.place(o.at); this.events = []; this.acc = 0;
+    const real = this.match.players.map((p) => !p.bot); for (const p of this.match.players) p.bot = p.id === 0 && !!this.brain; this.ai = this.brain ? new Bots(this.match, this.brain, 5) : null; for (const p of this.match.players) p.bot = p.id > 0 && !real[p.id]; if (this.match.siege) for (const p of this.match.players) if ((p.gone = p.bot)) { p.bot = false; p.alive = false; }
   }
   poll() {
     if (this.lab.t < this.next) return; const dt = 1 / this.fps; this.next += 1000 / this.fps; const m = this.match; if (!m || !this.conn) return; this.acc += dt * m.rate;

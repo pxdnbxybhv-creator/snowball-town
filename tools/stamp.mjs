@@ -11,7 +11,7 @@ const hash = (b) => crypto.createHash('sha1').update(b).digest('hex').slice(0, 8
 const rel = (f) => path.relative(ROOT, f).split(path.sep).join('/');
 
 // 联机版本号：规则、数值、地图或协议变了就变，服务器会请旧页面刷新（js/net/version.js）
-const SIM = [...walk(path.join(ROOT, 'js/sim')).sort(), ...['js/config.js', 'js/core/util.js', 'js/map/layout.js', 'js/data/skins.js', 'js/data/outfits.js', 'js/net/proto.js'].map((f) => path.join(ROOT, f))];
+const SIM = [...walk(path.join(ROOT, 'js/sim')).sort(), ...['js/config.js', 'js/core/util.js', 'js/map/layout.js', 'js/data/siege.js', 'js/data/skins.js', 'js/data/outfits.js', 'js/net/proto.js'].map((f) => path.join(ROOT, f))];
 fs.writeFileSync(path.join(ROOT, 'js/net/version.js'), `// 由 tools/stamp.mjs 生成\nexport const SIM_V = '${hash(SIM.map((f) => hash(fs.readFileSync(f))).join(''))}';\n`);
 
 const mods = walk(path.join(ROOT, 'js')).filter((f) => f.endsWith('.js') && !f.endsWith('.worker.js')).sort();

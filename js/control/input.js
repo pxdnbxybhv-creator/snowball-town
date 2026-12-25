@@ -1,9 +1,13 @@
 // 输入：键鼠 / 触屏 / 手柄 → 统一的动作状态。
 // 触屏按钮由界面放置，只要带 data-act 属性即可：
-//   fire | jump | collect | reload | upgrade | aim（切换） | view（高位视角） | pause | scores（按住） | slot:0..3、slot:6
+//   shop | ready | item:道具（无尽抵御） | fire | jump | collect | reload | upgrade | aim（切换） | view（高位视角） | pause | scores（按住） | slot:0..3、slot:6
 // 摇杆：#stick（底盘）与 #stickKnob（摇杆帽）；左半屏任意处按下时底盘移动到手指位置。
 import { SLOT_NADE } from '../config.js';
+import { ITEM_IDS } from '../data/siege.js';
 import { clamp } from '../core/util.js';
+
+/** 无尽抵御的道具键，顺序同 ITEM_IDS */
+const ITEM_KEYS = ['Digit6', 'Digit7', 'Digit8', 'Digit9', 'Digit0', 'Minus'];
 
 const KEYS = {
   KeyW: 'f', ArrowUp: 'f', KeyS: 'b', ArrowDown: 'b', KeyA: 'l', ArrowLeft: 'l', KeyD: 'r', ArrowRight: 'r',
@@ -27,6 +31,7 @@ export class Input {
     /** @type {(why?:string)=>void} */ this.onPause = () => {};
     /** @type {(mode:string)=>void} */ this.onMode = () => {};
     /** 联机的圣诞特供：有卡可选时 picking 为真，Z X C 或十字键左上右选第几张 @type {(i:number)=>void} */ this.onPick = () => {}; this.picking = false;
+    /** 无尽抵御（siege 为真时）：shop | ready | item | close。free：商店开着，鼠标放开；placing：正在摆陷阱，Esc 先取消摆放 @type {(name:string,v?:string)=>void} */ this.onAct = () => {}; this.siege = this.free = this.placing = false;
     this._bind();
   }
 
@@ -50,6 +55,8 @@ export class Input {
     w.addEventListener('keydown', (e) => {
       if (!this.enabled) return;
       const tag = /** @type {HTMLElement} */ (e.target)?.tagName; if (tag === 'INPUT' || tag === 'SELECT') return;
+      if (e.code === 'Escape' && (this.free || this.placing)) { e.preventDefault(); if (!e.repeat) this.onAct('close'); return; }
+      if (this.siege && !e.repeat) { const i = ITEM_KEYS.indexOf(e.code); if (e.code === 'KeyB') this.onAct('shop'); else if (e.code === 'KeyN') this.onAct('ready'); else if (i >= 0) this.onAct('item', ITEM_IDS[i]); }
       if (e.code === 'Escape' || e.code === 'KeyP') { if (!e.repeat) this.onPause('key'); return; }
       const k = KEYS[e.code];
       if (k) { e.preventDefault(); this.held.add(k); this.setMode('kbm'); if (k === 'collect' && !e.repeat) this.colTap = true; }
@@ -63,7 +70,7 @@ export class Input {
     w.addEventListener('blur', () => { this.held.clear(); });
     c.addEventListener('mousedown', (e) => {
       if (!this.enabled || this._recentTouch()) return;
-      this.setMode('kbm');
+      this.setMode('kbm'); if (this.free) { this.onAct('close'); return; }   // 点商店外面就关上
       if (document.pointerLockElement !== c) { this.lock(); this._drag = true; if (c.requestPointerLock && !this._noLock) return; }
       if (e.button === 0) { this.held.add('fire'); this.fireTap = true; } if (e.button === 2) this.held.add('aim');
     });
@@ -79,7 +86,7 @@ export class Input {
     c.addEventListener('wheel', (e) => { if (this.enabled) { e.preventDefault(); this.wheel += Math.sign(e.deltaY); } }, { passive: false });
     document.addEventListener('pointerlockchange', () => {
       if (document.pointerLockElement === c) this._locked = true;
-      else if (this._locked) { this._locked = false; if (this.enabled && this.mode === 'kbm') this.onPause('unlock'); }
+      else if (this._locked) { this._locked = false; if (this.enabled && this.mode === 'kbm' && !this.free) this.onPause(this.placing ? 'key' : 'unlock'); }
     });
     document.addEventListener('pointerlockerror', () => { this._noLock = true; });
     document.addEventListener('visibilitychange', () => { if (document.hidden && this.enabled) this.onPause('hidden'); });
@@ -120,6 +127,7 @@ export class Input {
     else if (a.act === 'view') this.viewReq = true;
     else if (a.act === 'fire') this.fireTap = true;
     else if (a.act === 'collect') this.colTap = true;
+    else if (a.act === 'shop' || a.act === 'ready') this.onAct(a.act); else if (a.act.startsWith('item:')) this.onAct('item', a.act.slice(5));
   }
 
   _release(id) { const a = this.touchHeld.get(id); if (a) { a.el.classList.remove('on'); this.touchHeld.delete(id); } }
@@ -185,11 +193,12 @@ export class Input {
     const curve = (v) => v * (0.35 + 0.65 * Math.abs(v)), k = 3.4 * this.settings.sens * dt;
     this.look.x -= curve(lx) * k; this.look.y -= curve(ly) * k * 0.7 * (this.settings.invertY ? -1 : 1);
     const prev = P.b, now = { fire: b(7), aim: b(6), jump: b(0), collect: b(2) || b(4), reload: b(1), upgrade: b(3), next: b(5) || b(15), prev: b(14), pause: b(9), scores: b(8) };
+    if (this.siege) { const t = (i) => b(i) && !P.s?.[i]; if (t(10)) this.onAct('shop'); else if (this.free) { for (const [i, d] of [[12, 'up'], [13, 'down'], [14, 'left'], [15, 'right'], [0, 'ok']]) if (t(i)) this.onAct('nav', d); if (t(1)) this.onAct('close'); now.jump = now.reload = now.next = now.prev = now.emote = false; } else if (t(13)) this.onAct('ready'); P.s = [...g.buttons].map((_, i) => b(i)); }   // 按下左摇杆开商店，十字键下准备；商店里十字键选、A 确认、B 关
     if (this.picking) { [14, 12, 15].forEach((k, i) => { if (b(k) && !P.d?.[i]) this.onPick(i); }); now.prev = false; now.next = b(5); }   // 十字键借给选卡，换枪还能用 RB
     P.d = [14, 12, 15].map(b);
     if (now.next && !prev.next) this.wheel++; if (now.prev && !prev.prev) this.wheel--;
     if (now.pause && !prev.pause) this.onPause('pad');
-    if (b(12) && !prev.emote && !this.picking) this.emoteReq = true; now.emote = b(12); if (b(11) && !prev.view) this.viewReq = true; now.view = b(11);
+    if (b(12) && !prev.emote && !this.picking && !this.free) this.emoteReq = true; now.emote = b(12); if (b(11) && !prev.view) this.viewReq = true; now.view = b(11);
     P.b = now;
   }
 

@@ -9,6 +9,9 @@ const CAM = { cam: true }, SHOT = { shot: true };
 const HI = { h: 10.4, back: 9.6, tilt: 0.02, top: 0.42, els: [0, 0.16, 0.3, 0.44], near: 2.4, far: 46, fov: 60, ads: 50 };
 const HI_E = Math.atan2(HI.h, HI.back), HI_L = Math.hypot(HI.h, HI.back), ease = (t) => t * t * (3 - 2 * t);
 
+/** 正在操作炮塔或站在指挥位上 */
+const seated = (p) => !!p.sg && (p.sg.gun >= 0 || p.sg.helm);
+
 export class CameraRig {
   constructor(camera, world, settings) {
     this.camera = camera; this.world = world; this.settings = settings;
@@ -16,7 +19,7 @@ export class CameraRig {
     this.baseFov = 62; this.aim = { x: 0, y: 0, z: 0, enemy: -1, dist: 0, blocked: false, sx: 0, sy: 0 }; this._v = new THREE.Vector3();
     this.assist = -1; this._t = 0;
     this.want = this.high = !!settings.highView; this.roof = 0;   // want：玩家的选择；high：实际状态，站在棚子或拱门下面时暂时回到近镜头
-    this.hi = this.high ? 1 : 0; this.reach = 12; this.el = HI_E; this.hd = HI_L; this.ap = -0.5; this.facing = 0; this.seen = 3.2;
+    this.hi = this.high ? 1 : 0; this.reach = 12; this.el = HI_E; this.hd = HI_L; this.ap = -0.5; this.facing = 0; this.seen = 3.2; this.up = 0;   // up：无尽抵御里上了炮塔或指挥位，镜头抬高拉远
   }
 
   reset(p) { this.yaw = p.yaw; this.pitch = -0.04; this.dist = 3.2; this.y = p.y; this.kick = 0; this.shake = 0; this.high = this.want; this.roof = 0; this.hi = this.high ? 1 : 0; this.reach = 12; this.el = HI_E; this.hd = HI_L; }
@@ -45,8 +48,12 @@ export class CameraRig {
         const a = Math.hypot(ey, ep * 0.8) - Math.min(0.1, 0.35 / d);
         if (a < best && this.world.clear(cx, cy, cz, o.rx, o.ry + 1, o.rz)) { best = a; tgt = o; ty = ey; tp = ep; }
       }
+      if (match.siege) for (const q of match.siege.mobs.list) {   // 无尽抵御：对手是捣蛋鬼，不在玩家名单里
+        if (!q.alive || q.rx === undefined) continue; const x = q.rx - cx, y = q.ry + q.hh * 0.6 - cy, z = q.rz - cz, d = Math.hypot(x, z); if (d > 48 || d < 1) continue;
+        const ey = wrapAngle(Math.atan2(-x, -z) - this.yaw), ep = Math.atan2(y, d) - look, a = Math.hypot(ey, ep * 0.8) - Math.min(0.1, 0.35 / d); if (a < best && this.world.clear(cx, cy, cz, q.rx, q.ry + q.hh * 0.6, q.rz)) { best = a; tgt = q; ty = ey; tp = ep; }
+      }
       if (tgt) {
-        this.assist = tgt.id;
+        this.assist = tgt.T ? -1 : tgt.id;
         const s = 1 - clamp(best, 0, 0.16) / 0.16;
         slow = 1 - 0.45 * s;
         if (moving || Math.abs(dx) + Math.abs(dy) > 1e-4 || me.cmd.fire) { const k = (me.cmd.fire ? 5 : 2.2) * s * dt; this.yaw += clamp(ty * k, -0.03, 0.03); const v = clamp(tp * k * 0.8, -0.02, 0.02); if (this.high) this.reach += v * this._span(); else this.pitch += v; }
@@ -64,13 +71,13 @@ export class CameraRig {
     this.kick = damp(this.kick, 0, 9, dt); this.shake = Math.max(0, this.shake - dt * 1.9);
     this.y = Math.abs(me.ry - this.y) > 2 ? me.ry : damp(this.y, me.ry, 18, dt);
     const pitch = this.pitch + this.kick, s = Math.sin(this.yaw), k = Math.cos(this.yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
-    const fx = -s * cp, fy = sp, fz = -k * cp;
-    const px = me.rx, py = this.y + 1.45 + (sp < 0 ? 0 : -sp * 0.25), pz = me.rz;
+    const fx = -s * cp, fy = sp, fz = -k * cp; this.up = damp(this.up, seated(me) ? 1 : 0, 8, dt); if (this.up < 0.002) this.up = 0;
+    const px = me.rx, py = this.y + 1.45 + this.up * 1.3 + (sp < 0 ? 0 : -sp * 0.25), pz = me.rz;
     // 肩部横移（避墙）
-    let side = lerp(0.62, 0.52, this.ads);
+    let side = lerp(0.62, 0.52, this.ads) * (1 - this.up * 0.9);
     const hs = this.world.raycast(px, py, pz, k, 0, -s, side + 0.22, CAM); if (hs) side = Math.max(0, hs.t - 0.22);
     const ox = px + k * side, oz = pz - s * side;
-    const want = lerp(3.3, 2.15, this.ads);
+    const want = lerp(3.3, 2.15, this.ads) + this.up * 2.2;
     let d = want;
     for (const [u, v] of [[0, 0], [0.18, 0], [-0.18, 0], [0, 0.16], [0, -0.16]]) {
       const h = this.world.raycast(ox + k * u, py + v, oz - s * u, -fx, -fy, -fz, want + 0.25, CAM);
@@ -130,15 +137,19 @@ export class CameraRig {
       const ex = x - fx * q, ey = y - fy * q, ez = z - fz * q;
       if (Math.hypot(ex, ez) < PLAYER.radius + fat && Math.abs(ey) < PLAYER.height / 2 + 0.05) { t = q; A.enemy = o.id; }
     }
+    A.foe = -1; if (match.siege) for (const o of match.siege.mobs.list) {
+      if (!o.alive) continue; const x = o.x - ox, y = o.y + o.hh / 2 - oy, z = o.z - oz, q = x * fx + y * fy + z * fz; if (q < 0 || q > t) continue; const ex = x - fx * q, ey = y - fy * q, ez = z - fz * q;
+      if (Math.hypot(ex, ez) < o.r + fat && Math.abs(ey) < o.hh / 2 + 0.05) { t = q; A.foe = o.id; }
+    }
     A.x = ox + fx * t; A.y = oy + fy * t; A.z = oz + fz * t; A.dist = t + skip;
     if (high) {
       const v = this._v.set(A.x, A.y, A.z).project(this.camera); A.sx = v.x; A.sy = clamp(v.y, -0.95, 0.95);
-      const w = armOf(me.slot); if (A.enemy < 0 && h && !h.collider && h.ny > 0.6 && (!w.splash || w.pierce)) A.y += 0.85;   // 子弹从准星那里齐胸飞过，不往地里钻
+      const w = armOf(me.slot); if (A.enemy < 0 && A.foe < 0 && !seated(me) && h && !h.collider && h.ny > 0.6 && (!w.splash || w.pierce)) A.y += 0.85;   // 子弹从准星那里齐胸飞过，不往地里钻
       this.facing = clamp(Math.atan2(A.y - (me.ry + 1.3), Math.max(1, Math.hypot(A.x - me.rx, A.z - me.rz))), -0.9, 0.9);
     } else { A.sx = A.sy = 0; this.facing = this.pitch; }
     // 枪口被近处遮挡提示
     const m = match.muzzle(me, this._m || (this._m = {})), dx = A.x - m.x, dy = A.y - m.y, dz = A.z - m.z, l = Math.hypot(dx, dy, dz);
-    A.blocked = l > 1.5 && me.slot > 0 && !armOf(me.slot).melee && !!this.world.raycast(m.x, m.y, m.z, dx / l, dy / l, dz / l, l - 0.6, SHOT);
+    A.blocked = !seated(me) && l > 1.5 && me.slot > 0 && !armOf(me.slot).melee && !!this.world.raycast(m.x, m.y, m.z, dx / l, dy / l, dz / l, l - 0.6, SHOT);
   }
 
   /** 倒下时：绕着原地的雪人缓慢环视，并看向击倒者 */
