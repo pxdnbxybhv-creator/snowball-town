@@ -7,7 +7,7 @@ import { Progress, randomLook } from './core/progress.js';
 import { SKINS } from './data/skins.js';
 import { LAYOUT } from './map/layout.js';
 import { World } from './sim/world.js';
-import { Match } from './sim/game.js';
+import { LocalMatch, playOptions } from './core/local.js';
 import { Bots } from './sim/bots.js';
 import { Nav } from './sim/nav.js';
 import { xmasTeams } from './sim/xmas.js';
@@ -24,8 +24,10 @@ import { CameraRig } from './control/camera.js';
 import { Online } from './net/online.js';
 import { House } from './home/house.js';
 
-const Q = new URLSearchParams(location.search);
+const Q = playOptions(location);
 const DBG = Q.has('dbg');
+// 绘制接口持有对局引用。正式页面不允许在运行时替换塔防的帧回调。
+if (!DBG) Object.freeze(SiegeView.prototype);
 const num = (k, d) => (Q.has(k) ? +Q.get(k) : d);
 
 const settings = loadSettings();
@@ -141,15 +143,17 @@ async function boot() {
     const teams = xmas ? xmasTeams(side) : null;
     const roster = [{ name: settings.name || L('你', 'You'), team: side, bot: false, skin: settings.skin, look: settings.look }];
     for (let i = 1; i < n; i++) roster.push({ name: names[i % names.length], team: teams ? teams[i] : i % 2, bot: true, skin: skins[(i - 1) % skins.length], look: randomLook() });
-    const match = new Match({ world, layout: LAYOUT, mode, roster, seed, rules: xmas || siege ? { level: o.difficulty } : undefined });
+    const match = new LocalMatch({ world, layout: LAYOUT, mode, roster, seed, rules: xmas || siege ? { level: o.difficulty } : undefined });
     if (Q.has('auto')) match.players[0].bot = true;          // 调试：让 AI 代打
     enter(match, new Bots(match, o.difficulty, seed + 1, { relative: xmas }), { auto: Q.has('auto'), side });
     for (let s = num('skip', 0); s > 0; s -= TICK) { game.bots.update(TICK); match.step(TICK); if (s > 0.6) match.drain(); }
   }
 
+  let soloRound = null;
   /** 对局对象备好之后的部分，单机和联机共用；resume 为断线后接着打同一局 */
   function enter(match, bots, { auto = false, side = 0, resume = false } = {}) {
     game.match = match; game.bots = bots; game.auto = auto; house.pay = null;
+    soloRound = !match.net && !auto && !DBG && !Q.has('speed') && !Q.has('skip') && !Q.has('freeze') && house.ready ? house.beginSolo(match) : null;
     if (resume) progress.follow(match); else { if (match.net) progress.end(); progress.begin(match, !auto); } game.emoteAt = -9; game.ward = null; closePick(); game.side0 = side;
     view.me = match.players[0]; view.meId = 0; game.acc = 0; game.overT = 0;
     for (const p of match.players) { p.rx = p.x; p.ry = p.y; p.rz = p.z; p.ryaw = p.yaw; }
@@ -184,7 +188,7 @@ async function boot() {
     input.enable(false); fx.reset(); siegeView.setMatch(null); characters.showPodium(top, LAYOUT.podium, won);
     setState('results'); ui.show('results', { match: m, won, top, record: !!m.siege && game.record, best: m.siege ? settings.siegeBest : null, progress: night, gained: game.auto ? [] : [...progress.gained] }); guard('audio.music', () => audio.music('results'));
     // 金币：联机由服务器结算（可能已经先到了），单机报上去领
-    if (m.net) { if (house.pay) ui.home.paid(house.pay); } else if (!game.auto) house.solo({ mode: m.mode, won, kos: Math.min(99, m.siege ? m.players[0].sg.ko : m.players[0].stats.ko) }); house.flush();
+    if (m.net) { if (house.pay) ui.home.paid(house.pay); } else if (soloRound) house.solo(m, soloRound); house.flush();
   }
 
   /** 做表情：角色动作 + 头顶气泡；纯表现，不进模拟 */

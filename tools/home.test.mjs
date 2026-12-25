@@ -2,21 +2,22 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
+import crypto from 'node:crypto';
 import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { Store } from '../server/store.js';
 import { Home } from '../server/home.js';
 import { serve } from '../server/node.mjs';
 import { FURNITURE, ITEM, STARTER, ROOM, HOME_V } from '../js/data/furniture.js';
 import { PETS, CARE, fullness } from '../js/data/pets.js';
-import { CHECK, PAY, GAMES, GAME_CAP, GIFT, SOCIAL } from '../js/data/home.js';
+import { arcadeScore } from '../js/data/arcade.js';
+import { CHECK, PAY, GAMES, GAME_CAP, GAME_GAP, coinsFor, GIFT, SOCIAL } from '../js/data/home.js';
 import { checkLayout, why, findSpot, blocks, blocked, step, ENTRY, tidy, heightOf } from '../js/home/place.js';
 import { SIM_V } from '../js/net/proto.js';
-import { TICK } from '../js/config.js';
-import { Lab } from './netlab.mjs';
 import { Room } from '../server/room.js';
 
-const ROOTFILE = new URL('./home.test.mjs', import.meta.url).pathname, DAY = 24 * 3600e3, dir = () => fs.mkdtempSync(path.join(os.tmpdir(), 'home-')), tick = () => new Promise((r) => setTimeout(r, 0));
+const ROOTFILE = fileURLToPath(import.meta.url), DAY = 24 * 3600e3, dir = () => fs.mkdtempSync(path.join(os.tmpdir(), 'home-')), tick = () => new Promise((r) => setTimeout(r, 0));
 /** 一个能拨时间的家园；存档用内存里的假盘，写盘相关的测试另外用真的 */
 function town() {
   const w = { t: Date.UTC(2026, 11, 24, 6), ok: true, lines: [] }, store = { recs: new Map(), get ok() { return w.ok; }, commit: async (r) => { w.lines.push(JSON.parse(JSON.stringify(r))); return w.ok; }, drop: async (l) => { for (const u of l) store.recs.delete(u); return true; } };
@@ -67,19 +68,115 @@ test('同时发来的多次签到、购买只算该算的次数', async () => {
 test('购买：不存在的、负数数量、重复的墙纸都不行', async () => {
   const w = town(), a = await w.add('a'); a.r.c = 99999; assert.equal((await a.do('buy', { id: 'nope' })).why, 'item'); assert.equal((await a.do('buy', { id: 'toString' })).why, 'item'); await a.do('buy', { id: 'globe', n: -5 }); assert.equal(a.r.own.globe, 1); assert.ok(a.r.c < 99999); await a.do('buy', { id: 'paper_night' }); assert.equal((await a.do('buy', { id: 'paper_night' })).why, 'many'); assert.equal((await a.do('buy', { id: 'globe', n: NaN })).ok, true); assert.equal(a.r.own.globe, 2);
 });
-test('单机和小游戏的金币有间隔和每日上限；没摆游戏家具领不到；乱报分数最多拿单局上限', async () => {
-  const w = town(), a = await w.add('a'), c0 = a.r.c; let n = 0; for (let i = 0; i < 30; i++) { const o = await a.do('solo', { mode: 'team', won: true, kos: 1e9 }); n += o.got || 0; w.t += 61e3; } assert.equal(n, PAY.solo.cap); assert.equal(a.r.c, c0 + n); await a.do('solo', { mode: 'team', won: true, kos: 3 }); assert.equal((await a.do('solo', { mode: 'team' })).why, 'soon'); assert.equal((await a.do('solo', { mode: 'x' })).why, 'item');
-  assert.equal((await a.do('game', { g: 'catch', score: 100 })).why, 'own'); a.r.own.arcade = 1; const lay = [...a.r.lay, findSpot(a.r.lay, 'arcade')]; assert.ok((await a.do('save', { rev: a.r.rev, lay, paper: 'paper_cream', plank: 'plank_oak' })).ok);
-  w.t += DAY; n = 0; for (let i = 0; i < 20; i++) { const o = await a.do('game', { g: 'catch', score: 1e12 }); assert.ok((o.got || 0) <= GAMES.catch.max); n += o.got || 0; w.t += 13e3; } assert.equal(n, GAME_CAP); assert.equal((await a.do('game', { g: 'catch', score: Infinity })).why, 'item');
+test('单机只领参与奖：凭据绑定账号、模式和开局时间，不能重复或并发领取', async () => {
+  const w = town(), a = await w.add('a'), b = await w.add('b'), c0 = a.r.c;
+  const mode = 'siege', start = async () => (await a.do('begin', { mode })).ticket;
+  assert.equal((await a.do('begin', { mode: 'other' })).why, 'item');
+  assert.equal((await a.do('begin', { mode, g: 'catch' })).why, 'item');
+  assert.equal((await a.do('solo', { mode, won: true, kos: 99 })).why, 'round');
+  const early = await start();
+  assert.equal((await a.do('solo', { mode, ticket: early })).why, 'short');
+  const replaced = await start(), ticket = await start();
+  w.t += PAY.solo.need * 1000;
+  assert.equal((await a.do('solo', { mode, ticket: replaced })).why, 'round');
+  assert.equal((await a.do('solo', { mode, ticket: early })).why, 'round');
+  assert.equal((await b.do('solo', { mode, ticket })).why, 'round');
+  assert.equal((await a.do('solo', { mode: 'team', ticket })).why, 'round');
+  assert.equal((await a.do('game', { g: 'catch', ticket })).why, 'round');
+  assert.equal(a.r.c, c0);
+  const claim = () => a.do('solo', { mode, ticket, won: true, kos: 99 });
+  const two = await Promise.all([claim(), claim()]);
+  assert.equal(two.filter((r) => r.ok).length, 1);
+  assert.equal(a.r.c, c0 + PAY.solo.play);
+  assert.equal((await claim()).why, 'round');
+  const expired = await start(); w.t += 7 * 3600e3;
+  assert.equal((await a.do('solo', { mode, ticket: expired })).why, 'round');
+  await start(); w.t += 7 * 3600e3; w.home.tick();
+  assert.equal(w.home.rounds.size, 0);
 });
-test('联机奖励由服务器结算：两名以上不同账号才按联机给，待得太短没有，有每日上限', () => {
-  return (async () => {
-    const w = town(), a = await w.add('a'), b = await w.add('b'), ca = a.r.c, la = w.line(a); w.home.matchDone([{ uid: a.uid, won: true, kos: 4, secs: 200 }, { uid: b.uid, won: false, kos: 2, secs: 10 }]); await tick(); assert.equal(a.r.c - ca, PAY.online.play + PAY.online.win + 4 * PAY.online.ko); assert.equal(b.r.c, STARTER.coins); assert.equal(la.last('me').note.k, 'pay');
-    const c = a.r.c; w.home.matchDone([{ uid: a.uid, won: false, kos: 0, secs: 200 }, { uid: a.uid, won: false, kos: 0, secs: 200 }, { uid: '', won: true, kos: 0, secs: 200 }]); assert.equal(a.r.c - c, PAY.solo.play, '自己和自己打不算联机'); for (let i = 0; i < 50; i++) w.home.matchDone([{ uid: a.uid, won: true, kos: 99, secs: 200 }, { uid: b.uid, won: true, kos: 99, secs: 200 }]); assert.equal(a.r.day.online, PAY.online.cap);
-  })();
+
+test('参与奖的冷却随存档保留，重启后旧凭据失效，跨日重算上限', async () => {
+  const w = town(), a = await w.add('a'), mode = 'team', c0 = a.r.c;
+  const play = async (duration) => {
+    const { ticket } = await a.do('begin', { mode }); w.t += duration;
+    return a.do('solo', { mode, ticket });
+  };
+  assert.equal((await play(PAY.solo.need * 1000)).got, PAY.solo.play);
+  const stale = await a.do('begin', { mode });
+  w.home = new Home({ store: w.home.store, now: () => w.t });
+  assert.equal((await a.do('solo', { mode, ticket: stale.ticket })).why, 'round');
+  assert.equal((await play(PAY.solo.need * 1000)).why, 'soon');
+  for (let i = 0; i < 16; i++) await play(PAY.solo.gap);
+  assert.equal(a.r.c, c0 + PAY.solo.cap);
+  assert.equal((await play(PAY.solo.gap)).cap, true);
+  w.t += DAY;
+  assert.equal((await play(PAY.solo.gap)).got, PAY.solo.play);
+});
+
+test('小游戏必须在自家用已摆放的家具开局并结算，按服务端重算结果发奖', async (t) => {
+  const w = town(), a = await w.add('a'), line = w.line(a), g = 'darts';
+  t.mock.method(crypto, 'randomInt', () => 42);  // 固定靶心轨迹，保证首局有奖才能测试冷却
+  const actions = [1000, 2000, 3000, 4000, 5000, 6000], begin = () => a.do('begin', { g });
+  assert.equal((await a.do('game', { g, score: 300 })).why, 'round');
+  line.say({ t: 'in' }); assert.equal((await begin()).why, 'own');
+  a.r.own.darts = 1;
+  const lay = [...a.r.lay, findSpot(a.r.lay, 'darts')];
+  const save = (l) => a.do('save', { rev: a.r.rev, lay: l, paper: 'paper_cream', plank: 'plank_oak' });
+  assert.ok((await save(lay)).ok);
+  const gone = await begin(); line.say({ t: 'out' }); w.t += 8000;
+  assert.equal((await a.do('game', { g, actions, ticket: gone.ticket })).why, 'own');
+  assert.equal((await begin()).why, 'own');
+  line.say({ t: 'in' });
+  const moved = await begin(); assert.ok((await save(STARTER.lay)).ok); w.t += 8000;
+  assert.equal((await a.do('game', { g, actions, ticket: moved.ticket })).why, 'own');
+  assert.ok((await save(lay)).ok);
+  const bad = await begin(); w.t += 8000;
+  assert.equal((await a.do('game', { g, ticket: bad.ticket, score: 300 })).why, 'round');
+  assert.equal((await a.do('game', { g, ticket: bad.ticket, actions })).why, 'round');
+  const early = await begin();
+  assert.equal((await a.do('game', { g, actions, ticket: early.ticket })).why, 'round');
+  const c0 = a.r.c;
+  for (let i = 0; i < 40 && (a.r.day.game || 0) < GAME_CAP; i++) {
+    const { ticket, seed } = await begin(); assert.ok(ticket); w.t += GAME_GAP;
+    assert.equal((await a.do('game', { g: 'catch', actions, ticket })).why, 'round');
+    const before = a.r.day.game || 0, expected = coinsFor(g, arcadeScore(g, seed, actions, GAME_GAP));
+    const result = await a.do('game', { g, actions, ticket, score: 1e12 });
+    assert.equal(result.got, Math.min(GAME_CAP - before, expected));
+    assert.equal((await a.do('game', { g, actions, ticket })).why, 'round');
+    if (i === 0) {
+      const next = await begin(); w.t += 8000;
+      assert.equal((await a.do('game', { g, actions, ticket: next.ticket })).why, 'soon');
+    }
+  }
+  assert.equal(a.r.c, c0 + GAME_CAP);
+});
+
+test('联机按符合条件的不同账号分档，短时加入、未参与、重复账号均不增加人数', async () => {
+  const w = town(), a = await w.add('a'), b = await w.add('b'), ca = a.r.c, la = w.line(a);
+  const x = { uid: a.uid, won: true, kos: 4, secs: 200, active: true }, y = { uid: b.uid, won: false, kos: 2, secs: 200, active: true };
+  w.home.matchDone([x, { ...y, secs: 10 }, { ...y, active: false }, { ...y, active: undefined }, { ...y, secs: NaN }]); await tick();
+  assert.equal(a.r.c - ca, PAY.solo.play + PAY.solo.win + 4 * PAY.solo.ko);
+  assert.equal(b.r.c, STARTER.coins); assert.equal(la.last('me').note.k, 'pay');
+  const c = a.r.c; w.home.matchDone([x, x, { ...y, uid: '' }]);
+  assert.equal(a.r.c - c, PAY.solo.play + PAY.solo.win + 4 * PAY.solo.ko);
+  w.home.matchDone([{ ...y, secs: 5 }, x, y]);
+  assert.equal(a.r.day.online, PAY.online.play + PAY.online.win + 4 * PAY.online.ko);
+  assert.equal(b.r.day.online, PAY.online.play + 2 * PAY.online.ko);
+  for (let i = 0; i < 50; i++) w.home.matchDone([x, y]);
+  assert.equal(a.r.day.online, PAY.online.cap); assert.equal(b.r.day.online, PAY.online.cap);
 });
 test('联机房间打完一局会把每名真人的胜负、击倒和在场时间交出来', () => {
-  let got = null; const r = new Room({ code: 'T', rand: () => 0.5, done: (l) => { got = l; } }), conn = () => ({ send() {}, close() {}, member: null }), a = conn(), b = conn(), hi = (c, n, create) => r.message(c, JSON.stringify({ t: 'hi', v: SIM_V, key: 'key-' + n + '-000000', name: n, skin: 0, look: {}, create }), 0); hi(a, 'a', true); hi(b, 'b', false); r.start(0); let t = 0; const M = r.match; M.players[a.member.pid].stats.ko = 5; for (let i = 0; i < 5; i++) r.advance((t += 16)); M._end(M.players[a.member.pid].team); for (let i = 0; i < 200 && !got; i++) r.advance((t += 16)); assert.equal(got.length, 2); const x = got.find((q) => q.conn === a), y = got.find((q) => q.conn === b); assert.equal(x.won, true); assert.equal(x.kos, 5); assert.equal(y.won, M.players[1].team === M.winner && r.members.length === 2 ? y.won : y.won); assert.ok(x.secs > 0 && x.secs < 10); void TICK; void Lab;
+  let got = null; const r = new Room({ code: 'T', rand: () => 0.5, done: (l) => { got = l; } }), conn = () => ({ send() {}, close() {}, member: null }), a = conn(), b = conn(), hi = (c, n, create) => r.message(c, JSON.stringify({ t: 'hi', v: SIM_V, key: 'key-' + n + '-000000', name: n, skin: 0, look: {}, create }), 0);
+  hi(a, 'a', true); hi(b, 'b', false); r.start(0);
+  let t = 0; const M = r.match, pa = M.players[a.member.pid], pb = M.players[b.member.pid];
+  pa.stats.ko = 5;
+  for (let i = 0; i < 5; i++) r.advance((t += 16));
+  M._end(pa.team);
+  for (let i = 0; i < 200 && !got; i++) r.advance((t += 16));
+  assert.equal(got.length, 2);
+  const x = got.find((q) => q.conn === a), y = got.find((q) => q.conn === b);
+  assert.equal(x.won, true); assert.equal(x.kos, 5); assert.equal(y.won, pb.team === pa.team);
+  assert.equal(x.active, false); assert.equal(y.active, false); assert.ok(x.secs > 0 && x.secs < 10);
 });
 
 // ---------- 装修、宠物 ----------

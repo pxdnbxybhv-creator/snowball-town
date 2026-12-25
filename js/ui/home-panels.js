@@ -10,6 +10,8 @@ import { buildGame } from './games.js';
 const SEEN = 'snowtown.home.seen';
 /** 服务器说不行的原因，换成人话 */
 export const whyText = (w) => ({
+  round: L('本局无法核对，请重新开局。', 'Could not verify this round. Start another to earn coins.'),
+  short: L(`单机对局满 ${PAY.solo.need} 秒才有参与奖。`, `Solo rewards require ${PAY.solo.need} seconds of play.`),
   net: L('没连上服务器，请稍后再试。', 'Can’t reach the server. Try again soon.'), keep: L('没连上服务器。改动还在，请再点一次保存。', 'Can’t reach the server. Your changes are still here, so press Save again.'), save: L('服务器没能保存，这次操作没有生效。', 'The server couldn’t save, so nothing was changed.'),
   slow: L('点得太快了，歇一下再试。', 'Too fast. Take a breath and try again.'), soon: L('刚刚领过，过一会儿再试。', 'Just claimed. Try again in a moment.'), poor: L('金币不够。打雪仗、签到和小游戏都能得金币。', 'Not enough coins. Play matches, check in or try the mini-games.'), many: L('数量到上限了。', 'You’ve reached the limit.'),
   done: L('今天已经签过到了。', 'You’ve already checked in today.'), who: L('这台设备上的账号失效了，请重新进门。', 'This device is no longer signed in. Go home again.'), full: L('小镇的住户已经满了。', 'The town is full.'), off: L('家园暂不可用。', 'Homes are unavailable right now.'),
@@ -56,7 +58,7 @@ function gate(S, uid = '') {
 // ---------- 签到 ----------
 function check(S) {
   const days = h('ol', { class: 'hm-days' }), lead = h('p', { class: 'hm-lead' }), act = btn('red big', '', 'day', () => once(act, async () => { const r = await S.H.link.post('checkin'); if (r.ok) { S.ui.sound('unlock'); S.toast({ icon: 'coin', text: L(`签到成功，得到 ${r.got} 金币。`, `Checked in. You got ${r.got} coins.`), life: 4000 }); } else S.why(r); }));
-  const el = box('check', L('每日签到', 'Daily check-in'), S, lead, days, act, h('p', { class: 'hm-small' }, L(`每天按北京时间零点更新。断签后从第一天重新算。打完一局联机对战最多得 ${PAY.online.play + PAY.online.win + PAY.online.ko * PAY.online.kos} 金币，单机最多 ${PAY.solo.play + PAY.solo.win + PAY.solo.ko * PAY.solo.kos} 金币，家具小游戏每天最多 ${GAME_CAP} 金币。`, `Resets at midnight Beijing time. Miss a day and you start again from day 1. An online match pays up to ${PAY.online.play + PAY.online.win + PAY.online.ko * PAY.online.kos} coins, a solo match up to ${PAY.solo.play + PAY.solo.win + PAY.solo.ko * PAY.solo.kos}, and mini-games up to ${GAME_CAP} a day.`)));
+  const el = box('check', L('每日签到', 'Daily check-in'), S, lead, days, act, h('p', { class: 'hm-small' }, L(`每天按北京时间零点更新。断签后从第一天重新算。打完一局联机对战最多得 ${PAY.online.play + PAY.online.win + PAY.online.ko * PAY.online.kos} 金币，单机满 ${PAY.solo.need} 秒可得 ${PAY.solo.play} 金币，家具小游戏每天最多 ${GAME_CAP} 金币。`, `Resets at midnight Beijing time. Miss a day and you start again from day 1. An online match pays up to ${PAY.online.play + PAY.online.win + PAY.online.ko * PAY.online.kos} coins, a solo match of at least ${PAY.solo.need}s pays ${PAY.solo.play}, and mini-games up to ${GAME_CAP} a day.`)));
   const home = () => { const c = S.me?.check; if (!c) return; const i = (c.done ? c.run - 1 : c.run) % CHECK.length; days.replaceChildren(...CHECK.map((n, k) => h('li', { class: `${k < i || (k === i && c.done) ? 'got' : ''} ${k === i ? 'now' : ''}` }, h('small', null, L(`第 ${k + 1} 天`, `Day ${k + 1}`)), ico(k < i || (k === i && c.done) ? 'check' : k === 6 ? 'gift' : 'coin'), h('b', { class: 'num' }, n)))); put(lead, L(`连续签到 ${c.run} 天，一共签到 ${c.total} 天。`, `Streak: ${c.run}. Total check-ins: ${c.total}.`)); put(act.lastChild, c.done ? L('今天签过了', 'Done for today') : L(`签到领 ${c.next} 金币`, `Claim ${c.next} coins`)); act.classList.toggle('off', c.done); act.setAttribute('aria-disabled', c.done); };
   home(); return { el, home };
 }

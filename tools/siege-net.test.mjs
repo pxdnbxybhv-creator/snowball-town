@@ -55,6 +55,17 @@ test('联机：来路不明的操作一律不生效，也不会让服务器出�
   let n = 0; const f = S.order.bind(S); S.order = (...a) => { n++; return f(...a); }; for (let i = 0; i < 300; i++) C[0].tell({ t: 'sg', o: { k: 'ready', on: i % 2 === 0 } }); lab.run(600); assert.ok(n <= 30, '放过了 ' + n + ' 次');
 });
 
+test('联机：订单字段类型正确且成功才算活跃，重复准备无效', () => {
+  const { room, lab, S, C, me } = party(2), c = C[0], m = c.conn.member, p = me(c), old = m.act;
+  const send = (o) => room.message(c.conn, JSON.stringify({ t: 'sg', o }), lab.t);
+  p.sg.coins = 1000; assert.ok(old < room.n);
+  for (const order of [{ k: 'ready', on: 1 }, { k: 'arm', slot: '2' }, { k: 'fund', key: ['lv'] }, { k: 'item', id: ['kit'] }, { k: 'trap', id: 'wall', x: null, z: 14 }, { k: 'use', id: 'kit' }]) send(order);
+  assert.equal(m.act, old); assert.equal(p.sg.coins, 1000); assert.ok(!S.ready.has(m.pid));
+  send({ k: 'ready', on: true }); assert.equal(m.act, room.n); assert.ok(S.ready.has(m.pid));
+  const at = m.act; lab.run(200); send({ k: 'ready', on: true }); assert.equal(m.act, at);
+  send({ k: 'arm', slot: 2 }); assert.equal(m.act, room.n); assert.ok(p.sg.coins < 1000);
+});
+
 test('联机：三个人打上几波，各人看到的塔、金币、捣蛋鬼和服务器一致，自己的位置很少被纠正', () => {
   const g = party(3, { brain: 'normal' }), { S, C, M, me, lab } = g; let far = 0, n = 0, mob = 0, mn = 0; lab.run(150000, () => {
     if (M.state !== 'playing') return false; if (Math.floor(lab.t) % 200) return; const p = C[0].match.players[0], q = me(C[0]); if (p.alive && q.alive) { n++; if (Math.hypot(p.x - q.x, p.z - q.z) > 1) far++; } mn++; mob += Math.abs(C[1].match.siege.mobs.list.length - S.mobs.list.length); });

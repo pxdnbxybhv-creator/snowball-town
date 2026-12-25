@@ -1,8 +1,8 @@
 // 家具表：服务器和页面共用同一份。价格、尺寸、能不能玩都在这里，模型在 js/home/models.js（按 id 对应）。
 // kind：floor 落地 · small 小件（可以放在桌面上）· rug 地毯 · wall 挂墙 · paper 墙纸 · plank 地板
 // size：[宽, 高, 深]（米），正面朝 +z；top：能放小件的台面高度；solid:false 可以穿过；act：点一下能做什么（sit / lie / light / tune / game）
-// 改动价格或尺寸后把 HOME_V 加 1，旧页面会被请去刷新。
-export const HOME_V = 1;
+// 家园接口不兼容或改动价格、尺寸后把 HOME_V 加 1，旧页面会被请去刷新。
+export const HOME_V = 2;
 
 /** 屋子内部尺寸（米），原点在地板中心；墙 0 后 1 右 2 前 3 左；门在左墙靠前的位置 */
 export const ROOM = { w: 12, d: 9, h: 3.4, door: { wall: 3, z: 2.6, half: 0.62, high: 2.15 } };

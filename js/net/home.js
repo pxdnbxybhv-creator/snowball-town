@@ -45,7 +45,14 @@ export class HomeLink {
     if (now && now < this.at) return; if (now) { this.at = now; this.skew = now - Date.now(); } this.me = me; this.lost = ''; try { if (localStorage.getItem(KEEP) !== me.uid) localStorage.setItem(KEEP, me.uid); } catch { /* 忽略 */ }
   }
   /** 一次操作。返回 { ok, why?, ...}；why 多一个 net 表示没连上 */
-  async post(verb, data = {}, quiet = false) {
+  post(verb, data = {}, quiet = false) {
+    // 同一账号只有一局待领。快速重开时等上一局提交完成，其他操作不受影响。
+    if (verb !== 'begin' && verb !== 'solo' && verb !== 'game') return this._post(verb, data, quiet);
+    const sent = (this.roundPending || Promise.resolve()).then(() => this._post(verb, data, quiet));
+    this.roundPending = sent.then(() => {}, () => {});
+    return sent;
+  }
+  async _post(verb, data, quiet) {
     let d; try { const a = await fetch('/api/' + verb, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data), cache: 'no-store', credentials: 'same-origin', signal: AbortSignal.timeout(10000) }); d = await a.json(); } catch { return { ok: false, why: 'net' }; }
     if (d.me) this._me(d.me, d.now); if (d.why === 'who') { this.me = null; this.status = 'idle'; this._shut(); } if (d.why === 'off') this.status = 'off'; if (!quiet) this.on.change(); return d;
   }

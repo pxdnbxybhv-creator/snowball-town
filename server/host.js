@@ -64,7 +64,9 @@ export class HostMatch extends Match {
   }
   pickLeft(p) { const X = p.xs; return X.asked ? Math.max(0, PICK - (this.time - X.askedAt)) : PICK; }
   pick(id, d) {
-    const p = this.players[id], X = p.xs; if (!this.x || p.bot || this.state === 'over') return;
-    if (typeof d.c === 'string') { const i = X.offer ? X.offer.indexOf(d.c) : -1; if (i >= 0) this.x.choose(id, i); } else if (typeof d.u === 'string') { const i = X.ultOffer ? X.ultOffer.indexOf(d.u) : -1; if (i >= 0) this.x.chooseUlt(id, i, false); }
+    const p = this.players[id], X = p.xs; if (!this.x || p.bot || this.state === 'over') return false;
+    if (typeof d.c === 'string') { const i = X.offer ? X.offer.indexOf(d.c) : -1; return i >= 0 && this.x.choose(id, i); }
+    if (typeof d.u === 'string') { const i = X.ultOffer ? X.ultOffer.indexOf(d.u) : -1; return i >= 0 && this.x.chooseUlt(id, i, false); }
+    return false;
   }
 }
