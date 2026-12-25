@@ -208,7 +208,7 @@ export class GameAudio {
     const lob = !match; this._loop('w0', 'wind:0', lob ? 0.1 : 0.15, 1, -0.75); this._loop('w1', 'wind:1', lob ? 0.1 : 0.15, 1, 0.75); this._fire(view); if (!match) { for (const k of this.loops.keys()) if (k !== 'w0' && k !== 'w1' && k !== 'fire') this._loop(k, '', 0); return; }
     const me = view.me; if (match.state === 'countdown' && !this.cd) { this.cd = true; if (match.countdown > 2.2) this.on_countdown(); }
     if (this.waitGo && match.state === 'playing') { this.waitGo = false; this.mus.play(match.x ? 'xmas' : 'match', 0.4); }
-    this.siegeGuns = match.siege?.guns;
+    this.siegeGuns = match.siege?.guns; if (match.siege) this._siegeLive(dt, match);
     // 战况 → 配器层与速度
     this.heat = Math.max(0, this.heat - dt * (0.1 + this.heat * 0.16)); const T = match.rules.target, best = match.teams ? Math.max(...match.teamScore) : match.leader >= 0 ? match.players[match.leader].stats.ko : 0, late = match.state === 'playing' && (match.siege ? match.siege.phase === 'fight' && match.siege.tower.hp < match.siege.tower.hpMax * 0.3 : match.x ? !!match.x.final : match.overtime || match.timeLeft <= 60 || best >= T * 0.88);
     if (match.state === 'playing') { this.mus.level(1, late ? 1 : Math.round(smooth(0.12, 0.6, this.heat) * 20) / 20, this.heat > 0.4 ? 0.35 : 1.4); this.mus.level(2, late ? 1 : 0, 0.8); this.mus.tempo = late ? 1.05 : 1; }

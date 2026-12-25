@@ -10,6 +10,7 @@ import { Shots } from './fx/shots.js';
 import { Decals, Waves, Marker } from './fx/decals.js';
 import { xmasFx } from './fx/xmas.js';
 import { siegeFx } from './fx/siege.js';
+import { siegeShow } from './fx/siege-show.js';
 
 const rnd = Math.random;
 const R = (a, b) => a + (b - a) * rnd();
@@ -49,7 +50,7 @@ export class Fx {
   reset() {
     if (!this.ps) return;
     this.t = 0; this.load_ = 0; for (const s of this.systems) { s.clear(); s.now = 0; }
-    this.shots.clear(); this.sp.clear(); this.marker.mesh.visible = false; this.tracks.clear(); this.ghosts.length = 0; this.pocks.length = 0; this.pst.length = 0; this.tint.length = 0; this.aimK = 0;
+    this.shots.clear(); this.sp.clear(); this.marker.mesh.visible = false; this.tracks.clear(); this.ghosts.length = 0; this.pocks.length = 0; this.pst.length = 0; this.tint.length = 0; this.aimK = 0; this._showReset();
     FXU.uTime.value = 0;
   }
 
@@ -109,7 +110,7 @@ export class Fx {
   _track(q, match, view) {
     let k = this.tracks.get(q.id); if (k) return k;
     k = this.free.pop() || { ox: 0, oy: 0, oz: 0, x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, seen: 0, acc: 0, owner: 0, slot: 0, age: 0, ph: 0, g: 0, ice: 0 };
-    k.ox = k.oy = k.oz = 0; k.acc = 0; k.ice = 0; k.cut = -9; k.roll = 0; k.ring = false; k.owner = q.owner; k.slot = LOOK[q.slot]; k.ph = rnd() * TAU; k.x = q.px; k.y = q.py; k.z = q.pz; k.g = q.g;
+    k.ox = k.oy = k.oz = 0; k.acc = 0; k.ice = 0; k.cut = -9; k.roll = 0; k.ring = false; k.owner = q.owner; k.c = match.siege ? this._shotc(q, view) : null; k.slot = LOOK[q.slot]; k.ph = rnd() * TAU; k.x = q.px; k.y = q.py; k.z = q.pz; k.g = q.g;
     const p = match.players[q.owner], m = p && q.slot < 7 && view.muzzle?.(q.owner, V);
     if (m && Math.hypot(V.x - q.px, V.y - q.py, V.z - q.pz) < 2.2 && p.alive) { k.ox = V.x - q.px; k.oy = V.y - q.py; k.oz = V.z - q.pz; k.x = V.x; k.y = V.y; k.z = V.z; }
     this.tracks.set(q.id, k); return k;
@@ -211,6 +212,7 @@ export class Fx {
     if (m.siege && e.kind && e.kind !== 'mortar' && e.kind !== 'big') { this._sboom(e, m, view); return; }
     if (e.kind && !m.siege) { this._xboom(e, m, view); return; }
     const { x, y, z, r } = e, fl = this._floor(x, y + 0.3, z), low = y - fl < 1.6, c = this.stage.camera.position, near = Math.hypot(c.x - x, c.y - y, c.z - z);
+    if (m.siege && e.kind === 'mortar') this._mortarHit(e, fl, low);
     const th = near < 7 ? 0.62 : 1; // 离镜头很近时减薄
     this.stage.flash(x, y + 0.7, z, '#dcecff', 45, 11, 0.35);
     this._spark(x, y + 0.3, z, 0, 0, 0, 5.2, 0.12, [1.8, 2.2, 2.9], 0.8, F.glow); this._spark(x, y + 0.3, z, 0, 0, 0, 3.4, 0.09, [2.6, 3, 3.6], 1, F.star).s1 = 3.6;
@@ -330,7 +332,7 @@ export class Fx {
 
   // ---------- 拖尾残影 ----------
   _ghost(k, e, match, view) {
-    const c = this._color(k.owner, match, view), g = this.ghosts.length < 40 ? {} : this.ghosts.shift();
+    const c = k.c || this._color(k.owner, match, view), g = this.ghosts.length < 40 ? {} : this.ghosts.shift();
     g.x = e.x; g.y = e.y; g.z = e.z; g.vx = k.vx; g.vy = k.vy; g.vz = k.vz; g.g = k.g; g.age = k.age; g.ox = k.ox; g.oy = k.oy; g.oz = k.oz; g.slot = k.slot; g.t = 0; g.c = c; this.ghosts.push(g);
   }
   /** 出膛即命中：没有见过这颗弹体，补一段枪口到命中点的拖尾 */
@@ -342,7 +344,7 @@ export class Fx {
   _shots(dt, view, match) {
     const a = view.alpha, sh = this.shots, sp = this.sp, cam = this.stage.camera.position; this.fixedStep++;
     for (const q of match.projectiles) {
-      const sl = LOOK[q.slot], k = this._track(q, match, view), w = armOf(sl), c = sl === 6 ? NADE_C : this._color(q.owner, match, view), foe = match.siege ? q.owner < 0 : q.owner !== view.meId && (match.mode === 'ffa' || !view.me || match.players[q.owner].team !== view.me.team);
+      const sl = LOOK[q.slot], k = this._track(q, match, view), w = armOf(sl), c = sl === 6 ? NADE_C : k.c || this._color(q.owner, match, view), foe = match.siege ? q.owner < 0 : q.owner !== view.meId && (match.mode === 'ffa' || !view.me || match.players[q.owner].team !== view.me.team);
       k.seen = this.fixedStep; const age = Math.max(0, match.time - q.born - (1 - a) * TICK); k.age = age; k.vx = q.vx; k.vy = q.vy; k.vz = q.vz;
       const bt = sl === 0 ? 0.24 : sl === 3 ? 0.2 : 0.13, zz = 1 - clamp(age / bt, 0, 1), f = zz * zz;
       const bx = q.px + (q.x - q.px) * a, by = q.py + (q.y - q.py) * a, bz = q.pz + (q.z - q.pz) * a, x = bx + k.ox * f, y = by + k.oy * f, z = bz + k.oz * f;
@@ -353,6 +355,7 @@ export class Fx {
       if (sl === 6) this._fuse(q, k, w, x, y, z, age, v, still, match, view);
       // 敌弹加一圈淡光晕，远处也能看见来向
       if (sl === 5) sp.put(x, y, z, 0.62, F.star, 2.4, 1.5, 0.5, 0.95, 1, age * 9);
+      if (q.slot === 7) sp.put(x, y, z, 0.36, F.streak, c[0] * 1.7, c[1] * 1.7, c[2] * 1.7, 0.9, 1, 0, q.vx, q.vy, q.vz, 0.075);   // 冰雹：一道光痕
       if (foe || sl === 3) sp.put(x, y, z, (sl === 3 ? 1.15 : 0.42) * (1 + far * 0.012), F.glow, c[0], c[1], c[2], sl === 3 ? 0.42 : 0.55);
       this._shed(sl, k, x, y, z, dx, dy, dz, far, dt);
       k.x = x; k.y = y; k.z = z;
@@ -436,7 +439,7 @@ export class Fx {
   }
 
   update(dt, view, match) {
-    if (!this.ps) return; const st = this.stage, cam = st.camera; this.k = st.quality === 'low' ? 0.42 : st.quality === 'medium' ? 0.7 : 1;
+    if (!this.ps) return; const st = this.stage, cam = st.camera; this.k = st.quality === 'low' ? 0.42 : st.quality === 'medium' ? 0.7 : 1; if (match?.siege) this.k *= this._thrift(dt);
     this.t += dt; this.load_ *= Math.exp(-1.7 * dt); FXU.uTime.value = this.t; for (const s of this.systems) s.now = this.t;
     FXU.uPx.value = (2 * Math.tan((cam.fov * Math.PI) / 360)) / Math.max(320, innerHeight); if (st.scene.fog) FXU.uFogD.value = st.scene.fog.density ?? 0.0075;
     this.shots.start(); this.sp.start(this.t);
@@ -453,4 +456,4 @@ export class Fx {
   }
 }
 const SHOT = { shot: true }, blinkOf = (u) => 0.5 + 0.5 * Math.sin(TAU * (2.2 * u + 5.5 * u * u * u) - 1.5), NADE_C = [2.0, 1.15, 0.5], ORANGE_ = [2.2, 1.0, 0.35];
-Object.assign(Fx.prototype, xmasFx, siegeFx);
+Object.assign(Fx.prototype, xmasFx, siegeFx, siegeShow);

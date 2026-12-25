@@ -1,4 +1,5 @@
-// 无尽抵御的特效：炮塔开火、捣蛋鬼挨打与倒下、陷阱、组合反应、巨人砸地、飞艇齐射、塔受伤与升级。
+// 无尽抵御的特效：捣蛋鬼挨打与倒下、陷阱、组合反应、巨人砸地、飞艇齐射、塔受伤与建造。
+// 转塔、炮塔开火、金币、登场、开波、落雪、烟花这些热闹场面在 siege-show.js。
 // 混入 Fx.prototype，复用同一批粒子、光柱与贴花，不增加绘制调用。事件与字段见 docs/ENDLESS.md 第 5 节。
 import { TAU } from '../../core/util.js';
 import { MOBS, TRAP_IDS } from '../../data/siege.js';
@@ -33,28 +34,20 @@ export const siegeFx = {
     this._xboom(e);
   },
 
-  on_gunFire(e, m, view) {
-    const { x, y, z } = e, v = Math.hypot(e.vx, e.vy, e.vz) || 1, dx = e.vx / v, dy = e.vy / v, dz = e.vz / v, mine = e.p === view.meId, big = e.slot === 8;
-    if (big || rnd() < 0.4) this.stage.flash(x, y, z, '#d5e8ff', big ? 14 : 6, big ? 7 : 4.5, big ? 0.12 : 0.06);
-    this._spark(x, y, z, 0, 0, 0, big ? 0.9 : 0.4, big ? 0.09 : 0.055, [1.9, 2.2, 2.8], 0.85, big ? F.glow : F.star);
-    for (let i = this._n(big ? 8 : 1.4, x, y, z); i > 0; i--) { const sp = R(1.5, big ? 6 : 4); this._puff(x + dx * 0.15, y, z + dz * 0.15, dx * sp + S(big ? 1.4 : 0.5), dy * sp + R(0, 0.8), dz * sp + S(big ? 1.4 : 0.5), 0.1, big ? R(0.5, 0.95) : R(0.2, 0.36), R(0.25, 0.5), mine ? 0.35 : 0.6); }
-    for (let i = this._n(big ? 5 : 1.2, x, y, z); i > 0; i--) this._spray(x, y, z, dx * R(4, 10) + S(1.5), dy * 7 + S(1.5), dz * R(4, 10) + S(1.5), 0.08, R(0.25, 0.5), 0.28, 0.85, -999, F.dust);
-  },
   on_overheat(e, m) { const g = m.siege.gunAt(e.gun); for (let i = this._n(8, g.x, 5.6, g.z); i > 0; i--) { const q = this._puff(g.x + S(0.3), 5.5 + R(0, 0.4), g.z + S(0.3), S(0.5), R(1, 2.4), S(0.5), 0.2, R(0.6, 1.1), R(0.8, 1.4), 0.6); q.f = F.haze + (i & 1); q.g = -0.6; } if (e.hit) this._stars(g.x, 5.6, g.z, 12, 4, [ORANGE, GOLD], 0.2, 2); },
 
-  on_mobSpawn(e, m) { const k = MOBS[e.kind]; if (k.air) return; const s = k.size; for (let i = this._n(4 * s, e.x, e.y, e.z); i > 0; i--) { const a = rnd() * TAU; this._puff(e.x + Math.cos(a) * 0.3, e.y + 0.2, e.z + Math.sin(a) * 0.3, Math.cos(a) * 1.4, R(0.5, 1.6), Math.sin(a) * 1.4, 0.3 * s, 0.9 * s, R(0.5, 0.9), 0.7, e.y, SMOKE); } },
   on_mobHit(e, m, view) {
     if (e.src === 'burn') return; const s = Math.min(1.7, size(m, e.id)), mine = e.by === view.meId;
     if (e.block) { this._spark(e.x, e.y, e.z, 0, 0, 0, 0.7, 0.09, [1.8, 1.9, 2.2], 0.9, F.star); this._stars(e.x, e.y, e.z, 4, 3.5, [1.8, 1.7, 1.4], 0.09, 1, 0.3); return; }
     if (e.head) { this._spark(e.x, e.y, e.z, 0, 0, 0, 1.2 * s, 0.1, [2.0, 1.8, 1.3], 0.9, F.star); this._stars(e.x, e.y, e.z, 7, 4, GOLD, 0.13, 1.5, 0.35); }
     if (mine || rnd() < 0.5) this._burst(e.x, e.y, e.z, 0, 0.6, 0, { puffs: 2 * s, sprays: 3 * s, chunks: 3 * s, speed: 2.6, wide: 1.2, k: 0.75 * s, a: 0.8 });
   },
-  on_mobDown(e) {
+  on_mobDown(e, m, view) {
     const T = MOBS[e.kind], s = T.size, y = e.y + 0.8 * s;
-    if (T.boss) { this.stage.flash(e.x, y + 1, e.z, '#ffb060', 60, 18, 0.6); this._pillar(e.x, e.y, e.z, 1.6, 9, 1.4, ORANGE); this._sring(e.x, e.y, e.z, 7, GOLD, 0.8); this._stars(e.x, y + 1, e.z, 40, 8, [ORANGE, PURPLE, GOLD], 0.3, 4, 1.2); }
+    if (T.boss) { this.stage.flash(e.x, y + 1, e.z, '#ffb060', 60, 18, 0.6); this._pillar(e.x, e.y, e.z, 1.6, 9, 1.4, ORANGE); this._sring(e.x, e.y, e.z, 7, GOLD, 0.8); this._stars(e.x, y + 1, e.z, 40, 8, [ORANGE, PURPLE, GOLD], 0.3, 4, 1.2); for (let i = 0; i < 3; i++) this._rocket(e.x + S(5), y + R(8, 12), e.z + S(5), 0.25 + i * 0.3, i, (i + 3) % 5, i); }
     for (let i = this._n(5 * s, e.x, y, e.z); i > 0; i--) { const a = rnd() * TAU, sp = R(0.6, 2.4) * s; this._puff(e.x + S(0.2) * s, y + S(0.4) * s, e.z + S(0.2) * s, Math.cos(a) * sp, R(0.3, 1.8), Math.sin(a) * sp, 0.3 * s, R(0.7, 1.2) * s, R(0.45, 0.85), 0.8, -999, i & 1 ? SMOKE : WHITE); }
     this._stars(e.x, y, e.z, 7, 3.2 * Math.sqrt(s), [ORANGE, PURPLE], 0.15, 1.8, 0.6);
-    if (e.by >= 0 && !T.boss) for (let i = 0; i < 3; i++) this._spark(e.x + S(0.25), y + 0.4, e.z + S(0.25), S(0.5), R(2, 3), S(0.5), 0.16, 0.6, GOLD, 1, F.star, 4, 1);   // 金币
+    this._coins(e, T, m, view);
   },
   on_climbed(e) { for (let i = this._n(4, e.x, e.y, e.z); i > 0; i--) this._puff(e.x, e.y + 0.1, e.z, S(1.2), R(0.3, 1), S(1.2), 0.2, 0.6, 0.5, 0.6, e.y); },
   on_stagger(e) { this._stars(e.x, e.y + 3.4, e.z, 14, 4, [GOLD, WHITE], 0.22, 2, 0.8); },
@@ -85,16 +78,18 @@ export const siegeFx = {
 
   /** 建成、修塔、金币：都在塔顶给一点反馈 */
   on_built(e, m) {
-    const S0 = m.siege, k = String(e.key), i = +(k.split(':')[1] || 0); let x = 0, z = 0, r = S0.half + 0.6; if (/^gun:|^up:/.test(k)) { const g = S0.gunAt(i); x = g.x; z = g.z; r = 1.5; } else if (/^fac/.test(k)) { const f = S0.facAt(i); x = f.x; z = f.z; r = 1.2; }
+    const S0 = m.siege, k = String(e.key); if (k === 'lv' || k === 'ext') { this._towerUp(m); return; } const i = +(k.split(':')[1] || 0); let x = 0, z = 0, r = S0.half + 0.6; if (/^gun:|^up:/.test(k)) { const g = S0.gunAt(i); x = g.x; z = g.z; r = 1.5; } else if (/^fac/.test(k)) { const f = S0.facAt(i); x = f.x; z = f.z; r = 1.2; }
     this.stage.flash(x, 6, z, '#ffe0a0', 26, 10, 0.4); this._pillar(x, 4.6, z, r * 0.8, 3.4, 0.9, GOLD, 0.7); this._ringG(x, 4.64, z, 0.3, r, 0.7, GOLD, 0.9, 0.35); this._stars(x, 5.2, z, 20, 3.6, [GOLD, WHITE], 0.2, 2.5, 0.9);
   },
   on_fix(e, m) { const p = m.players[e.p]; this._stars(p.rx, (p.ry ?? p.y) + 0.6, p.rz, 6, 2.2, [GREEN, GOLD], 0.14, 1.8, 0.6); },
   on_used(e, m) { const p = m.players[e.p], y = p.ry ?? p.y; this._ringFlash(p, e.id === 'cocoa' ? AMBER : GOLD); this._stars(p.rx, y + 1, p.rz, 9, 2.6, [GOLD, WHITE], 0.16, 1.8, 0.6); },
-  on_cleared(e, m) { for (const p of m.players) if (p.alive) { const y = p.ry ?? p.y; for (let i = 0; i < 10; i++) this._flake(p.rx + S(0.9), y + R(1.3, 2.8), p.rz + S(0.9), S(0.6), R(-0.3, 0.6), S(0.6), R(0.08, 0.15), R(1.4, 2.4), i % 2 ? GOLD : WHITE, 0.8, rnd() * 0.4); } this._ringG(0, 4.64, 0, 0.5, m.siege.half + 1.5, 0.9, GOLD, 0.8, 0.3); },
-  on_fall(e, m) { for (let i = 0; i < 26; i++) { const a = rnd() * TAU, r = R(1, m.siege.half + 1.5); this._puff(Math.cos(a) * r, R(0.3, 5), Math.sin(a) * r, Math.cos(a) * R(1, 4), R(0.5, 3), Math.sin(a) * R(1, 4), 0.8, R(1.8, 3), R(1, 1.8), 0.9); } this.stage.flash(0, 4, 0, '#ff9a5a', 60, 18, 0.7); },
+  on_fall(e, m) { for (let i = 0; i < 26; i++) { const a = rnd() * TAU, r = R(1, m.siege.half + 1.5); this._puff(Math.cos(a) * r, R(0.3, 5), Math.sin(a) * r, Math.cos(a) * R(1, 4), R(0.5, 3), Math.sin(a) * R(1, 4), 0.8, R(1.8, 3), R(1, 1.8), 0.9); } this.stage.flash(0, 4, 0, '#ff9a5a', 60, 18, 0.7);
+    const h = m.siege.half; this.waves.add(0, 0, 0, 0, h * 0.6, h + 11, 2.6, 1.4, 0.95, 0.98, 1, 1.2, 0, 3.2, 0.25); this._ringG(0, 0, 0, h * 0.5, h + 12, 1.1, ORANGE, 1, 1, 0.2); this._burst(0, 2.5, 0, 0, 1, 0, { puffs: 14, sprays: 16, chunks: 44, speed: 9, wide: 1.5, k: 1.6 }); this._stars(0, 4, 0, 40, 9, [ORANGE, PURPLE, GOLD], 0.3, 4, 1.4);
+    for (let i = 0; i < 3; i++) { const a = rnd() * TAU; this._later(0.3 + i * 0.28, () => { this.stage.flash(Math.cos(a) * h, 2.5, Math.sin(a) * h, '#ffb070', 50, 14, 0.4); this._burst(Math.cos(a) * h, 2.2, Math.sin(a) * h, Math.cos(a), 0.6, Math.sin(a), { puffs: 7, sprays: 8, chunks: 14, speed: 7, wide: 1.2, k: 1.4 }); }); }
+  },
 
   _siege(dt, view, m) {
-    if (dt <= 0) return; const S1 = m.siege;
+    this._show(dt, view, m); if (dt <= 0) return; const S1 = m.siege;
     for (const p of m.players) if (p.alive && p.sg.helm && rnd() < dt * 6 * this.k) this._orbit(p.rx, p.ry + 0.2, p.rz, 0.95, R(0.6, 1.2), rnd() * TAU, 1.6, R(0.1, 0.16), 0.8, GOLD, 1, F.star, 0);
     const f = 1 - S1.tower.hp / S1.tower.hpMax; if (f > 0.5 && rnd() < dt * 14 * (f - 0.35) * this.k) { const a = rnd() * TAU, r = S1.half, x = Math.max(-r, Math.min(r, Math.cos(a) * r * 1.4)), z = Math.max(-r, Math.min(r, Math.sin(a) * r * 1.4)); const q = this._puff(x, R(1.5, 4.4), z, S(0.3), R(0.6, 1.4), S(0.3), 0.3, R(0.9, 1.6), R(1.2, 2), 0.4, -999, [0.42, 0.42, 0.48]); q.g = -0.5; }
     for (const t of S1.traps) { const k = TRAP_IDS[t.kind] ?? t.kind; if (k === 'ember' && rnd() < dt * 5 * this.k) this._spark(t.x + S(1.4), t.y + 0.1, t.z + S(1.4), S(0.2), R(0.8, 1.8), S(0.2), R(0.05, 0.11), R(0.5, 0.9), ORANGE, 1, F.star, -0.5, 0.6); else if (k === 'frost' && rnd() < dt * 1.6 * this.k) this._flake(t.x + S(1.3), t.y + 0.1, t.z + S(1.3), S(0.2), R(0.3, 0.7), S(0.2), R(0.05, 0.1), 1.1, ICE, 0.6); }

@@ -43,7 +43,7 @@ function ribbonMesh(n) {
   const mk = (k) => { const a = new THREE.InstancedBufferAttribute(new Float32Array(n * 4), 4); a.setUsage(THREE.DynamicDrawUsage); g.setAttribute(k, a); return a; }, a = mk('iA'), b = mk('iB'), c = mk('iC'); g.instanceCount = 0;
   const mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { uT: { value: 0 } },
     vertexShader: 'attribute vec4 iA, iB, iC; varying vec2 vU; varying vec4 vC; varying float vL; void main(){ vec3 d=iB.xyz-iA.xyz; vL=length(d); vec3 p=mix(iA.xyz,iB.xyz,position.y), s=normalize(cross(d,cameraPosition-p)+vec3(1e-5)); vU=vec2(position.x,position.y*vL); vC=iC; p+=s*position.x*iA.w; gl_Position=projectionMatrix*viewMatrix*vec4(p,1.); }',
-    fragmentShader: 'varying vec2 vU; varying vec4 vC; varying float vL; uniform float uT; void main(){ float w=sin(vU.y*7.-uT*34.)*.22+sin(vU.y*17.+uT*51.)*.14, x=abs(vU.x+w*vC.a), a=exp(-x*x*34.)*1.5+exp(-vU.x*vU.x*5.)*.35*smoothstep(1.,.6,abs(vU.x)); a*=smoothstep(0.,.15,vU.y)*(.8+.2*sin(vU.y*3.-uT*22.)); if(a<.004) discard; gl_FragColor=vec4(mix(vC.rgb,vec3(2.4),exp(-x*x*90.)*.7)*a,1.); }' });
+    fragmentShader: 'varying vec2 vU; varying vec4 vC; varying float vL; uniform float uT; void main(){ float w=sin(vU.y*7.-uT*34.)*.22+sin(vU.y*17.+uT*51.)*.14, x=abs(vU.x+w*vC.a), a=exp(-x*x*34.)*1.5+exp(-vU.x*vU.x*5.)*.35*smoothstep(1.,.6,abs(vU.x)); a*=smoothstep(0.,.15,vU.y)*(.8+.2*sin(vU.y*3.-uT*22.)); if(a<.004) discard; gl_FragColor=vec4(mix(vC.rgb,vec3(min(2.4,1.2*max(vC.r,max(vC.g,vC.b)))),exp(-x*x*90.)*.7)*a,1.); }' });
   const m = new THREE.Mesh(g, mat); m.frustumCulled = false; m.renderOrder = 8; m.visible = false; m.userData = { a, b, c, n, k: 0 }; return m;
 }
 /** 头顶血条：一块面片一条，颜色与比例写在实例里 */
@@ -78,6 +78,8 @@ export class SiegeView {
     this.stage = stage; this.world = world; this.town = town; this.ch = characters; this.g = null; this.match = null; this.time = 0;
     /** 界面写进来的摆放预览：{ id, x, z, yaw, ok }，不在摆放时为 null */
     this.place = null; this.mobRecs = new Map();
+    /** 四座极光射线这一刻打到的点和连锁经过的点：[x, y, z, …]，n 是点数。特效照着它撒碎冰 */
+    this.tips = [0, 1, 2, 3].map(() => Object.assign([], { n: 0 }));
   }
 
   // ---------- 建立与拆除 ----------
@@ -199,9 +201,12 @@ export class SiegeView {
   }
 
   _beam(g, s) {
+    const T = this.tips[g.id]; T.n = 0; const put = (x, y, z) => { T[T.n * 3] = x; T[T.n * 3 + 1] = y; T[T.n * 3 + 2] = z; T.n++; }, beat = 0.85 + 0.15 * Math.sin(this.time * 23 + g.id);
     const a = this.muzzle(g.id, {}), p = this._pivot(g.id, s), v = this.guns[g.id], c = Math.cos(v.p), L = Math.max(1.2, g.len), x = p.x - Math.sin(v.y) * c * L, y = p.y + Math.sin(v.p) * L, z = p.z - Math.cos(v.y) * c * L, w = 0.26 + g.lv * 0.05; let bx = x, by = y, bz = z;
-    this._rib(a.x, a.y, a.z, bx, by, bz, w, [0.45, 1.25, 2.6], 1, 0.35); this._add(bx, by, bz, 0.7, [0.45, 1.1, 2.2], 0.9, 0);
-    for (const id of g.links || []) { const q = s.mobs.get(id); if (!q) continue; const nx = q.rx, ny = q.ry + q.hh * 0.55, nz = q.rz; this._rib(bx, by, bz, nx, ny, nz, 0.26, [0.8, 0.9, 2.6], 0.9, 1); this._add(nx, ny, nz, 0.5, [0.6, 0.9, 2.2], 0.7, 0); bx = nx; by = ny; bz = nz; }
+    // 三层：外面两道绿、紫的极光慢慢摆，中间一道冷白的芯
+    this._rib(a.x, a.y, a.z, bx, by, bz, w * 2.1, [0.12, 0.62, 0.36], 0.8, 1.1); if (!this.lean) this._rib(a.x, a.y, a.z, bx, by, bz, w * 1.7, [0.5, 0.2, 0.95], 0.6, -1.3); this._rib(a.x, a.y, a.z, bx, by, bz, w, [0.45, 1.25, 2.6], beat, 0.35);
+    this._add(a.x, a.y, a.z, 0.62, [0.5, 1.2, 2.4], beat, 0); this._add(bx, by, bz, 0.95 * beat, [0.45, 1.1, 2.2], 1, 0); this._add(bx, by, bz, 0.4, [1.8, 2.2, 2.6], 0.9, 2); put(bx, by, bz);
+    for (const id of g.links || []) { const q = s.mobs.get(id); if (!q) continue; const nx = q.rx, ny = q.ry + q.hh * 0.55, nz = q.rz; this._rib(bx, by, bz, nx, ny, nz, 0.26, [0.8, 0.9, 2.6], 0.9, 1); this._add(nx, ny, nz, 0.6, [0.6, 0.9, 2.2], 0.8 * beat, 0); put(nx, ny, nz); bx = nx; by = ny; bz = nz; }
   }
 
   // ---------- 捣蛋鬼 ----------

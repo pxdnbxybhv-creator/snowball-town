@@ -74,7 +74,7 @@ const NAMES = ['iA', 'iB', 'iC', 'iD', 'iE', 'iF', 'iG'];
 export class Particles {
   constructor(scene, mat, max, order = 20) {
     const g = quadGeo(); this.ring = new Ring(g, NAMES, max); this.mesh = mesh(g, mat, order); scene.add(this.mesh);
-    this.now = 0; this.s = {}; this.pend = false; this.begin(); this.pend = false;
+    this.now = 0; this.count = 0; this.s = {}; this.pend = false; this.begin(); this.pend = false;
   }
   /** 返回可继续修改的参数对象；在下一次 begin() 或 flush() 时才真正写入 */
   begin() {
@@ -85,7 +85,7 @@ export class Particles {
     return s;
   }
   _write() {
-    this.pend = false; const s = this.s, r = this.ring, d = r.data; let o = r.next(); const b = this.now + s.delay, end = b + s.life; if (end > r.dead) r.dead = end;
+    this.count++; this.pend = false; const s = this.s, r = this.ring, d = r.data; let o = r.next(); const b = this.now + s.delay, end = b + s.life; if (end > r.dead) r.dead = end;
     d[o++] = s.x; d[o++] = s.y; d[o++] = s.z; d[o++] = b; d[o++] = s.vx; d[o++] = s.vy; d[o++] = s.vz; d[o++] = s.life;
     d[o++] = s.s0; d[o++] = s.s1; d[o++] = s.g; d[o++] = s.k; d[o++] = s.r; d[o++] = s.gr; d[o++] = s.b; d[o++] = s.a;
     d[o++] = s.f; d[o++] = s.rot; d[o++] = s.spin; d[o++] = s.stretch; d[o++] = s.floor; d[o++] = s.hit; d[o++] = s.glow; d[o++] = s.erode;

@@ -16,7 +16,7 @@ import { Town } from './map/town.js';
 import { Characters } from './render/characters.js';
 import { Fx } from './render/fx.js';
 import { SiegeView, poseMobs } from './render/siege.js';
-import { TRAPS, BOSS_THEMES, SIEGE_WIN } from './data/siege.js';
+import { TRAPS, MOBS, BOSS_THEMES, SIEGE_WIN } from './data/siege.js';
 import { GameAudio } from './audio/audio.js';
 import { UI } from './ui/ui.js';
 import { Input } from './control/input.js';
@@ -85,7 +85,7 @@ async function boot() {
   const town = new Town(stage, LAYOUT, world); await town.load(prog('town')); await nextFrame();
   const characters = new Characters(stage, world); await characters.load(prog('characters')); await nextFrame();
   const siegeView = new SiegeView(stage, world, town, characters);
-  const fx = new Fx(stage, world); await fx.load(prog('fx')); await nextFrame();
+  const fx = new Fx(stage, world); await fx.load(prog('fx')); fx.sv = siegeView; await nextFrame();
   Nav.for(world);   // 预建导航网格，按 world 缓存，开局不再卡顿
   const audio = new GameAudio(settings);
   const input = new Input(canvas, settings); input.slots = (p) => [0, 1, 2, 3, SLOT_NADE].filter((i) => game.match?.hasSlot(p, i));
@@ -127,7 +127,7 @@ async function boot() {
   }
   function siegeEvent(e, me, m) {
     const near = (r) => 1 - clamp(Math.hypot(e.x - me.x, e.z - me.z) / r, 0, 1);
-    if (e.type === 'foeHit' && e.victim === 0) { rig.addShake(clamp(e.dmg / 60, 0.12, 0.7)); game.hurt = 0.35; } else if (e.type === 'slam') rig.addShake(0.8 * near(16)); else if (e.type === 'stomp') rig.addShake(0.3 * near(26));
+    if (e.type === 'foeHit' && e.victim === 0) { rig.addShake(clamp(e.dmg / 60, 0.12, 0.7)); game.hurt = 0.35; } else if (e.type === 'slam') rig.addShake(0.8 * near(16)); else if (e.type === 'stomp') rig.addShake(0.3 * near(26)); else if (e.type === 'slide') { if (Math.hypot(me.x, me.z) < e.r + 4) rig.addShake(0.55); } else if (e.type === 'mobSpawn') { if (MOBS[e.kind].boss) rig.addShake(0.35); }
     else if (e.type === 'towerHit' && m.siege.on(me)) rig.addShake(clamp(e.dmg / 260, 0.02, 0.3)); else if (e.type === 'gunFire' && e.p === 0) rig.recoil(e.slot);
     else if (e.type === 'wave') { setShop(false); guard('audio.music', () => audio.music(e.theme in BOSS_THEMES ? 'overtime' : 'match')); } else if (e.type === 'cleared') guard('audio.music', () => audio.music('match')); else if (e.type === 'fall' || (e.type === 'downed' && e.p === 0)) { setShop(false); endPlace(); }
   }
