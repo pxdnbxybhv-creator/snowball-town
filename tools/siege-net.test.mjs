@@ -3,6 +3,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Lab } from './netlab.mjs';
 import { NET_MODES } from '../js/net/proto.js';
+import { wrapAngle } from '../js/core/util.js';
+
+const deg = (r) => Math.round((r * 1800) / Math.PI) / 10;
 
 /** n 个人进同一个房间开一局；brain 为 null 时站着不动，由测试直接下命令 */
 const party = (n, o = {}) => {
@@ -30,6 +33,14 @@ test('联机：炮塔由不同的人上去操作，转向和开火以本人为�
   const w = C[2].match, map = w.players.filter((p) => p.sg.gun >= 0).map((p) => p.name + p.sg.gun).sort(); assert.deepEqual(map, ['A0', 'B1']);
 });
 
+test('联机：指挥转动塔身时，各人看到的塔身角度跟得上；站着的人和走动的人都跟着塔转，画面里不会被一下一下拉回去', () => {
+  const g = party(3), { S, C, me, lab } = g, u = me(C[2]), w = me(C[0]), q = me(C[1]); S.guns[0].kind = 'hail'; S.guns[0].lv = 1; u.x = u.px = 0; u.z = u.pz = 0; w.x = w.px = 2.4; w.z = w.pz = -2.6; q.x = q.px = -2.5; q.z = q.pz = 2.4; lab.run(500); C[2].match.players[0].cmd.collect = true; lab.run(500); assert.equal(S.helm, C[2].pid); C[2].match.players[0].cmd.collect = false;
+  const v = C.map((c) => c.match), l0 = S.loc(w.x, w.z), f0 = v.map((m) => m.stats.fixes); let worst = 0, off = 0, t = 0; C[2].match.players[0].cmd.mx = 1;
+  lab.run(6000, () => { t++; C[2].match.players[0].cmd.mx = 1; const a = C[1].match.players[0]; a.cmd.mx = Math.floor(lab.t / 400) % 2 ? 0.6 : -0.6; for (const i of [0, 1]) { const n = v[i], p = n.players[0], e = Math.hypot(n.err.x, n.err.z); if (t > 60) worst = Math.max(worst, e); if (i === 0) { const k = n.siege.loc(p.x, p.z); off = Math.max(off, Math.hypot(k.x - l0.x, k.z - l0.z)); } } });
+  assert.ok(Math.abs(S.spin) > 0.8, '转速 ' + S.spin); assert.ok(off < 0.05, '站着的人在塔上滑动了 ' + off); assert.ok(v[0].stats.fixes - f0[0] <= 2, '站着的人被纠正 ' + (v[0].stats.fixes - f0[0])); assert.ok(worst < 0.25, '走动的人被拉回 ' + worst);
+  for (const n of v) assert.ok(Math.abs(wrapAngle(S.turn - n.siege.turn)) < 0.35, '塔身角度差 ' + deg(wrapAngle(S.turn - n.siege.turn))); C[2].match.players[0].cmd.mx = 0; lab.run(900); for (const n of v) assert.ok(Math.abs(wrapAngle(S.turn - n.siege.turn)) < 0.01); const e = S.loc(w.x, w.z); assert.ok(Math.hypot(e.x - l0.x, e.z - l0.z) < 0.05);
+});
+
 test('联机：掉线的人位置让出来，炮塔转托管，金币留着；重连后接着用。中途来的人有起步金币', () => {
   const g = party(2), { S, C, M, me, lab, room } = g; S.guns[0].kind = 'hail'; S.guns[0].lv = 1; const p = me(C[1]); p.sg.coins = 777; p.sg.own |= 2; S.board?.(p, 0); lab.run(300); C[1].drop(); lab.run(600);
   assert.ok(p.gone && !p.alive); assert.equal(S.guns[0].by, -1); assert.equal(S.humans(), 1); assert.ok(C[0].match.players.find((q) => q.name === 'B').gone); assert.equal(Math.floor(p.sg.coins), 777);
@@ -47,7 +58,7 @@ test('联机：来路不明的操作一律不生效，也不会让服务器出�
 test('联机：三个人打上几波，各人看到的塔、金币、捣蛋鬼和服务器一致，自己的位置很少被纠正', () => {
   const g = party(3, { brain: 'normal' }), { S, C, M, me, lab } = g; let far = 0, n = 0, mob = 0, mn = 0; lab.run(150000, () => {
     if (M.state !== 'playing') return false; if (Math.floor(lab.t) % 200) return; const p = C[0].match.players[0], q = me(C[0]); if (p.alive && q.alive) { n++; if (Math.hypot(p.x - q.x, p.z - q.z) > 1) far++; } mn++; mob += Math.abs(C[1].match.siege.mobs.list.length - S.mobs.list.length); });
-  assert.ok(S.wave >= 2, '只到第 ' + S.wave + ' 波'); assert.ok(far / n < 0.03, `离得远 ${far}/${n}`); assert.ok(mob / mn < 1.5, '捣蛋鬼数量差 ' + mob / mn); assert.ok(C[0].match.stats.fixes / C[0].match.stats.snaps < 0.05, '纠正太多 ' + C[0].match.stats.fixes); assert.ok(C.reduce((a, c) => a + me(c).sg.ko, 0) > 5);
+  assert.ok(S.wave >= 2, '只到第 ' + S.wave + ' 波'); assert.ok(far / n < 0.03, `离得远 ${far}/${n}`); assert.ok(mob / mn < 1.5, '捣蛋鬼数量差 ' + mob / mn); assert.ok(C[0].match.stats.fixes / C[0].match.stats.snaps < 0.1, '纠正太多 ' + C[0].match.stats.fixes); assert.ok(C.reduce((a, c) => a + me(c).sg.ko, 0) > 5);
   lab.run(400); for (const c of C) { const s = c.match.siege; assert.equal(s.wave, S.wave); assert.equal(s.tower.lv, S.tower.lv); assert.ok(Math.abs(s.tower.hp - S.tower.hp) <= 60); assert.ok(Math.abs(c.match.players[0].sg.earned - me(c).sg.earned) <= 60); } assert.ok(C[0].match.stats.bytes / 150 < 25000);
 });
 

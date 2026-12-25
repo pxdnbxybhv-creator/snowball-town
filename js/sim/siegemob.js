@@ -40,7 +40,7 @@ export class Mobs {
     const m = this.m, t = m.time, L = this.list;
     if ((this.auraT -= dt) <= 0) { this.auraT = 0.4; for (const d of L) if (d.T.aura && d.frozen < t && d.stun < t) for (const q of L) if (q !== d && Math.hypot(q.x - d.x, q.z - d.z) < d.T.aura) q.buff = t + 0.7; }
     for (let i = L.length - 1; i >= 0; i--) {
-      const q = L[i]; q.px = q.x; q.py = q.y; q.pz = q.z;
+      const q = L[i]; q.px = q.x; q.py = q.y; q.pz = q.z; if (this.s.dturn && (q.state === 'climb' || q.state === 'top')) this.s.carry(q, this.s.dturn);   // 攀在墙上、站在塔上的跟着塔身一起转
       this._status(q, dt); if (!q.alive) { L.splice(L.indexOf(q), 1); continue; }
       if (q.frozen > t || q.stun > t) { q.vx = q.vz = 0; q.act = q.frozen > t ? q.act : ACT.stun; if (!q.T.air && q.state !== 'climb') this._fall(q, dt); } else (q.T.air ? this._air : q.T.boss ? this._giant : this._walk).call(this, q, dt);
       if (!q.alive) { const k = L.indexOf(q); if (k >= 0) L.splice(k, 1); }
@@ -74,7 +74,7 @@ export class Mobs {
     const S = this.s, m = this.m, t = m.time, T = q.T, W = m.world, half = S.half; q.act = q.act === ACT.hit && t - q.actAt < 0.3 ? ACT.hit : q.act === ACT.toss && t - q.actAt < 0.35 ? ACT.toss : 0; q.cool -= dt;
     if (q.state === 'climb') return this._climb(q, dt);
     if (q.state === 'top') return this._top(q, dt);
-    const ax = Math.abs(q.x), az = Math.abs(q.z), wall = Math.max(ax, az) - half, d = Math.hypot(q.x, q.z); let gx = 0, gz = 0, go = true;
+    const l = S.loc(q.x, q.z), ax = Math.abs(l.x), az = Math.abs(l.z), wall = Math.max(ax, az) - half, d = Math.hypot(q.x, q.z), front = () => S.out(ax > az ? 0 : l.x, ax > az ? l.z : 0); let gx = 0, gz = 0, go = true;
     // 塔下有人就近追打
     let prey = null, pd = MOB.chase; if (T.id !== 'drummer' && T.id !== 'bomber') for (const p of m.players) if (p.alive && p.y < TOWER.y - 0.6 && Math.abs(p.y - q.y) < 1.6) { const k = Math.hypot(p.x - q.x, p.z - q.z); if (k < pd) { pd = k; prey = p; } }
     if (prey && m.world.clear(q.x, q.y + 1, q.z, prey.x, prey.y + 1, prey.z)) {
@@ -82,22 +82,19 @@ export class Mobs {
       q.node = -1;
     } else if (T.stand && d < T.stand + 1.5 && (T.aura ? d < T.stand : this._view(q))) {
       go = false; q.sx = q.x; q.sz = q.z; if (T.aura) { this._face(q, 0, 0, dt); q.act = ACT.drum; } else this._pitch(q, dt);
-    } else if (wall < q.stand && this._facing(q, half)) {
-      this._face(q, ax > az ? 0 : q.x, ax > az ? q.z : 0, dt); go = false; q.sx = q.x; q.sz = q.z;
-      if (T.id === 'climber') { if (wall < 0.75) { q.state = 'climb'; q.t = 0; q.vx = q.vz = 0; return; } go = true; gx = ax > az ? 0 : q.x; gz = ax > az ? q.z : 0; }
+    } else if (wall < q.stand && Math.min(ax, az) < half + 0.9) {   // 正对着墙面；角落外面的先挪到墙前
+      const f = front(); this._face(q, f.x, f.z, dt); go = false; q.sx = q.x; q.sz = q.z;
+      if (T.id === 'climber') { if (wall < 0.75) { q.state = 'climb'; q.t = 0; q.vx = q.vz = 0; return; } go = true; gx = f.x; gz = f.z; }
       else if (T.id === 'bomber') { if (!q.t) { q.t = t + 0.55; m.emit('fuse', { id: q.id }); } q.act = ACT.wind; if (t >= q.t) { this.boom(q, true); return; } }
       else {
-        if (wall < 1.5) { go = true; gx = ax > az ? q.x * 2 : q.x; gz = ax > az ? q.z : q.z * 2; }   // 被同伴挤到墙根就退半步：站在栏杆边的人要看得见他
+        if (wall < 1.5) { const o = S.out(ax > az ? l.x * 2 : l.x, ax > az ? l.z : l.z * 2); go = true; gx = o.x; gz = o.z; }   // 被同伴挤到墙根就退半步：站在栏杆边的人要看得见他
         if (q.cool <= 0) { q.cool = T.every; q.act = ACT.hit; q.actAt = t; S.damage(q.dmg, q.x, q.y + 1.2, q.z, q); }
       }
     } else if (d < RING + 0.8) {   // 广场上：直接走向塔墙上属于自己的那一小段
-      const o = q.off * half; if (ax > az) { gx = Math.sign(q.x) * half; gz = clamp(q.z, -half, half) * 0.6 + o * 0.4; } else { gz = Math.sign(q.z) * half; gx = clamp(q.x, -half, half) * 0.6 + o * 0.4; } q.node = -1;
+      const o = q.off * half * 0.4, g = ax > az ? S.out(Math.sign(l.x) * half, clamp(l.z, -half, half) * 0.6 + o) : S.out(clamp(l.x, -half, half) * 0.6 + o, Math.sign(l.z) * half); gx = g.x; gz = g.z; q.node = -1;
     } else { const p = this._route(q); gx = p.x; gz = p.z; }
     this._drive(q, dt, go, gx, gz);
   }
-
-  /** 是否正对着墙面（角落外面的先挪到墙前） */
-  _facing(q, half) { return Math.min(Math.abs(q.x), Math.abs(q.z)) < half + 0.9; }
 
   _route(q) {
     const F = q.lane, n = this.flow.nav; if (q.node < 0) { q.node = n.nearest(q.x, q.y, q.z, 4); if (q.node < 0) return { x: 0, z: 0 }; }
@@ -127,21 +124,21 @@ export class Mobs {
   _face(q, x, z, dt) { const w = Math.atan2(q.x - x, q.z - z); q.yaw += clamp(wrapAngle(w - q.yaw), -9 * dt, 9 * dt); }
 
   // ---------- 投手 ----------
-  _view(q) { if (q.seenT > this.m.time) return q.seen; q.seenT = this.m.time + 0.4; const d = Math.hypot(q.x, q.z), r = this.s.half; return (q.seen = this.m.world.clear(q.x, q.y + 1.35, q.z, (q.x / d) * (r + 0.4), TOWER.y - 0.8, (q.z / d) * (r + 0.4))); }
+  _view(q) { if (q.seenT > this.m.time) return q.seen; q.seenT = this.m.time + 0.4; const d = Math.hypot(q.x, q.z), r = this.s.edge(q.x, q.z); return (q.seen = this.m.world.clear(q.x, q.y + 1.35, q.z, (q.x / d) * (r + 0.4), TOWER.y - 0.8, (q.z / d) * (r + 0.4))); }
   _pitch(q, dt) {
     const m = this.m, t = m.time, S = this.s; const p = S.nearest(q.x, q.z, 20); this._face(q, p ? p.x : 0, p ? p.z : 0, dt); q.vx *= 0.8; q.vz *= 0.8;
     if (q.cool > 0) { if (q.cool < 0.45) q.act = ACT.wind; return; }
     q.cool = q.T.every * m.rng.range(0.85, 1.2); q.act = ACT.toss; q.actAt = t; const at = p && m.rng() < 0.62;
-    const d = Math.hypot(q.x, q.z), o = S.half, tx = at ? p.x + p.vx * 0.4 : (q.x / d) * o, ty = at ? p.y + 0.9 : TOWER.y * m.rng.range(0.4, 0.8), tz = at ? p.z + p.vz * 0.4 : (q.z / d) * o;
+    const d = Math.hypot(q.x, q.z), o = S.edge(q.x, q.z), tx = at ? p.x + p.vx * 0.4 : (q.x / d) * o, ty = at ? p.y + 0.9 : TOWER.y * m.rng.range(0.4, 0.8), tz = at ? p.z + p.vz * 0.4 : (q.z / d) * o;
     S.toss(q, { x: q.x, y: q.y + 1.5, z: q.z }, tx + m.rng.range(-0.5, 0.5), ty + m.rng.range(-0.3, 0.3), tz + m.rng.range(-0.5, 0.5), 18, 12, { dmg: q.dmg, r: 0.16, splash: 0 });
   }
 
   // ---------- 攀墙 ----------
   _climb(q, dt) {
-    const S = this.s, h = S.half, x = Math.abs(q.x) > Math.abs(q.z); q.act = ACT.climb; q.vx = q.vz = q.vy = 0; q.grounded = true;
-    if (x) { q.x = Math.sign(q.x) * (h + 0.36); q.z = clamp(q.z, -h + 0.4, h - 0.4); } else { q.z = Math.sign(q.z) * (h + 0.36); q.x = clamp(q.x, -h + 0.4, h - 0.4); }
-    this._face(q, x ? 0 : q.x, x ? q.z : 0, dt); q.y += 1.35 * this.pace(q) * dt;
-    if (q.y >= TOWER.y + 0.3) { if (x) q.x = Math.sign(q.x) * (h - 0.8); else q.z = Math.sign(q.z) * (h - 0.8); q.y = TOWER.y; q.state = 'top'; q.cool = 0.9; q.stun = this.m.time + 0.35; this.m.emit('climbed', { id: q.id, x: q.x, y: q.y, z: q.z }); }
+    const S = this.s, h = S.half, l = S.loc(q.x, q.z), x = Math.abs(l.x) > Math.abs(l.z); q.act = ACT.climb; q.vx = q.vz = q.vy = 0; q.grounded = true;
+    const up = q.y + 1.35 * this.pace(q) * dt >= TOWER.y + 0.3, e = up ? h - 0.8 : h + 0.36, k = h - 0.4, a = S.out(x ? Math.sign(l.x) * e : clamp(l.x, -k, k), x ? clamp(l.z, -k, k) : Math.sign(l.z) * e), f = S.out(x ? 0 : l.x, x ? l.z : 0);
+    q.x = a.x; q.z = a.z; this._face(q, f.x, f.z, dt); q.y += 1.35 * this.pace(q) * dt;
+    if (up) { q.y = TOWER.y; q.state = 'top'; q.cool = 0.9; q.stun = this.m.time + 0.35; this.m.emit('climbed', { id: q.id, x: q.x, y: q.y, z: q.z }); }
   }
   _top(q, dt) {
     const S = this.s, m = this.m, t = m.time; if (q.y < TOWER.y - 0.7) { q.state = 'go'; q.node = -1; return; }
@@ -182,15 +179,16 @@ export class Mobs {
 
   // ---------- 巨人 ----------
   _giant(q, dt) {
-    const S = this.s, m = this.m, t = m.time, M = MOB.slam, half = S.half, wall = Math.max(Math.abs(q.x), Math.abs(q.z)) - half, d = Math.hypot(q.x, q.z); q.cool -= dt; let go = true, p;
+    const S = this.s, m = this.m, t = m.time, M = MOB.slam, wall = S.wall(q.x, q.z), d = Math.hypot(q.x, q.z); q.cool -= dt; let go = true, p;
     if (q.wind) {
       go = false; q.act = ACT.wind;
       if (q.stag >= q.hpMax * M.stag) { q.wind = 0; q.stun = t + M.stun; q.cool = 1.2; m.emit('stagger', { id: q.id, x: q.x, y: q.y + q.hh, z: q.z }); return; }
-      if (t >= q.wind) { q.wind = 0; q.cool = q.T.every; q.act = ACT.hit; q.actAt = t; const ix = clamp(q.x, -half, half), iz = clamp(q.z, -half, half); S.slam(q, ix, iz); }
+      if (t >= q.wind) { q.wind = 0; q.cool = q.T.every; q.act = ACT.hit; q.actAt = t; const o = S.inner(q.x, q.z); S.slam(q, o.x, o.z); }
     } else if (q.act === ACT.hit && t - q.actAt < 0.5) go = false;
-    else if (wall < 2.3) { go = false; q.act = 0; if (q.cool <= 0) { q.wind = t + M.wind; q.stag = 0; m.emit('wind', { id: q.id, at: M.wind, x: clamp(q.x, -half, half), z: clamp(q.z, -half, half) }); } }
+    else if (wall < 2.3) { go = false; q.act = 0; if (q.cool <= 0) { q.wind = t + M.wind; q.stag = 0; m.emit('wind', { id: q.id, at: M.wind, ...S.inner(q.x, q.z) }); } }
     else { q.act = q.act === ACT.toss && t - q.actAt < 0.5 ? ACT.toss : 0; if (d < 32 && d > 12 && (q.next -= dt) <= 0) { q.next = MOB.toss.every; q.act = ACT.toss; q.actAt = t; const v = S.nearest(q.x, q.z, 40), a = m.rng.range(-0.8, 0.8); S.toss(q, { x: q.x, y: q.y + q.hh, z: q.z }, v ? v.x + a : a, TOWER.y + 0.4, v ? v.z - a : -a, 22, 13, { dmg: MOB.toss.dmg * S.level.dmg, r: 0.55, splash: MOB.toss.splash, hurt: MOB.toss.hurt }); } }
     let tx = 0, tz = 0; if (d < RING + 1.5) p = { x: 0, z: 0 }; else p = this._route(q);
+    if (wall < 1.3 && !go) { tx = (q.x / (d || 1)) * 1.6; tz = (q.z / (d || 1)) * 1.6; }   // 塔角转过来时退开半步
     this._face(q, go ? p.x : 0, go ? p.z : 0, dt * 0.4); if (go) { const e = Math.hypot(p.x - q.x, p.z - q.z) || 1, sp = q.T.speed * this.pace(q); tx = ((p.x - q.x) / e) * sp; tz = ((p.z - q.z) / e) * sp; }
     const k = Math.min(1, 5 * dt); q.vx += (tx - q.vx) * k; q.vz += (tz - q.vz) * k; q.x += q.vx * dt; q.z += q.vz * dt; const y = m.world.heightAt(q.x, q.z); q.y += (y - q.y) * Math.min(1, 6 * dt); q.grounded = true;
     q.stepAcc += Math.hypot(q.vx, q.vz) * dt; if (q.stepAcc > 2.3) { q.stepAcc = 0; m.emit('stomp', { x: q.x, y: q.y, z: q.z }); }
@@ -240,7 +238,7 @@ export class Mobs {
     if (tower) { S.damage(q.dmg, q.x, q.y + 0.8, q.z, q); m.emit('mobGone', { id: q.id }); } else {
       for (const o of [...this.list]) if (o !== q && o.alive) { const d = Math.hypot(o.x - q.x, o.y - q.y, o.z - q.z); if (d < R + o.r) this.hurt(o, 90 * (1 - (d / (R + o.r)) * 0.5), { by, src: 'mix', x: o.x, y: o.y + 0.8, z: o.z, blast: true }); }
       for (const t of S.traps) if (t.kind === 'wall' && Math.hypot(t.x - q.x, t.z - q.z) < R + 0.6) S.hitWall(t.id, 160);
-      if (Math.max(Math.abs(q.x), Math.abs(q.z)) - S.half < 1.6) S.damage(q.dmg * 0.4, q.x, q.y + 0.8, q.z, q); if (by < 0) m.emit('mobGone', { id: q.id });
+      if (S.wall(q.x, q.z) < 1.6) S.damage(q.dmg * 0.4, q.x, q.y + 0.8, q.z, q); if (by < 0) m.emit('mobGone', { id: q.id });
     }
     for (const p of m.players) if (p.alive && Math.hypot(p.x - q.x, p.y - q.y, p.z - q.z) < R + 0.4) S.hurt(p, 32 * S.level.dmg, q);
   }

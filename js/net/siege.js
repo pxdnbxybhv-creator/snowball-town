@@ -1,18 +1,19 @@
 // 无尽抵御的联机部分：服务器把塔、炮塔、捣蛋鬼打包；浏览器用 NetSiege 代替 Siege，只显示，不裁决伤害、金币和波次。
-// 本机只预测两件事：自己的走动，以及自己操作的那座炮塔朝哪边转。规则都在 js/sim/siege.js；说明见 docs/ENDLESS.md。
+// 本机只预测两件事：自己的走动，以及自己操作的那座炮塔朝哪边瞄。规则都在 js/sim/siege.js；说明见 docs/ENDLESS.md。
+// 塔身的角度跟着快照走，和别人、捣蛋鬼在同一条时间线上；自己站在塔上时，位置换算成“塔身上的哪里”再和服务器对。
 import { clamp, lerp, lerpAngle, wrapAngle } from '../core/util.js';
-import { GUN, GUNS, MOB, MOBS, SIDES } from '../data/siege.js';
+import { GUN, GUNS, MOB, MOBS } from '../data/siege.js';
 import { Siege } from '../sim/siege.js';
 import { ACT } from '../sim/siegemob.js';
 
-const PI = Math.PI, NOBEAR = -32768, HEAD = 7, GUN_B = 10, MOB_B = 12, KINDS = Object.keys(GUNS);
+const PI = Math.PI, HEAD = 7, GUN_B = 10, MOB_B = 12, KINDS = Object.keys(GUNS);
 const i16 = (v, s) => Math.round(clamp(v * s, -32767, 32767)), u8 = (v) => Math.round(clamp(v, 0, 255)), a16 = (v) => i16(wrapAngle(v) / PI, 32767), r2 = (v) => Math.round(v * 100) / 100;
 
 // ---------- 快照：每两步一次的部分 ----------
 export const siegeBytes = (m) => HEAD + 4 * GUN_B + m.siege.mobs.list.length * MOB_B;
 export function packSiege(d, o, m) {
   const s = m.siege, t = m.time, L = s.mobs.list;
-  d.setUint16(o, Math.ceil(clamp(s.tower.hp, 0, 65535))); d.setInt8(o + 2, s.helm); d.setUint8(o + 3, s.focus > 0 ? s.focus : 0); d.setInt16(o + 4, s.bear === null ? NOBEAR : a16(s.bear)); d.setUint8(o + 6, L.length); o += HEAD;
+  d.setUint16(o, Math.ceil(clamp(s.tower.hp, 0, 65535))); d.setInt8(o + 2, s.helm); d.setUint8(o + 3, s.focus > 0 ? s.focus : 0); d.setInt16(o + 4, a16(s.turn)); d.setUint8(o + 6, L.length); o += HEAD;
   for (const g of s.guns) { d.setInt16(o, a16(g.yaw)); d.setInt8(o + 2, Math.round(clamp(g.pitch, -1.5, 1.5) * 80)); d.setUint8(o + 3, u8(g.heat * 255)); d.setUint8(o + 4, (g.by + 1) | (g.over > t ? 16 : 0) | (g.on ? 32 : 0)); d.setUint8(o + 5, u8((g.len || 0) * 4)); for (let i = 0; i < 4; i++) d.setUint8(o + 6 + i, g.links?.[i] || 0); o += GUN_B; }
   for (const q of L) {   // 动作开始的时刻只留两位，够画面分辨“又来了一下”
     d.setUint8(o, q.id); d.setUint8(o + 1, q.kind | (q.act << 4)); d.setInt16(o + 2, i16(q.x, 300)); d.setInt16(o + 4, i16(q.y, 300)); d.setInt16(o + 6, i16(q.z, 300)); d.setUint8(o + 8, Math.round(((wrapAngle(q.yaw) + PI) / (PI * 2)) * 256) & 255); d.setUint8(o + 9, Math.max(1, u8((q.hp / q.hpMax) * 255)));
@@ -21,7 +22,7 @@ export function packSiege(d, o, m) {
   return o;
 }
 export function readSiege(d, o) {
-  const b = d.getInt16(o + 4), s = { hp: d.getUint16(o), helm: d.getInt8(o + 2), focus: d.getUint8(o + 3) || -1, bear: b === NOBEAR ? null : (b / 32767) * PI, guns: [], mobs: [] }, n = d.getUint8(o + 6); o += HEAD;
+  const s = { hp: d.getUint16(o), helm: d.getInt8(o + 2), focus: d.getUint8(o + 3) || -1, turn: (d.getInt16(o + 4) / 32767) * PI, guns: [], mobs: [] }, n = d.getUint8(o + 6); o += HEAD;
   for (let i = 0; i < 4; i++, o += GUN_B) { const f = d.getUint8(o + 4); s.guns.push({ yaw: (d.getInt16(o) / 32767) * PI, pitch: d.getInt8(o + 2) / 80, heat: d.getUint8(o + 3) / 255, by: (f & 15) - 1, over: !!(f & 16), on: !!(f & 32), len: d.getUint8(o + 5) / 4, links: [0, 1, 2, 3].map((k) => d.getUint8(o + 6 + k)).filter(Boolean) }); }
   for (let i = 0; i < n; i++, o += MOB_B) { const k = d.getUint8(o + 1), f = d.getUint8(o + 10); s.mobs.push({ id: d.getUint8(o), kind: k & 15, act: k >> 4, x: d.getInt16(o + 2) / 300, y: d.getInt16(o + 4) / 300, z: d.getInt16(o + 6) / 300, yaw: (d.getUint8(o + 8) / 256) * PI * 2 - PI, hp: d.getUint8(o + 9) / 255, frozen: !!(f & 1), sticky: !!(f & 2), burn: !!(f & 4), buff: !!(f & 8), grounded: !!(f & 16), climb: !!(f & 32), beat: f >> 6, chill: d.getUint8(o + 11) / 2 }); }
   s.end = o; return s;
@@ -40,13 +41,21 @@ export function slowSiege(m) {
 
 // ---------- 浏览器里的镜像 ----------
 export class NetSiege extends Siege {
-  constructor(m) { super(m); this.rest = 0; this.recs = new Map(); this.dead = new Map(); }
+  constructor(m) { super(m); this.rest = 0; this.srvTurn = 0; this.recs = new Map(); this.dead = new Map(); }
   /** 只管自己：上了炮塔或在指挥时不碰手里的武器，炮塔先在本机转起来 */
   act(p, c, dt) {
-    const S = p.sg; p.upHeld = true; if (S.gun < 0 && !S.helm) return false; p.charging = false; p.reloading = 0; if (S.helm) { this.bear = p.yaw; return true; } const g = this.guns[S.gun];
+    const S = p.sg; p.upHeld = true; if (S.gun < 0 && !S.helm) return false; p.charging = false; p.reloading = 0; if (S.helm) return true; const g = this.guns[S.gun];
     if (g.kind && !this.m.quiet) this._turn(g, this._launch(GUNS[g.kind], this.gunAt(g.id), p.ax, p.ay, p.az, {}), dt, GUN.turn * (this.helm >= 0 ? GUN.helm : 1)); return true;
   }
-  step(dt) { for (const g of this.guns) { const s = SIDES[g.id].yaw, d = (this.bear === null ? 0 : clamp(wrapAngle(this.bear - s), -GUN.swing, GUN.swing)) - g.base; g.base += clamp(d, -GUN.swingRate * dt, GUN.swingRate * dt); } }
+  /** 把画面里的塔身转到这个角度；自己站在上面就带着一起转 */
+  rotate(turn, span) {
+    const me = this.m.players[0], on = me.alive && this.rides(me), d = this.pose(turn); this.rturn = this.turn; if (span) this.spin += (wrapAngle(span.d) / span.t - this.spin) * 0.25; if (!d || !on) return;
+    const E = this.m.err, o = { x: me.px, z: me.pz }, e = { x: E.x, z: E.z }; this.carry(me, d); this.carry(o, d); this.carry(e, d); me.px = o.x; me.pz = o.z; E.x = e.x; E.z = e.z;
+  }
+  /** 服务器说的位置是它那一刻塔身上的位置：换成画面里这个塔身角度下的同一处 */
+  align(p) {
+    const t = this.srvTurn, d = wrapAngle(this.turn - t); if (!d || !this.on(p)) return; const s = Math.sin(t), k = Math.cos(t); if (Math.max(Math.abs(p.x * k - p.z * s), Math.abs(p.x * s + p.z * k)) < this.half + 0.1) this.carry(p, d);
+  }
   left() { return this.mobs.list.length + this.rest; }
   /** 买东西、凑钱都交给服务器，结果随后发回来 */
   order(pid, o) { if (pid === 0) this.m.net.tell?.({ t: 'sg', o }); return ''; }
@@ -54,12 +63,12 @@ export class NetSiege extends Siege {
 
   /** 刚到的快照：谁在哪个位置上，立刻生效 */
   snap(s) {
-    const m = this.m, id = (i) => (i < 0 ? -1 : m.map(i)); this.tower.hp = s.hp; this.focus = s.focus; this.helm = id(s.helm); if (this.helm !== 0) this.bear = s.bear;
+    const m = this.m, id = (i) => (i < 0 ? -1 : m.map(i)); this.tower.hp = s.hp; this.focus = s.focus; this.helm = id(s.helm); this.srvTurn = s.turn;
     for (const p of m.players) { p.sg.gun = -1; p.sg.helm = p.id === this.helm; } s.guns.forEach((u, i) => { const g = this.guns[i]; g.by = id(u.by); if (g.by >= 0) m.players[g.by].sg.gun = i; });
   }
   /** 每帧：炮塔和捣蛋鬼按画面时间在两张快照之间插值 */
   show(a, b, k, span) {
-    const T = this.m.time;
+    const T = this.m.time; this.rotate(lerpAngle(a.turn, b.turn, k), span ? { d: b.turn - a.turn, t: span } : null);
     this.guns.forEach((g, i) => { const u = a.guns[i], v = b.guns[i]; g.heat = lerp(u.heat, v.heat, k); g.over = u.over ? T + 0.2 : 0; g.on = u.on; g.len = u.len; g.links = u.links; if (g.by === 0) return; g.yaw = lerpAngle(u.yaw, v.yaw, k); g.pitch = lerp(u.pitch, v.pitch, k); });
     for (const [id, t] of this.dead) if (T > t) this.dead.delete(id); const L = this.mobs.list; L.length = 0;
     for (const u of a.mobs) {

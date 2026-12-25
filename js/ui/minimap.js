@@ -1,5 +1,5 @@
 // 小地图：以自己为中心、随视角旋转。静态底图只画一次，动态层约 30 Hz。
-import { SIDES } from '../data/siege.js';
+import { SIDES, GUN } from '../data/siege.js';
 import { clamp } from '../core/util.js';
 import { TEAMS, XTEAMS } from '../config.js';
 
@@ -49,7 +49,12 @@ export class MiniMap {
     if (!ghoul) for (const it of match.pickups) if (it.active) { const p = at(it.x, it.z); if (p) this._item(p, it.kind, d); }
     // 抢礼物：两边的基地和地上的礼包；自己的基地和礼包在图外时贴边指路
     if (match.siege) {   // 无尽抵御：塔、陷阱、捣蛋鬼；下一波来的方向在备战时闪着提示
-      const S = match.siege, c = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => at(a * S.half, b * S.half, false)); if (c.every(Boolean)) { g.beginPath(); c.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.closePath(); g.fillStyle = '#b5523b'; g.fill(); g.lineWidth = 1.6 * d; g.strokeStyle = '#fff8e8'; g.stroke(); }
+      const S = match.siege, c = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([a, b]) => { const o = S.out(a * S.half, b * S.half); return at(o.x, o.z, false); });
+      for (const w of S.guns) if (w.kind) {   // 四座炮塔各自的射界，跟着塔身一起转
+        const o = S.gunAt(w.id), y = S.mid(w.id), r = 17, L = [at(o.x, o.z, false)]; for (let i = -4; i <= 4; i++) { const a = y + (i / 4) * GUN.arc; L.push(at(o.x - Math.sin(a) * r, o.z - Math.cos(a) * r, true)); } if (!L[0]) continue;
+        g.beginPath(); L.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.closePath(); g.fillStyle = w.by === 0 ? 'rgba(255,211,107,.42)' : w.by > 0 ? 'rgba(255,248,232,.26)' : 'rgba(159,216,255,.2)'; g.fill();
+      }
+      if (c.every(Boolean)) { g.beginPath(); c.forEach((p, i) => (i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1]))); g.closePath(); g.fillStyle = '#b5523b'; g.fill(); g.lineWidth = 1.6 * d; g.strokeStyle = '#fff8e8'; g.stroke(); }
       for (const q of S.traps) { const p = at(q.x, q.z, false); if (p) dot(p, 2.2, '#ffd36b', '#5a3a1a', 1); }
       if (S.phase === 'build' && S.next && t % 1 < 0.6) for (const i of S.next.dirs) { const w = SIDES[i], p = at(w.x * 34, w.z * 34, true); if (p) this._diamond(p, 5 * d, '#ff8a3d', d); }
       for (const q of S.mobs.list) if (q.alive) { const p = at(q.x, q.z, q.T.boss); if (p) this._diamond(p, (q.T.boss ? 6.5 : 3.4) * d, q.T.air ? '#9a5be0' : '#e5383b', d); }

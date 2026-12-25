@@ -51,7 +51,7 @@ export class NetMatch extends Match {
   /** 从服务器确认的状态出发，把还没确认的操作重算一遍；和刚才预测的位置之差慢慢抹平 */
   _reconcile(w, u) {
     const me = this.players[0], T = this.time, live = me.cmd, was = me.alive && this.stats.snaps > 1, ox = me.x, oy = me.y, oz = me.z, step = me.stepAcc; while (this.pending.length && this.pending[0].seq <= w.ack) this.pending.shift();
-    this.time = T - this.pending.length * TICK; applyOwn(me, w, this.time); if (w.xs) this.x.restore(me, w.xs, u.xs, this.time); if (this.grab) me.parcel = this._parcel(me.parcel); me.px = me.x; me.py = me.y; me.pz = me.z;
+    this.time = T - this.pending.length * TICK; applyOwn(me, w, this.time); if (this.siege) this.siege.align(me); if (w.xs) this.x.restore(me, w.xs, u.xs, this.time); if (this.grab) me.parcel = this._parcel(me.parcel); me.px = me.x; me.py = me.y; me.pz = me.z;
     if (me.alive) { this.quiet = true; let k = 0; for (const c of this.pending) { me.cmd = c; this.time += TICK; this._own(me, TICK, ++k * TICK); } this.quiet = false; } this.time = T; me.cmd = live; me.stepAcc = step;
     const E = this.err; if (!was || !me.alive) { E.x = E.y = E.z = 0; } else { E.x += ox - me.x; E.y += oy - me.y; E.z += oz - me.z; const l = Math.hypot(E.x, E.y, E.z); this.stats.maxErr = Math.max(this.stats.maxErr, l); if (l > 0.02) this.stats.fixes++; if (l > 0.35) this.stats.jumps = (this.stats.jumps || 0) + 1; if (l > 2.5) E.x = E.y = E.z = 0; }
     // 服务器那边积压的操作太少就走快一点，太多就慢一点
@@ -70,7 +70,7 @@ export class NetMatch extends Match {
     if (!me.alive || this.state === 'over') { c.mx = c.mz = 0; c.fire = c.jump = c.collect = c.reload = c.upgrade = c.aim = false; c.slot = -1; }
     quant(c); const r = { ...c, seq: ++this.seq }; this.pending.push(r); if (this.pending.length > 150) this.pending.shift(); this.out.push(r);
     if (me.alive) { me.cmd = r; this._own(me, dt, this.pending.length * TICK); me.cmd = c; } else { me.px = me.x; me.py = me.y; me.pz = me.z; }
-    if (this.siege) this.siege.step(dt); this._fly(dt); if (this.out.length >= SEND_EVERY) { this.net.send(packInput(this.out, this.rt >= 0 ? this.rt : 0, this.net.id)); this.out = []; }
+    this._fly(dt); if (this.out.length >= SEND_EVERY) { this.net.send(packInput(this.out, this.rt >= 0 ? this.rt : 0, this.net.id)); this.out = []; }
   }
   /** 本人走一步：完整的单机规则，再加上被别人挤开 */
   _own(me, dt, lead) {

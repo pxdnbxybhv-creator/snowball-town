@@ -85,10 +85,47 @@ test('有人操作才打得出全部威力：三种炮塔，托管都明显弱�
   for (const kind of GUN_IDS) for (const lv of [1, 4]) { const f = (who) => (duel(3, kind, who, lv, 40) + duel(4, kind, who, lv, 40)) / 2, auto = f('auto'), easy = f('easy'); assert.ok(auto > 1 && auto < easy * 0.75, `${kind} lv${lv} auto ${auto.toFixed(1)} easy ${easy.toFixed(1)}`); }
 });
 
-test('塔中心的指挥：炮塔跟着他看的方向转，离开后保持；开火标记目标，按 F 散开', () => {
-  const { m, S, P } = setup(2); rich(S); S.order(0, { k: 'fund', key: 'gun:0:hail', all: true }); S.order(0, { k: 'fund', key: 'gun:1:hail', all: true }); const p = P[0]; put(p, 0, TOWER.y, 0); p.cmd.collect = true; run(m, 0.05); p.cmd.collect = false; assert.equal(S.helm, 0); assert.ok(p.sg.helm);
-  p.cmd.yaw = -Math.PI / 4; run(m, 1.2); assert.ok(S.guns[0].base < -0.6 && S.guns[1].base > 0.6, S.guns.map((g) => g.base).join()); assert.ok(S.guns.every((g) => Math.abs(g.base) <= GUN.swing + 1e-6));
-  fight(S, 5); const q = mob(S, 'giant', 14, -14); aimAt(p, q.x, q.y + 2.5, q.z); p.cmd.fire = true; run(m, 0.1); assert.equal(S.focus, q.id); p.cmd.fire = false; p.cmd.collect = true; run(m, 0.05); p.cmd.collect = false; assert.equal(S.helm, -1); assert.ok(S.bear !== null); S._enter(p, { helm: true }); p.sg.fHeld = false; p.cmd.reload = true; p.cmd.upgrade = true; run(m, 0.05); m.dispose();
+/** 转塔时用：让塔身直接转到某个角度，人和设施照规则跟着走 */
+const deg = (r) => (r * 180) / Math.PI, near = (a, b, e = 0.02) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b))) < e;
+const helm = (m, S, p) => { put(p, 0, TOWER.y, 0); p.cmd.collect = true; run(m, 0.05); p.cmd.collect = false; run(m, 0.05); };
+
+test('指挥按左右转动整座塔：起步和停下有分量，离开后停在原地；开火标记目标', () => {
+  const { m, S, P } = setup(2); rich(S); S.order(0, { k: 'fund', key: 'gun:0:hail', all: true }); S.order(0, { k: 'fund', key: 'gun:1:hail', all: true }); const p = P[0]; helm(m, S, p); assert.equal(S.helm, 0); assert.ok(p.sg.helm);
+  p.cmd.mx = 1; run(m, 0.1); assert.ok(S.spin < 0 && S.spin > -TOWER.spin.max * 0.5, '刚起步时还不快'); run(m, 1.4); assert.ok(Math.abs(S.spin + TOWER.spin.max) < 1e-6); assert.ok(S.turn < -0.9, '往右按就往右转'); assert.ok(Math.hypot(p.x, p.z) < 0.05);
+  p.cmd.mx = 0; run(m, 1); assert.equal(S.spin, 0); const t = S.turn; p.cmd.collect = true; run(m, 0.05); p.cmd.collect = false; assert.equal(S.helm, -1); run(m, 1); assert.equal(S.turn, t);
+  p.cmd.mx = 0.1; helm(m, S, p); p.cmd.mx = 0.1; run(m, 0.5); assert.equal(S.turn, t, '摇杆轻轻碰到不算'); p.cmd.mx = -1; run(m, 1); assert.ok(S.turn > t); p.cmd.mx = 0;
+  fight(S, 5); const q = mob(S, 'giant', 14, -14); aimAt(p, q.x, q.y + 2.5, q.z); p.cmd.fire = true; run(m, 0.1); assert.equal(S.focus, q.id); m.dispose();
+});
+
+test('指挥按 F：最近的一座炮塔转过来正对着他看的方向，途中按左右就取消', () => {
+  const { m, S, P } = setup(2); rich(S); S.order(0, { k: 'fund', key: 'gun:0:hail', all: true }); S.order(0, { k: 'fund', key: 'gun:1:hail', all: true }); const p = P[0]; helm(m, S, p);
+  p.cmd.yaw = Math.PI * 0.45; p.cmd.upgrade = true; run(m, 0.05); p.cmd.upgrade = false; run(m, 4); assert.ok(near(S.mid(0), p.cmd.yaw), deg(S.mid(0))); assert.equal(S.spin, 0); assert.equal(S.goal, null);
+  p.cmd.yaw = -2.4; p.cmd.upgrade = true; run(m, 0.05); p.cmd.upgrade = false; run(m, 0.3); assert.ok(S.goal !== null); p.cmd.mx = 1; run(m, 0.05); assert.equal(S.goal, null); m.dispose();
+});
+
+test('没人指挥时炮手也能转塔，但只有一半的速度；有人指挥就听指挥的', () => {
+  const { m, S, P } = setup(3); rich(S); for (const i of [0, 1]) S.order(0, { k: 'fund', key: `gun:${i}:hail`, all: true }); S._enter(P[0], { gun: 0 }); P[0].cmd.mx = 1; run(m, 1.5); assert.ok(Math.abs(S.spin + TOWER.spin.max * TOWER.spin.crew) < 1e-6);
+  S._enter(P[1], { gun: 1 }); P[1].cmd.mx = -1; run(m, 1); assert.equal(S.spin, 0, '两个人方向相反就转不动'); helm(m, S, P[2]); P[1].cmd.mx = 1; P[2].cmd.mx = -1; run(m, 1.5); assert.ok(Math.abs(S.spin - TOWER.spin.max) < 1e-6); m.dispose();
+});
+
+test('塔身转动时，人、炮塔、设施、栏杆和塔上的捣蛋鬼都跟着转；看的方向不变，地面上的陷阱不动', () => {
+  const { m, S, P } = setup(3); rich(S); S.tower.ext = 2; S._cap(); S._build(); for (let i = 0; i < 4; i++) S.order(0, { k: 'fund', key: `gun:${i}:hail`, all: true }); S.order(0, { k: 'fund', key: 'fac:1:stove', all: true }); fight(S);
+  S._enter(P[1], { gun: 2 }); run(m, 0.6); put(P[2], 3, TOWER.y, -3.6); P[2].cmd.yaw = 0.7; const foe = mob(S, 'imp', 0, 1.2, 9999); foe.y = foe.py = TOWER.y; foe.state = 'top'; foe.stun = 1e9; assert.ok([[9.5, 1], [9.5, -0.5], [9.8, 6], [1, 10.2], [-10, 2]].some(([x, z]) => S.order(0, { k: 'trap', id: 'frost', x, z }) === '')); const trap = { ...S.traps[0] };
+  const before = [P[1], P[2], foe].map((v) => S.loc(v.x, v.z)), fac = S.facAt(1); helm(m, S, P[0]); P[0].cmd.mx = -1; run(m, 2.2); P[0].cmd.mx = 0; run(m, 0.8); assert.ok(S.turn > 1.2, S.turn);
+  [P[1], P[2], foe].forEach((v, i) => { const l = S.loc(v.x, v.z); assert.ok(Math.hypot(l.x - before[i].x, l.z - before[i].z) < 0.12, `${i}: ${l.x},${l.z}`); }); assert.equal(P[2].yaw, 0.7); assert.ok(P.every((p) => S.on(p) && p.grounded)); assert.ok(Math.hypot(S.facAt(1).x - fac.x, S.facAt(1).z - fac.z) > 3);
+  assert.deepEqual([S.traps[0].x, S.traps[0].z], [trap.x, trap.z]); for (const c of S.cols) { const q = S.out(c.lx, c.lz); assert.ok(Math.hypot(c.x - q.x, c.z - q.z) < 1e-9 && (c.type !== 'box' || near(c.yaw, S.turn, 1e-9))); }
+  for (let i = 0; i < 4; i++) { const g = S.gunAt(i); assert.ok(near(Math.atan2(-g.x, -g.z), S.mid(i))); assert.ok(world.floorAt(S.seatAt(i).x, S.seatAt(i).z, 0.2, 6) === TOWER.y); } const c = S.out(S.half - 0.2, S.half - 0.2); assert.equal(world.floorAt(c.x, c.z, 0.05, TOWER.y + 0.3), TOWER.y); m.dispose(); assert.equal(world.colliders.filter((c) => c.lx !== undefined).length, 0);
+});
+
+test('塔角扫过来只会把塔下的人和捣蛋鬼推开，不会卡进塔里；攀在墙上的跟着一起转', () => {
+  const { m, S, P } = setup(2); S.tower.ext = 3; S._cap(); S._build(); fight(S); const L = []; for (let i = 0; i < 12; i++) { const a = (i / 12) * 6.283; L.push(mob(S, i % 4 ? 'shield' : 'climber', Math.sin(a) * 7.2, Math.cos(a) * 7.2, 1e6)); } put(P[1], 6.3, world.heightAt(6.3, 0), 0); P[1].protectUntil = 1e9; helm(m, S, P[0]); P[0].protectUntil = 1e9; P[0].cmd.mx = 1; let climbed = 0;
+  run(m, 9, () => { S.tower.hp = 1000; for (const v of [P[1], ...L]) if (v.alive && v.y < TOWER.y - 0.7) { const w = S.wall(v.x, v.z); assert.ok(w > -0.25, `陷进塔里 ${w}`); if (v.state === 'climb') climbed++; } }); assert.ok(climbed > 60); assert.ok(L.some((q) => q.state === 'top')); m.dispose();
+});
+
+test('每座炮塔管 120 度：四座合起来四面都照顾得到，单独一座照顾不到的方向转一转塔就行', () => {
+  assert.ok(Math.abs(GUN.arc * 2 - (Math.PI * 2) / 3) < 1e-9); const { m, S, P } = setup(1); rich(S); S.order(0, { k: 'fund', key: 'gun:0:hail', all: true }); fight(S); const covered = (a) => [0, 1, 2, 3].filter((i) => Math.abs(Math.atan2(Math.sin(a - S.mid(i)), Math.cos(a - S.mid(i)))) <= GUN.arc).length;
+  let two = 0; for (let d = 0; d < 360; d++) { const n = covered((d / 180) * Math.PI); assert.ok(n >= 1 && n <= 2); if (n === 2) two++; } assert.ok(two > 115 && two < 126);
+  const p = P[0]; S._enter(p, { gun: 0 }); aimAt(p, 0, 1, 20); run(m, 1); assert.ok(near(S.guns[0].yaw, GUN.arc) || near(S.guns[0].yaw, -GUN.arc), '炮口停在 60 度的边上'); p.cmd.mx = 1; run(m, 5.2, () => aimAt(p, 0, 1, 20)); p.cmd.mx = 0; const g = S.gunAt(0); assert.ok(near(S.guns[0].yaw, Math.atan2(g.x, g.z - 20), 0.03), deg(S.guns[0].yaw)); m.dispose();
 });
 
 test('手里的武器打得到塔下和远处的捣蛋鬼；雪芯三种效果各自生效', () => {

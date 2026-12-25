@@ -1,9 +1,9 @@
 // 无尽抵御的画面：防御塔、炮塔、指挥位、设施、陷阱、捣蛋鬼、预警圈、光束与血条。
 // 只读 match.siege 的状态和事件，不改任何规则。模型在 siege-models.js，一次性特效在 fx/siege.js。
 import * as THREE from 'three';
-import { clamp, damp, dampAngle, lerp, smooth, TAU } from '../core/util.js';
+import { clamp, damp, dampAngle, lerp, smooth, wrapAngle, TAU } from '../core/util.js';
 import { glowMesh, setLean } from '../map/dynamic.js';
-import { TOWER, MOB, TRAPS, SIDES, MOBS } from '../data/siege.js';
+import { TOWER, GUN, MOB, TRAPS, SIDES, MOBS } from '../data/siege.js';
 import { ACT } from '../sim/siegemob.js';
 import { makePalette } from './char/material.js';
 import { B } from './char/rig.js';
@@ -56,9 +56,20 @@ function barMesh(n) {
   const m = new THREE.Mesh(g, mat); m.frustumCulled = false; m.renderOrder = 12; m.visible = false; m.userData = { a, b, n, k: 0 }; return m;
 }
 
-/** 本地对局：把上一步与这一步之间的位置插出来（联机由镜像自己写 rx、ry、rz、ryaw） */
+/** 炮塔的射界：从炮塔铺到地面上的一把 120 度扇子，两条边亮，往外渐渐淡掉；t 让光纹一圈圈往外走 */
+function fanMesh() {
+  const n = 28, pos = [], uv = [], idx = []; for (let i = 0; i <= n; i++) { const u = i / n * 2 - 1, a = u * GUN.arc; for (const v of [0, 1]) { const r = lerp(FAN[0], FAN[1], v); pos.push(-Math.sin(a) * r, 0, -Math.cos(a) * r); uv.push(u, v); } if (i < n) { const k = i * 2; idx.push(k, k + 1, k + 2, k + 2, k + 1, k + 3); } }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
+  const mat = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, uniforms: { uC: { value: new THREE.Color() }, uK: { value: 0 }, uT: { value: 0 }, uA: { value: 0 }, uS: { value: 0 } },
+    vertexShader: 'varying vec2 vU; void main(){ vU=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }',
+    fragmentShader: `varying vec2 vU; uniform vec3 uC; uniform float uK, uT, uA, uS; void main(){ float r=mix(${FAN[0].toFixed(2)},${FAN[1].toFixed(2)},vU.y), side=(1.-abs(vU.x))*r*${GUN.arc.toFixed(4)}, fade=smoothstep(0.,.12,vU.y)*pow(1.-vU.y,1.3); float e=exp(-side*side*26.)*1.6+exp(-side*1.6)*.35, w=smoothstep(.86,1.,sin(r*1.5-uT*3.2))*.16; float aim=abs(vU.x*${GUN.arc.toFixed(4)}-uA)*r; float l=exp(-aim*aim*9.)*uS*.8; float a=(e+w+.07+l)*fade*uK; if(a<.003) discard; gl_FragColor=vec4(uC*a,1.); }` });
+  const m = new THREE.Mesh(g, mat); m.renderOrder = 2; m.visible = false; return m;
+}
+const FAN = [0.6, 19], FANC = { hail: [0.45, 0.95, 1.6], mortar: [0.5, 1.5, 0.7], beam: [0.85, 0.7, 1.9] };
+
+/** 本地对局：把上一步与这一步之间的位置插出来（联机由镜像自己写 rx、ry、rz、ryaw 和 rturn） */
 export function poseMobs(match, a, dt) {
-  const s = match.siege; if (!s) return;
+  const s = match.siege; if (!s) return; s.rturn = s.turn - s.dturn * (1 - a);
   for (const q of s.mobs.list) { q.rx = q.px + (q.x - q.px) * a; q.ry = q.py + (q.y - q.py) * a; q.rz = q.pz + (q.z - q.pz) * a; q.ryaw = q.ryaw === undefined ? q.yaw : dampAngle(q.ryaw, q.yaw, 14, dt); }
 }
 
@@ -76,8 +87,10 @@ export class SiegeView {
     const many = (geo, n, sh) => new Many(geo, this.mat, n, g, sh);
     this.many = { frost: many(G.trapGeo('frost'), 32, false), syrup: many(G.trapGeo('syrup'), 32, false), ember: many(G.trapGeo('ember'), 32, false), lights: many(G.trapGeo('lights'), 32), snowman: many(G.trapGeo('snowman'), 32), spring: many(G.trapGeo('spring'), 32), wall: many(G.trapGeo('wall'), 32),
       lid: many(G.lidGeo(), 24), drum: many(G.drumGeo(), 24), broom: many(G.broomGeo(), 24), bomb: many(G.bombGeo(), 24), balloon: many(G.balloonGeo(), 24), crown: many(G.crownGeo(), 4), ship: many(G.shipGeo(), 4), prop: many(G.propGeo(), 4), boulder: many(G.boulderGeo(), 24) };
-    this.tower = null; this.towerKey = ''; this.guns = [0, 1, 2, 3].map(() => ({ key: null, base: null, yaw: null, barrel: null, geo: [], y: 0, p: 0 })); this.facs = [null, null, null, null]; this.facKey = ['', '', '', ''];
-    const one = (geo) => { const m = new THREE.Mesh(geo, this.mat); m.castShadow = m.receiveShadow = true; return m; }; this.compass = one(G.compassGeo()); this.helm = one(G.helmGeo()); this.compass.position.y = this.helm.position.y = TOWER.y; g.add(this.compass, this.helm); this.helmYaw = 0; this.one = one;
+    // body：跟着塔身一起转的全部东西；里面的位置都按塔身自己的坐标放
+    this.body = new THREE.Group(); g.add(this.body); this.turn = match.siege.turn; this._cs = 1; this._sn = 0; this.tower = null; this.track = null; this.towerKey = ''; this.guns = [0, 1, 2, 3].map(() => ({ key: null, base: null, yaw: null, barrel: null, geo: [], y: 0, l: 0, p: 0, fan: null, fk: 0 })); this.facs = [null, null, null, null]; this.facKey = ['', '', '', ''];
+    const one = (geo) => { const m = new THREE.Mesh(geo, this.mat); m.castShadow = m.receiveShadow = true; return m; }; this.compass = one(G.compassGeo()); this.helm = one(G.helmGeo()); this.wheel = one(G.wheelGeo()); this.wheel.position.set(0, 0.95, -0.55); this.helm.add(this.wheel); this.compass.position.y = this.helm.position.y = TOWER.y; this.body.add(this.compass, this.helm); this.helmYaw = 0; this.roll = 0; this.one = one;
+    for (const v of this.guns) { v.fan = fanMesh(); this.body.add(v.fan); }
     this.glow = glowMesh(96); this.rib = ribbonMesh(64); this.bars = barMesh(26); g.add(this.glow, this.rib, this.bars);
     this.warns = []; this.zaps = []; this.pop = new Map(); this.men = []; this.ch.extra = (dt, view, m, cam) => this._mobs(dt, view, m, cam); void s;
   }
@@ -112,11 +125,12 @@ export class SiegeView {
   // ---------- 每帧 ----------
   update(dt, view, match) {
     if (!this.g || match !== this.match) return; const s = match.siege, T = s.tower, t = (this.time += dt), H = this.many; this._gi = 0; this.rib.userData.k = 0;
-    // 塔身
-    const key = `${T.lv}:${s.half}`; if (key !== this.towerKey) { this.towerKey = key; const g = G.towerGeo(T.lv, s.half); if (this.tower) { this.tower.geometry.dispose(); this.tower.geometry = g; } else { this.tower = this.one(g); this.g.add(this.tower); } }
+    // 塔身：整座一起转；脚下的轨道不动
+    const turn = s.rturn ?? s.turn, was = this.turn; this.turn = turn; this.body.rotation.y = turn; this._sn = Math.sin(turn); this._cs = Math.cos(turn); this.rate = dt > 0 ? damp(this.rate || 0, wrapAngle(turn - was) / dt, 10, dt) : this.rate || 0;
+    const key = `${T.lv}:${s.half}`; if (key !== this.towerKey) { this.towerKey = key; const g = G.towerGeo(T.lv, s.half), r = G.trackGeo(s.half); if (this.tower) { this.tower.geometry.dispose(); this.tower.geometry = g; this.track.geometry.dispose(); this.track.geometry = r; } else { this.tower = this.one(g); this.body.add(this.tower); this.track = this.one(r); this.track.castShadow = false; this.g.add(this.track); } }
     for (let i = 0; i < 4; i++) { this._gun(i, s, match, dt); this._fac(i, s); }
-    // 指挥位：手轮跟着指挥的人转，没人时指着上一次的方向
-    const hp = s.helm >= 0 ? match.players[s.helm] : null, hy = hp ? hp.ryaw ?? hp.yaw : s.bear ?? 0; this.helmYaw = dampAngle(this.helmYaw, hy, 12, dt); this.helm.rotation.y = this.helmYaw; if (hp || s.bear !== null) this._ring(0, TOWER.y + 0.05, 0, 1.05, [0.95, 0.62, 0.2], hp ? 0.9 : 0.35);
+    // 指挥位：立柱站在指挥的人面前，没人时朝着塔身的正面；塔身转多快，手轮就滚多快
+    const hp = s.helm >= 0 ? match.players[s.helm] : null; this.helmYaw = dampAngle(this.helmYaw, hp ? (hp.ryaw ?? hp.yaw) - turn : 0, 12, dt); this.helm.rotation.y = this.helmYaw; this.roll = wrapAngle(this.roll + this.rate * dt * 5); this.wheel.rotation.set(Math.PI / 2 - 0.35, 0, 0); this.wheel.rotateY(this.roll); this._ring(0, TOWER.y + 0.05, 0, 1.05, [0.95, 0.62, 0.2], hp ? 0.9 : 0.35);
     this._traps(dt, s, match); this._signs(dt, s, match, view);
     // 光束与电弧
     for (const g of s.guns) if (g.kind === 'beam' && g.on) this._beam(g, s, match);
@@ -129,25 +143,34 @@ export class SiegeView {
   _ring(x, y, z, r, c, k) { this._add(x, y, z, r, c, k, 1); }
   _rib(ax, ay, az, bx, by, bz, w, c, k, wob) { const u = this.rib.userData; if (u.k >= u.n) return; u.a.setXYZW(u.k, ax, ay, az, w); u.b.setXYZW(u.k, bx, by, bz, 1); u.c.setXYZW(u.k, c[0] * k, c[1] * k, c[2] * k, wob); u.k++; }
 
+  /** 塔身坐标 → 画面里的世界坐标 */
+  _out(x, z) { const o = this._o || (this._o = { x: 0, z: 0 }); o.x = x * this._cs + z * this._sn; o.z = z * this._cs - x * this._sn; return o; }
   /** 炮口的世界坐标（特效用） */
-  muzzle(i, out = {}) { const s = this.match?.siege, g = s?.guns[i]; if (!g || !g.kind) return null; const v = this.guns[i], p = s.gunAt(i), l = MUZ[g.kind], c = Math.cos(v.p); out.x = p.x - Math.sin(v.y) * c * l; out.y = p.y + Math.sin(v.p) * l; out.z = p.z - Math.cos(v.y) * c * l; return out; }
+  muzzle(i, out = {}) { const s = this.match?.siege, g = s?.guns[i]; if (!g || !g.kind) return null; const v = this.guns[i], p = this._pivot(i, s), l = MUZ[g.kind], c = Math.cos(v.p); out.x = p.x - Math.sin(v.y) * c * l; out.y = p.y + Math.sin(v.p) * l; out.z = p.z - Math.cos(v.y) * c * l; return out; }
+
+  _pivot(i, s) { const D = SIDES[i], h = s.half + GUN.out, q = this._out(D.x * h, D.z * h), o = this._pv || (this._pv = {}); o.x = q.x; o.y = TOWER.y + GUN.up; o.z = q.z; return o; }
 
   _gun(i, s, match, dt) {
     const g = s.guns[i], v = this.guns[i], open = i < TOWER.guns[s.tower.lv - 1], key = g.kind ? `${g.kind}${g.lv}` : open ? 'spot' : '', D = SIDES[i];
     if (v.key !== key) {
       for (const m of v.geo) { m.removeFromParent(); m.geometry.dispose(); } v.geo = []; if (v.yaw) v.yaw.removeFromParent(); v.yaw = v.barrel = v.base = null; const first = v.key !== null; v.key = key; v.popT = first ? 0 : 9;
-      if (key) { v.base = this.one(g.kind ? G.gunBaseGeo(g.lv) : G.gunSpotGeo()); v.base.rotation.y = D.yaw; v.geo.push(v.base); this.g.add(v.base); }
-      if (g.kind) { v.yaw = new THREE.Group(); const m = this.one(G.gunMountGeo(g.kind, g.lv)); v.barrel = this.one(G.gunBarrelGeo(g.kind, g.lv)); v.barrel.rotation.order = 'YXZ'; v.yaw.add(m, v.barrel); v.geo.push(m, v.barrel); this.g.add(v.yaw); v.y = g.yaw; v.p = g.pitch; }
+      if (key) { v.base = this.one(g.kind ? G.gunBaseGeo(g.lv) : G.gunSpotGeo()); v.base.rotation.y = D.yaw; v.geo.push(v.base); this.body.add(v.base); }
+      if (g.kind) { v.yaw = new THREE.Group(); const m = this.one(G.gunMountGeo(g.kind, g.lv)); v.barrel = this.one(G.gunBarrelGeo(g.kind, g.lv)); v.barrel.rotation.order = 'YXZ'; v.yaw.add(m, v.barrel); v.geo.push(m, v.barrel); this.body.add(v.yaw); v.l = g.yaw - s.turn; v.p = g.pitch; }
     }
-    if (!key) return; const p = s.gunAt(i); v.popT = (v.popT ?? 9) + dt; const k = v.popT < 0.7 ? 1 + Math.exp(-v.popT * 7) * Math.cos(v.popT * 24) * -0.4 : 1; v.base.position.set(p.x, TOWER.y, p.z); v.base.scale.setScalar(k);
-    if (!g.kind) { if (s.phase === 'build') this._ring(p.x, TOWER.y + 0.08, p.z, 0.5 + 0.04 * Math.sin(this.time * 3), [0.4, 0.9, 1.5], 0.55); return; }
-    const mine = g.by >= 0, r = mine ? 30 : 16; v.y = dampAngle(v.y, g.yaw, r, dt); v.p = damp(v.p, g.pitch, r, dt); v.yaw.position.set(p.x, p.y, p.z); v.yaw.rotation.y = v.y; v.yaw.scale.setScalar(k);
+    this._fan(i, s, match, dt); if (!key) return; const h = s.half + GUN.out, lx = D.x * h, lz = D.z * h; v.popT = (v.popT ?? 9) + dt; const k = v.popT < 0.7 ? 1 + Math.exp(-v.popT * 7) * Math.cos(v.popT * 24) * -0.4 : 1; v.base.position.set(lx, TOWER.y, lz); v.base.scale.setScalar(k);
+    if (!g.kind) { const p = this._out(lx, lz); if (s.phase === 'build') this._ring(p.x, TOWER.y + 0.08, p.z, 0.5 + 0.04 * Math.sin(this.time * 3), [0.4, 0.9, 1.5], 0.55); return; }
+    const mine = g.by >= 0, r = mine ? 30 : 16; v.l = dampAngle(v.l, g.yaw - s.turn, r, dt); v.y = v.l + this.turn; v.p = damp(v.p, g.pitch, r, dt); v.yaw.position.set(lx, TOWER.y + GUN.up, lz); v.yaw.rotation.y = v.l; v.yaw.scale.setScalar(k);
     const u = clamp((match.time - g.shotAt) / (g.kind === 'mortar' ? 0.55 : 0.11), 0, 1), kick = KICK[g.kind] * (1 - smooth(0, 1, u)), hot = g.over > match.time; v.barrel.rotation.x = v.p + (hot ? -0.28 + 0.03 * Math.sin(this.time * 31) : 0); v.barrel.position.set(0, -Math.sin(v.p) * kick, Math.cos(v.p) * kick);
     const m = this.muzzle(i, this._mz || (this._mz = {})); if (hot || g.heat > 0.55) this._add(m.x, m.y, m.z, 0.42, [2.4, 0.5, 0.1], hot ? 0.9 : (g.heat - 0.55) * 1.4, 0); else if (g.kind === 'beam') this._add(m.x, m.y, m.z, 0.34, [0.4, 0.95, 1.9], 0.5 + 0.12 * Math.sin(this.time * 4), 0);
   }
+  /** 射界：操作炮塔的人看到自己那一座的，指挥的人看到四座的；备战时淡淡地都亮着，方便商量 */
+  _fan(i, s, match, dt) {
+    const g = s.guns[i], v = this.guns[i], f = v.fan, D = SIDES[i], me = match.players[0], own = g.by === 0, cmd = me.alive && me.sg.helm, h = s.half + GUN.out; const want = !g.kind || match.state === 'over' ? 0 : own ? 1 : cmd ? 0.75 : s.phase === 'build' && match.state === 'playing' && s.on(me) ? 0.3 : 0;
+    v.fk = damp(v.fk, want, 7, dt || 1); f.visible = v.fk > 0.02 && !!g.kind; if (!f.visible) return; const U = f.material.uniforms, c = FANC[g.kind]; f.position.set(D.x * h, 0.05, D.z * h); f.rotation.y = D.yaw; U.uC.value.setRGB(c[0], c[1], c[2]); U.uK.value = v.fk; U.uT.value = this.time; U.uA.value = wrapAngle(v.l - D.yaw); U.uS.value = own || cmd ? 1 : 0.4;
+  }
   _fac(i, s) {
-    const f = s.facs[i], key = f ? f.kind + f.lv : ''; if (this.facKey[i] !== key) { this.facKey[i] = key; const o = this.facs[i]; if (o) { o.removeFromParent(); o.geometry.dispose(); this.facs[i] = null; } if (f) { const m = this.facs[i] = this.one(G.facGeo(f.kind, f.lv)); this.g.add(m); } }
-    const m = this.facs[i]; if (!m) return; const p = s.facAt(i); m.position.set(p.x, TOWER.y, p.z); m.rotation.y = Math.atan2(p.x, p.z); if (f.kind === 'stove') this._add(p.x * 0.93, TOWER.y + 0.45, p.z * 0.93, 0.85, [1.9, 0.75, 0.18], 0.55 + 0.1 * Math.sin(this.time * 9 + i), 0); else if (f.kind === 'flag') this._ring(p.x, TOWER.y + 0.06, p.z, 0.62, [1.6, 1.0, 0.3], 0.4);
+    const f = s.facs[i], key = f ? f.kind + f.lv : ''; if (this.facKey[i] !== key) { this.facKey[i] = key; const o = this.facs[i]; if (o) { o.removeFromParent(); o.geometry.dispose(); this.facs[i] = null; } if (f) { const m = this.facs[i] = this.one(G.facGeo(f.kind, f.lv)); this.body.add(m); } }
+    const m = this.facs[i]; if (!m) return; const l = s._corner(i), p = this._out(l.x, l.z); m.position.set(l.x, TOWER.y, l.z); m.rotation.y = Math.atan2(l.x, l.z); if (f.kind === 'stove') this._add(p.x * 0.93, TOWER.y + 0.45, p.z * 0.93, 0.85, [1.9, 0.75, 0.18], 0.55 + 0.1 * Math.sin(this.time * 9 + i), 0); else if (f.kind === 'flag') this._ring(p.x, TOWER.y + 0.06, p.z, 0.62, [1.6, 1.0, 0.3], 0.4);
   }
 
   _traps(dt, s, match) {
@@ -166,7 +189,7 @@ export class SiegeView {
       if (w.fx === undefined) continue; const f = u * u * 0.35 + u * 0.65; at(M, lerp(w.fx, w.x, f), lerp(w.fy, w.y, f) + 5 * f * (1 - f), lerp(w.fz, w.z, f), w.t * 5, w.t * 7, 0.42); this.many.boulder.put(M);
     }
     for (const q of s.mobs.list) {
-      if (q.wind) { const h = s.half, x = clamp(q.x, -h, h), z = clamp(q.z, -h, h), y = Math.abs(q.x) < h + 3.5 && Math.abs(q.z) < h + 3.5 ? TOWER.y : this.world.heightAt(x, z), u = clamp(1 - (q.wind - match.time) / MOB.slam.wind, 0, 1); this._ring(x, y + 0.08, z, MOB.slam.r, [2.4, 0.3, 0.1], 0.6 + 0.5 * u); this._ring(x, y + 0.09, z, Math.max(0.1, MOB.slam.r * u), [2.4, 0.9, 0.2], 0.9); }
+      if (q.wind) { const o = s.inner(q.x, q.z, 0), x = o.x, z = o.z, y = s.wall(q.x, q.z) < 3.5 ? TOWER.y : this.world.heightAt(x, z), u = clamp(1 - (q.wind - match.time) / MOB.slam.wind, 0, 1); this._ring(x, y + 0.08, z, MOB.slam.r, [2.4, 0.3, 0.1], 0.6 + 0.5 * u); this._ring(x, y + 0.09, z, Math.max(0.1, MOB.slam.r * u), [2.4, 0.9, 0.2], 0.9); }
       if (q.id === s.focus) { const y = q.T.air ? q.ry - 0.1 : q.ry + 0.06; this._ring(q.rx, y, q.rz, q.r + 0.55 + 0.06 * Math.sin(this.time * 7), [2.4, 0.5, 0.12], 1.2); this._add(q.rx, q.ry + q.hh * 0.9, q.rz, 0.24, [2.4, 0.5, 0.12], 0.8, 2); }
       if (q.buff > match.time) this._ring(q.rx, q.ry + 0.05, q.rz, q.r + 0.12, [1.5, 0.45, 1.9], 0.5);
     }
@@ -176,7 +199,7 @@ export class SiegeView {
   }
 
   _beam(g, s) {
-    const a = this.muzzle(g.id, {}), p = s.gunAt(g.id), v = this.guns[g.id], c = Math.cos(v.p), L = Math.max(1.2, g.len), x = p.x - Math.sin(v.y) * c * L, y = p.y + Math.sin(v.p) * L, z = p.z - Math.cos(v.y) * c * L, w = 0.26 + g.lv * 0.05; let bx = x, by = y, bz = z;
+    const a = this.muzzle(g.id, {}), p = this._pivot(g.id, s), v = this.guns[g.id], c = Math.cos(v.p), L = Math.max(1.2, g.len), x = p.x - Math.sin(v.y) * c * L, y = p.y + Math.sin(v.p) * L, z = p.z - Math.cos(v.y) * c * L, w = 0.26 + g.lv * 0.05; let bx = x, by = y, bz = z;
     this._rib(a.x, a.y, a.z, bx, by, bz, w, [0.45, 1.25, 2.6], 1, 0.35); this._add(bx, by, bz, 0.7, [0.45, 1.1, 2.2], 0.9, 0);
     for (const id of g.links || []) { const q = s.mobs.get(id); if (!q) continue; const nx = q.rx, ny = q.ry + q.hh * 0.55, nz = q.rz; this._rib(bx, by, bz, nx, ny, nz, 0.26, [0.8, 0.9, 2.6], 0.9, 1); this._add(nx, ny, nz, 0.5, [0.6, 0.9, 2.2], 0.7, 0); bx = nx; by = ny; bz = nz; }
   }

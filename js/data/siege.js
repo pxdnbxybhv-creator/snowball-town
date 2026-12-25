@@ -32,6 +32,7 @@ export const TOWER = {
   up: [0, 220, 380, 600, 900, 1300],             // 升到该级的价格
   ext: [0, 160, 320, 520],                       // 扩建的价格
   fix: 1.1,                                      // 修塔：每 1 点耐久多少金币的倒数，即 1 金币修这么多
+  spin: { max: 0.95, acc: 2.4, crew: 0.5 },      // 整座塔转动：最快每秒多少弧度、起步和停下的快慢；没人指挥时炮手也能转，但只有这么多倍的速度
 };
 
 // ---------- 炮塔（四边各一座） ----------
@@ -44,12 +45,11 @@ export const GUNS = {
 export const GUN_IDS = ['hail', 'mortar', 'beam'];
 export const GUN = {
   lv: [1, 1.55, 2.3, 3.3],                       // 各级伤害倍率
-  arc: 1.05, swing: 1.22,                        // 炮口左右能转的半角；指挥能把整座炮塔转向的最大角度
+  arc: Math.PI / 3,                              // 炮口左右能转的半角：每座炮塔管 120 度，其余的方向靠转动塔身
   turn: 5.2, pitch: [-1.42, 1.25],                // 真人炮手的转速、俯仰范围
   man: 1.55,                                     // 有人操作时的伤害倍率：坐上去才发挥得出全部威力
   auto: { rate: 0.27, turn: 1.7, err: 0.03, lead: 0.7, react: 0.45 },
   helm: 1.25, mark: 1.18,                        // 有人指挥时的转速倍率；打被标记的目标的伤害倍率
-  swingRate: 1.6,                                // 指挥转向时，炮塔底座转动的速度
   cool: 0.3, over: 2.2,                          // 每秒散热；过热后要停几秒
   up: 0.95, out: 0.35,                           // 炮口离平台的高度、炮塔中心比栏杆往外多少
 };
@@ -90,7 +90,7 @@ export const TRAPS = {
   wall: { name: '姜饼路障', en: 'Gingerbread Wall', desc: '挡住去路，要砸开才能过', den: 'Blocks the way until they break it', cost: 40, r: 1.5, life: 1, hp: 240, hx: 1.5, hz: 0.3, h: 1.25 },
 };
 export const TRAP_IDS = Object.keys(TRAPS);
-export const TRAP = { near: 1.2, far: 26, gap: 1.5, lv: 0.22 };   // 离塔的外墙多近、多远；两个陷阱之间的间隔；塔每升一级，陷阱伤害加这么多
+export const TRAP = { near: 0.6, far: 26, gap: 1.5, lv: 0.22 };   // 离塔角扫过的圈子至少多远、离塔心最远多远；两个陷阱之间的间隔；塔每升一级，陷阱伤害加这么多
 
 // ---------- 道具：放进口袋，随时用 ----------
 export const ITEMS = {

@@ -6,7 +6,7 @@ import { lightString, bow, lantern } from '../map/build-core.js';
 import { star } from '../map/build-houses.js';
 import { giftBox } from '../map/build-trees.js';
 import { TOWER, SIDES, TRAPS } from '../data/siege.js';
-const { cos, sin, PI, max, min, abs, round, floor } = Math;
+const { cos, sin, atan2, PI, max, min, abs, round, floor } = Math;
 
 const GOLD = '#f2b632', RED = '#c9241f', GREEN = '#1f7a48', DARK = '#23272f', CREAM = '#fbf3e0', ICE = '#9fd8ff', WOOD = '#8a5a3a', WOOD2 = '#6b4228';
 /** 每一级的墙面：木寨、红木、砖、深砖、石、雪白石 */
@@ -41,11 +41,17 @@ export const towerGeo = (lv, h) => kit((m, S) => {
   }
   // 四角的拐杖糖柱与灯笼
   m.gy = null; for (const [a, b] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
-    const x = a * (h - 0.1), z = b * (h - 0.1), T = Y + 1.55 + lv * 0.08; m.detail(0).mat('candy', '#ffffff', { e: 0.12 }).tube([[x, 0.2, z], [x, Y * 0.5, z], [x, T - 0.3, z], [x - a * 0.03, T, z - b * 0.03], [x - a * 0.2, T + 0.2, z - b * 0.2], [x - a * 0.4, T + 0.12, z - b * 0.4], [x - a * 0.45, T - 0.08, z - b * 0.45]], 0.13, 9, { candy: 1.4 });
+    const x = a * (h - 0.1), z = b * (h - 0.1), T = Y + 1.55 + lv * 0.08; m.push(x + a * 0.02, 0.2, z + b * 0.02, atan2(a, b), PI / 2); m.detail(0).mat('smooth', '#3a414d').cyl(0, -0.1, 0, 0.17, 0.17, 0.2, 14, 0.02); m.mat('smooth', GOLD, { e: 0.35 }).cyl(0, 0.1, 0, 0.07, 0.07, 0.03, 10, 0.01); m.pop(); m.detail(0).mat('candy', '#ffffff', { e: 0.12 }).tube([[x, 0.2, z], [x, Y * 0.5, z], [x, T - 0.3, z], [x - a * 0.03, T, z - b * 0.03], [x - a * 0.2, T + 0.2, z - b * 0.2], [x - a * 0.4, T + 0.12, z - b * 0.4], [x - a * 0.45, T - 0.08, z - b * 0.45]], 0.13, 9, { candy: 1.4 });
     m.detail(1); lantern(S, x - a * 0.45, T - 0.52, z - b * 0.45, 1.15, 4.2); m.detail(0).snow().snowCap(x - a * 0.2, T + 0.3, z - b * 0.2, 0.16, 0.1, 8, 0.02); if (lv >= 4) { m.mat('smooth', '#ffe08a', { e: 2.4 }); star(m, x - a * 0.2, T + 0.62, z - b * 0.2, 0.24, 0.06); }
   }
 }, 40 + lv);
 
+/** 塔身脚下的环形轨道：塔身转动时，四角的滚轮沿着它走。固定在地面上，不跟着转 */
+export const trackGeo = (h) => kit((m) => {
+  const r = h * Math.SQRT2; m.detail(0).mat('ashlar', '#6f7890', { s: 0.3 }).lathe(0, 0, 0, [[r - 0.62, 0], [r - 0.6, 0.05], [r + 0.28, 0.05], [r + 0.32, 0]], 64);
+  m.mat('smooth', GOLD, { e: 0.3 }); for (const q of [r - 0.3, r - 0.02]) m.lathe(0, 0.05, 0, [[q, 0], [q + 0.015, 0.035], [q + 0.065, 0.035], [q + 0.08, 0]], 64);
+  const n = round(r * TAU / 0.5); m.mat('timber', WOOD2, { s: 0.2 }); for (let i = 0; i < n; i++) { m.push(0, 0.05, 0, i * TAU / n); m.box(0, 0, -(r - 0.12), 0.14, 0.02, 0.62, 0); m.pop(); }
+}, 59);
 /** 炮塔底座：从墙上挑出来的石托 + 转盘（以炮塔转轴正下方的平台高度为原点，−Z 朝外） */
 export const gunBaseGeo = (lv) => kit((m) => {
   m.detail(0).mat('timber', WOOD2, { s: 0.15 }); for (const q of [-1, 1]) m.beam(q * 0.42, -1.15, 0.36, q * 0.42, -0.12, -0.5, 0.16, 0.16, 0.02); m.mat('timber', WOOD, { s: 0.12 }).box(0, -0.16, -0.02, 1.36, 0.18, 1.16, 0.03);
@@ -81,13 +87,16 @@ export const gunBarrelGeo = (kind, lv) => kit((m) => {
   }
 }, 63);
 
-/** 指挥位：地上的罗盘；转盘和手轮另算，跟着朝向转 */
+/** 指挥位：地上的罗盘跟着塔身；立柱跟着指挥的人转，手轮随塔身的转速滚动 */
 export const compassGeo = () => kit((m) => { m.detail(0).mat('smooth', '#3a2f55').cyl(0, 0, 0, 1.02, 1.0, 0.035, 28, 0.01); m.mat('smooth', GOLD, { e: 0.35 }).lathe(0, 0.03, 0, [[0.9, 0], [0.92, 0.012], [0.97, 0.012], [0.99, 0]], 32); m.mat('smooth', CREAM, { e: 0.3 }); for (let i = 0; i < 8; i++) { m.push(0, 0.034, 0, i * TAU / 8); m.box(0, 0, -0.78, i % 2 ? 0.03 : 0.06, 0.008, i % 2 ? 0.12 : 0.2, 0); m.pop(); } }, 64);
 export const helmGeo = () => kit((m) => {
   m.detail(0).mat('smooth', '#ff5a3c', { e: 1.4 }); m.push(0, 0.05, -0.74, 0, -PI / 2); m.cyl(0, 0, 0, 0.13, 0, 0.26, 3, 0); m.pop(); m.box(0, 0.036, -0.5, 0.05, 0.014, 0.42, 0);
   m.mat('timber', WOOD2).box(0, 0, -0.62, 0.16, 0.78, 0.16, 0.03); m.mat('smooth', GOLD, { e: 0.25 }).cyl(0, 0.76, -0.62, 0.1, 0.12, 0.06, 12, 0.01);
-  m.push(0, 0.95, -0.55, 0, PI / 2 - 0.35); m.mat('timber', '#9a5a30'); const p = []; for (let i = 0; i <= 18; i++) p.push([cos(i / 18 * TAU) * 0.26, 0, sin(i / 18 * TAU) * 0.26]); m.tube(p, 0.026, 6, { caps: false }); for (let i = 0; i < 4; i++) { const a = i * PI / 4; m.beam(cos(a) * -0.34, 0, sin(a) * -0.34, cos(a) * 0.34, 0, sin(a) * 0.34, 0.03, 0.03, 0.005); } m.mat('smooth', GOLD, { e: 0.4 }).cyl(0, -0.03, 0, 0.06, 0.06, 0.07, 10, 0.01); m.pop();
 }, 65);
+/** 手轮：圆心为原点，轮面朝 +Y */
+export const wheelGeo = () => kit((m) => {
+  m.detail(0).mat('timber', '#9a5a30'); const p = []; for (let i = 0; i <= 18; i++) p.push([cos(i / 18 * TAU) * 0.26, 0, sin(i / 18 * TAU) * 0.26]); m.tube(p, 0.026, 6, { caps: false }); for (let i = 0; i < 4; i++) { const a = i * PI / 4; m.beam(cos(a) * -0.34, 0, sin(a) * -0.34, cos(a) * 0.34, 0, sin(a) * 0.34, 0.03, 0.03, 0.005); } m.mat('smooth', GOLD, { e: 0.4 }).cyl(0, -0.03, 0, 0.06, 0.06, 0.07, 10, 0.01); m.mat('smooth', RED, { e: 0.5 }).sphere(0.34, 0.02, 0, 0.05, 8, 1);
+}, 68);
 
 const pips = (m, lv, y, r) => { m.mat('smooth', '#ffe08a', { e: 2 }); for (let i = 0; i < lv; i++) star(m, (i - (lv - 1) / 2) * 0.2, y, -r, 0.08, 0.025); };
 /** 六种设施；正面朝 −Z，运行时转向塔心 */

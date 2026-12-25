@@ -16,34 +16,48 @@ export function siegeBrain(b, dt, t) {
   const mine = p.sg.gun >= 0 ? 'gun' + p.sg.gun : p.sg.helm ? 'helm' : '';
   if (mine && mine !== G.role) { c.collect = !p.sg.eHeld; } else if (!mine) {
     const s = G.role.startsWith('gun') ? S.seatAt(+G.role[3]) : G.role === 'helm' ? { x: 0, z: 0 } : { x: G.sx, z: G.sz }, dx = s.x - p.x, dz = s.z - p.z, d = Math.hypot(dx, dz);
-    if (!S.on(p)) { const k = Math.abs(p.x) > Math.abs(p.z); walk(c, p, b, k ? Math.sign(p.x) * (S.half - 1) : clamp(p.x, -S.half + 1, S.half - 1), k ? clamp(p.z, -S.half + 1, S.half - 1) : Math.sign(p.z) * (S.half - 1)); c.jump = true; }
+    if (!S.on(p)) { const q = S.inner(p.x, p.z, 1); walk(c, p, b, q.x, q.z); c.jump = true; }
     else { if (d > (G.role === 'free' ? 0.12 : 0.35)) walk(c, p, b, s.x, s.z); if (G.role !== 'free' && d < 1) c.collect = !p.sg.eHeld; }
   }
-  aim(b, G, S, p, c, dt, t);
+  aim(b, G, S, p, c, dt, t); if (p.sg.helm || (p.sg.gun >= 0 && S.helm < 0 && O.steer !== false)) steer(b, G, S, p, c, t);
 }
+
+/** 转塔：挑一个让炮塔照顾到最多捣蛋鬼的角度。在指挥时四座炮塔都算，自己坐在炮塔上时只算自己这座 */
+function steer(b, G, S, p, c, t) {
+  if (t >= (G.stT || 0)) {
+    G.stT = t + 0.5 + b.rng() * 0.3; let best = 0, bs = -1; const L = S.mobs.list, guns = S.guns.filter((g) => g.kind && (p.sg.helm || g.id === p.sg.gun));
+    for (let i = 0; i < 24; i++) {
+      const d = ((i > 12 ? i - 24 : i) * Math.PI) / 12; let v = 0; for (const g of guns) { const D = GUNS[g.kind], mid = S.mid(g.id) + d, k = GUN.lv[g.lv - 1] * (g.by >= 0 ? 2 : 1), R = S.range(D) + S.half; for (const q of L) { const r = Math.hypot(q.x, q.z); if ((q.T.air && !D.air) || r > R || (D.min && r < D.min + S.half)) continue; const a = Math.abs(wrapAngle(Math.atan2(-q.x, -q.z) - mid)); if (a < GUN.arc * 0.9) v += (k * (q.T.boss ? 5 : 1)) / (6 + r); } }
+      v *= 1 - Math.abs(d) * 0.06; if (v > bs + 1e-9) { bs = v; best = d; }
+    } G.goal = bs > 0 ? S.turn + best : null;
+  }
+  const d = G.goal === null || G.goal === undefined ? 0 : wrapAngle(G.goal - S.turn); c.mx = Math.abs(d) < 0.12 ? 0 : -clamp(d * 2, -1, 1); if (c.mx && Math.abs(c.mx) < 0.3) c.mx = Math.sign(c.mx) * 0.3;
+}
+/** 这座炮塔现在是不是对着下一波来的方向 */
+const faces = (S, id) => !!S.next && S.next.dirs.some((d) => Math.abs(wrapAngle(SIDES[d].yaw - S.mid(id))) < GUN.arc);
 
 function walk(c, p, b, x, z) { const dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz) || 1, yaw = b.yaw, s = Math.sin(yaw), k = Math.cos(yaw), wx = dx / d, wz = dz / d; c.mx = wx * k - wz * s; c.mz = -wx * s - wz * k; const q = Math.min(1, d * 2.5); c.mx *= q; c.mz *= q; }
 
 /** 上哪座炮塔、去指挥、还是用自己的武器 */
 function role(b, G, S, p, O) {
   const L = S.mobs.list, m = b.m, crew = m.players.filter((q) => q.alive).length, top = L.some((q) => q.state === 'top'); let best = 'free', bs = 4 + (top ? 40 : 0) + (p.sg.gun < 0 && !p.sg.helm ? 3 : 0);
-  for (const q of L) if (q.state !== 'top' && Math.max(Math.abs(q.x), Math.abs(q.z)) < S.half + 5) bs += (q.T.boss ? 16 : 10) / Math.max(1, crew * 0.6);   // 已经到了墙根下的，炮塔多半转不过去，用手里的武器探身打
+  for (const q of L) if (q.state !== 'top' && S.wall(q.x, q.z) < 5) bs += (q.T.boss ? 16 : 10) / Math.max(1, crew * 0.6);   // 已经到了墙根下的，炮塔多半转不过去，用手里的武器探身打
   if (O.gun !== false) for (const g of S.guns) if (g.kind && (g.by < 0 || g.by === p.id)) {
-    const D = GUNS[g.kind], from = S.gunAt(g.id), mid = SIDES[g.id].yaw + g.base; let v = p.sg.gun === g.id ? 3 : 0; for (const q of L) { if (q.T.air && !D.air) continue; const d = Math.hypot(q.x - from.x, q.z - from.z); if (d > S.range(D) * 1.15 || Math.abs(wrapAngle(Math.atan2(-(q.x - from.x), -(q.z - from.z)) - mid)) > GUN.arc) continue; v += (3 + (q.T.boss ? 12 : 0)) * (1 + g.lv * 0.25); }
-    if (S.phase === 'build') v += S.next && S.next.dirs.includes(g.id) ? 8 : 4; if (v > bs) { bs = v; best = 'gun' + g.id; }
+    const D = GUNS[g.kind], from = S.gunAt(g.id), mid = S.mid(g.id); let v = p.sg.gun === g.id ? 3 : 0; for (const q of L) { if (q.T.air && !D.air) continue; const d = Math.hypot(q.x - from.x, q.z - from.z); if (d > S.range(D) * 1.15 || Math.abs(wrapAngle(Math.atan2(-(q.x - from.x), -(q.z - from.z)) - mid)) > GUN.arc) continue; v += (3 + (q.T.boss ? 12 : 0)) * (1 + g.lv * 0.25); }
+    if (S.phase === 'build') v += faces(S, g.id) ? 8 : 4; if (v > bs) { bs = v; best = 'gun' + g.id; }
   }
   if (O.helm && crew >= O.helm && (S.helm < 0 || S.helm === p.id) && p.id === m.players.length - 1) best = 'helm';
   if (S.phase === 'build') best = 'free'; G.role = best;
   // 用自己的武器：站到离最近的捣蛋鬼最近的栏杆边，这样连墙根下的也打得到；几个人时各自分开站
-  if (best === 'free') { let q = null, bd = 1e9; const h = S.half - 0.42; for (const o of L) { let d = Math.max(Math.abs(o.x), Math.abs(o.z)) + Math.hypot(o.x - p.x, o.z - p.z) * 0.6 - (o.state === 'top' ? 20 : 0); for (const f of m.players) if (f !== p && f.alive && f.sg.gun < 0 && Math.hypot(o.x - f.x, o.z - f.z) < Math.hypot(o.x - p.x, o.z - p.z)) d += 4; if (d < bd) { bd = d; q = o; } } if (q && q.state !== 'top') { G.sx = clamp(q.x, -h, h); G.sz = clamp(q.z, -h, h); } else { const a = (p.id / m.players.length) * 6.28; G.sx = Math.sin(a) * (h - 1); G.sz = Math.cos(a) * (h - 1); } }
+  if (best === 'free') { let q = null, bd = 1e9; const h = S.half - 0.42; for (const o of L) { let d = S.wall(o.x, o.z) + Math.hypot(o.x - p.x, o.z - p.z) * 0.6 - (o.state === 'top' ? 20 : 0); for (const f of m.players) if (f !== p && f.alive && f.sg.gun < 0 && Math.hypot(o.x - f.x, o.z - f.z) < Math.hypot(o.x - p.x, o.z - p.z)) d += 4; if (d < bd) { bd = d; q = o; } } if (q && q.state !== 'top') { const o = S.inner(q.x, q.z, 0.42); G.sx = o.x; G.sz = o.z; } else { const a = (p.id / m.players.length) * 6.28; G.sx = Math.sin(a) * (h - 1); G.sz = Math.cos(a) * (h - 1); } }
 }
 
 function aim(b, G, S, p, c, dt, t) {
-  const sk = b.sk, rng = b.rng, m = b.m, g = p.sg.gun >= 0 ? S.guns[p.sg.gun] : null, D = g ? GUNS[g.kind] : null, from = g ? S.gunAt(g.id) : { x: p.x, y: p.y + EYE, z: p.z }, mid = g ? SIDES[g.id].yaw + g.base : 0;
+  const sk = b.sk, rng = b.rng, m = b.m, g = p.sg.gun >= 0 ? S.guns[p.sg.gun] : null, D = g ? GUNS[g.kind] : null, from = g ? S.gunAt(g.id) : { x: p.x, y: p.y + EYE, z: p.z }, mid = g ? S.mid(g.id) : 0;
   if (t >= G.tgtT || !S.mobs.get(G.tgt)) {
     G.tgtT = t + sk.think * 0.6; let best = -1, bs = 1e9; for (const q of S.mobs.list) {
       const d = Math.hypot(q.x - from.x, q.z - from.z), y = q.y + q.hh * 0.5; if (g) { if ((q.T.air && !D.air) || d > S.range(D) || (D.min && d < D.min) || Math.abs(wrapAngle(Math.atan2(-(q.x - from.x), -(q.z - from.z)) - mid)) > GUN.arc) continue; } else if (d > 34) continue;
-      let v = d + (q.state === 'top' && !g ? -40 : 0) + (q.id === G.tgt ? -4 : 0) - (q.id === S.focus ? 12 : 0) + (q.T.id === 'shield' ? 5 : 0) - (q.T.id === 'bomber' ? 5 : 0) - (q.wind ? 25 : 0) - (!g && Math.max(Math.abs(q.x), Math.abs(q.z)) < S.half + 3 ? 22 : 0) - (q.T.id === 'drummer' ? 4 : 0); if (g && D.splash) { let k = 0; for (const o of S.mobs.list) if (o !== q && Math.hypot(o.x - q.x, o.z - q.z) < D.splash) k++; v -= k * 4; } if (v >= bs) continue; if (!(D && D.splash) && !b.w.clear(from.x, from.y, from.z, q.x, y, q.z)) { v += 60; if (v >= bs) continue; } bs = v; best = q.id;
+      let v = d + (q.state === 'top' && !g ? -40 : 0) + (q.id === G.tgt ? -4 : 0) - (q.id === S.focus ? 12 : 0) + (q.T.id === 'shield' ? 5 : 0) - (q.T.id === 'bomber' ? 5 : 0) - (q.wind ? 25 : 0) - (!g && S.wall(q.x, q.z) < 3 ? 22 : 0) - (q.T.id === 'drummer' ? 4 : 0); if (g && D.splash) { let k = 0; for (const o of S.mobs.list) if (o !== q && Math.hypot(o.x - q.x, o.z - q.z) < D.splash) k++; v -= k * 4; } if (v >= bs) continue; if (!(D && D.splash) && !b.w.clear(from.x, from.y, from.z, q.x, y, q.z)) { v += 60; if (v >= bs) continue; } bs = v; best = q.id;
     } if (best !== G.tgt) { G.tgt = best; G.on = t + (sk.react[0] + rng() * (sk.react[1] - sk.react[0])) * 0.4; G.at = t; }
   }
   const q = S.mobs.get(G.tgt); let yaw = p.yaw, pitch = -0.25;
@@ -74,7 +88,7 @@ function build(b, G, S, p, t, O) {
   if (t < G.buyT) return; G.buyT = t + 0.5 + b.rng() * 0.5; const c = p.sg.coins, w = S.wave + 1, T = S.tower, left = S.until - t, W = [], add = (v, cost, o) => W.push({ v: v * (0.92 + b.rng() * 0.16), cost, o }), can = (k) => !O.buy || O.buy.includes(k), solo = S.crew === 1, dirs = S.next ? S.next.dirs : [], th = S.next ? themeOf(S.next.theme) : null;
   const shared = (v, key, k) => { if (!can(k)) return; const q = S.quote(key); if (!q.ok) return; const F = S.fund[key], rest = q.cost - (F ? F.sum : 0); add(v + (F ? 25 : 0), solo ? rest : Math.min(rest, 50), { k: 'fund', key }); };
   const hurt = 1 - T.hp / T.hpMax; if (hurt > 0.12 && can('fix')) add(40 + hurt * 160, 1, { k: 'fix' });
-  const n = S.guns.filter((g) => g.kind).length, want = Math.min(4, 1 + Math.floor(w / 2)); for (const g of S.guns) { if (!g.kind) { if (n < want + 1) { const id = O.kind || GUN_IDS[(g.id * 2 + (b.ai.seed || 0)) % 3], id2 = n === 0 ? O.kind || 'hail' : id; shared((n < want ? 95 : 40) + (dirs.includes(g.id) ? 12 : 0), `gun:${g.id}:${id2}`, 'gun'); } } else shared(58 - g.lv * 8 + w * 1.5 + (dirs.includes(g.id) ? 4 : 0), `up:${g.id}`, 'up'); }
+  const n = S.guns.filter((g) => g.kind).length, want = Math.min(4, 1 + Math.floor(w / 2)); for (const g of S.guns) { if (!g.kind) { if (n < want + 1) { const id = O.kind || GUN_IDS[(g.id * 2 + (b.ai.seed || 0)) % 3], id2 = n === 0 ? O.kind || 'hail' : id; shared((n < want ? 95 : 40) + (faces(S, g.id) ? 12 : 0), `gun:${g.id}:${id2}`, 'gun'); } } else shared(58 - g.lv * 8 + w * 1.5 + (faces(S, g.id) ? 4 : 0), `up:${g.id}`, 'up'); }
   shared(50 + (w - T.lv * 2.6) * 9, 'lv', 'lv'); shared(38 + (w - T.ext * 4 - 3) * 6, 'ext', 'ext');
   if (T.ext > 0) { const L = ['bell', 'maker', 'flag', 'bench', 'scope', 'stove']; for (let i = 0; i < TOWER.slots[T.ext]; i++) { const f = S.facs[i]; if (f) shared(36 + w * 1.6 - f.lv * 8, 'facup:' + i, 'fac'); else { const id = L.find((x) => !S.facs.some((q) => q && q.kind === x)); if (id) shared(56, `fac:${i}:${id}`, 'fac'); } } }
   if (can('arm')) { for (const s of [2, 3]) if (!S.has(p, s)) add(s === 2 ? 70 : 30 + w * 2, ARMS[s].cost, { k: 'arm', slot: s }); if (p.sg.lv < TOWER.arms[T.lv - 1]) add(62 - p.sg.lv * 6 + w * 1.6, ARM.up[p.sg.lv], { k: 'armlv' }); if (!p.sg.core) add(44 + w, 120, { k: 'core', id: CORE_IDS[p.id % 3] }); if (p.sg.coat < COAT.cost.length) add(18 + w * 1.2 - p.sg.coat * 8, COAT.cost[p.sg.coat], { k: 'coat' }); }
@@ -86,5 +100,5 @@ function build(b, G, S, p, t, O) {
 function pickTrap(b, S, th) { const have = (k) => S.traps.filter((t) => t.kind === k).length, L = [['frost', 3], ['ember', 2.4], ['syrup', 2.2], ['snowman', 2], ['lights', 2], ['spring', 1], ['wall', 0.8]]; let best = 'frost', bs = -9; for (const [k, v] of L) { const s = v - have(k) * 0.9 + b.rng() * 1.4; if (s > bs) { bs = s; best = k; } } return best; }
 /** 陷阱放在下一波会经过的路上，离塔 6–13 米；一半的机会放在已有陷阱旁边凑组合 */
 function trapSpot(b, S, id, dirs) {
-  const F = Flow.for(b.w), n = F.nav, rng = b.rng; for (let k = 0; k < 8; k++) { const near = S.traps.length && rng() < 0.5 ? rng.pick(S.traps) : null; let x, z; if (near) { const a = rng() * 6.28; x = near.x + Math.cos(a) * 1.7; z = near.z + Math.sin(a) * 1.7; } else { const L = F.spawns[dirs.length ? rng.pick(dirs) : rng.int(4)]; if (!L.length) continue; let a = rng.pick(L).node; const r = rng.range(S.half + 2.2, 14), N = F.lanes[rng.int(F.lanes.length)].next; for (let i = 0; i < 200 && a >= 0 && Math.hypot(n.x[a], n.z[a]) > r; i++) { if (N[a] < 0) break; a = N[a]; } x = n.x[a]; z = n.z[a]; } if (!S.canTrap(id, x, z)) return { x, z }; } return null;
+  const F = Flow.for(b.w), n = F.nav, rng = b.rng; for (let k = 0; k < 8; k++) { const near = S.traps.length && rng() < 0.5 ? rng.pick(S.traps) : null; let x, z; if (near) { const a = rng() * 6.28; x = near.x + Math.cos(a) * 1.7; z = near.z + Math.sin(a) * 1.7; } else { const L = F.spawns[dirs.length ? rng.pick(dirs) : rng.int(4)]; if (!L.length) continue; let a = rng.pick(L).node; const r = rng.range(S.sweep + 0.8, 14), N = F.lanes[rng.int(F.lanes.length)].next; for (let i = 0; i < 200 && a >= 0 && Math.hypot(n.x[a], n.z[a]) > r; i++) { if (N[a] < 0) break; a = N[a]; } x = n.x[a]; z = n.z[a]; } if (!S.canTrap(id, x, z)) return { x, z }; } return null;
 }
